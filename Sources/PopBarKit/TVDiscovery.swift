@@ -216,7 +216,11 @@ enum TVDiscovery {
     /// 3) 没开 ADB 的 SSDP 设备只保留「像电视」的(有已知品牌、不是路由器 / 打印机)。
     /// 结果电视在前。progress 汇报阶段文字。
     static func scan(adb: String, progress: @escaping @Sendable (String) -> Void = { _ in }) async -> [TVCandidate] {
-        guard let net = localNet() else { return [] }
+        await scanDetailed(adb: adb, progress: progress).candidates
+    }
+
+    static func scanDetailed(adb: String, progress: @escaping @Sendable (String) -> Void = { _ in }) async -> (candidates: [TVCandidate], warning: String?) {
+        guard let net = localNet() else { return ([], nil) }
         let hosts = TVParse.hosts(ip: net.ip, mask: net.mask).filter { $0 != net.ip }
 
         progress(L10n.t("正在扫描网段（约 10 秒）…", "Scanning the subnet (~10 s)…"))
@@ -243,6 +247,7 @@ enum TVDiscovery {
         // 识别 ADB 设备:并发读型号。电视首次连接会弹授权框,所以只对握手成功的少数设备做
         let adbHosts = byIP.values.filter(\.adbOpen).map(\.ip)
         var done = 0
+        var warning: String?
         await withTaskGroup(of: (String, TVAdb.Inspection).self) { group in
             var it = adbHosts.makeIterator()
             func next() {
@@ -262,6 +267,10 @@ enum TVDiscovery {
                         c.brand = TVBrand.guess(mac: c.mac, texts: [maker, model, c.friendlyName])
                         c.kind = TVBrand.looksLikeTV(characteristics: chars, brand: c.brand, model: model) ? .tv : .otherAndroid
                     case .unauthorized:
+                        c.brand = TVBrand.guess(mac: c.mac, texts: [c.manufacturer, c.friendlyName])
+                        c.kind = .pending
+                    case .blocked(let reason):
+                        if warning == nil { warning = reason }
                         c.brand = TVBrand.guess(mac: c.mac, texts: [c.manufacturer, c.friendlyName])
                         c.kind = .pending
                     case .unreachable:
@@ -285,7 +294,8 @@ enum TVDiscovery {
             }
             out.append(c)
         }
-        return out.sorted { ($0.kind, TVParse.ipv4($0.ip) ?? 0) < ($1.kind, TVParse.ipv4($1.ip) ?? 0) }
+        let sorted = out.sorted { ($0.kind, TVParse.ipv4($0.ip) ?? 0) < ($1.kind, TVParse.ipv4($1.ip) ?? 0) }
+        return (sorted, warning)
     }
 
     // MARK: Wake-on-LAN

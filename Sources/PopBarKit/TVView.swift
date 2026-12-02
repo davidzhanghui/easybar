@@ -27,7 +27,9 @@ struct TVView: View {
                 }
                 .frame(maxHeight: .infinity)
             }
-            if let busy = model.busy {
+            if let progress = model.installProgress {
+                TVInstallProgressBanner(progress: progress)
+            } else if let busy = model.busy {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
                     Text(busy).font(.system(size: 11)).lineLimit(2)
@@ -365,7 +367,7 @@ struct TVAppsTab: View {
                 }
                 .padding(.horizontal, 9).padding(.vertical, 6)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(SysTheme.track))
-                PBtn(title: L10n.t("安装 APK", "Install APK"), symbol: "shippingbox", prominent: true, disabled: model.busy != nil) { model.chooseAPK() }
+                PBtn(title: L10n.t("安装 APK", "Install APK"), symbol: "shippingbox", prominent: true, disabled: model.isBusy) { model.chooseAPK() }
                 PBtn(title: model.manageApps ? L10n.t("完成", "Done") : L10n.t("管理", "Manage"), symbol: "slider.horizontal.3") {
                     model.manageApps.toggle()
                     pendingUninstall = nil
@@ -529,7 +531,7 @@ struct TVDevicesTab: View {
                     HStack(spacing: 8) {
                         TextField("192.168.0.109", text: $manualIP).textFieldStyle(.plain).font(.system(size: 12, design: .monospaced))
                             .onSubmit { addManual() }
-                        PBtn(title: L10n.t("连接并添加", "Connect & add"), symbol: "plus", disabled: manualIP.isEmpty || model.busy != nil) { addManual() }
+                        PBtn(title: L10n.t("连接并添加", "Connect & add"), symbol: "plus", disabled: manualIP.isEmpty || model.isBusy) { addManual() }
                     }
                     .padding(.horizontal, 10).padding(.vertical, 8).background(CardBackground())
                 }
@@ -584,7 +586,7 @@ struct TVDevicesTab: View {
                                 Text([c.displayName, c.ip].filter { !$0.isEmpty }.joined(separator: " · "))
                                     .font(.system(size: 11.5)).foregroundStyle(SysTheme.secondary).lineLimit(1)
                                 Spacer()
-                                PBtn(title: L10n.t("仍然添加", "Add anyway"), disabled: model.busy != nil) { model.add(ip: c.ip, mac: c.mac, hint: c.friendlyName) }
+                                PBtn(title: L10n.t("仍然添加", "Add anyway"), disabled: model.isBusy) { model.add(ip: c.ip, mac: c.mac, hint: c.friendlyName) }
                             }
                             .padding(.horizontal, 10).padding(.vertical, 6)
                         }
@@ -654,7 +656,7 @@ private struct TVCandidateRow: View {
             Spacer(minLength: 6)
             if c.kind == .tv || c.kind == .pending {
                 PBtn(title: c.kind == .pending ? L10n.t("连接并授权", "Connect") : L10n.t("添加", "Add"), symbol: "plus",
-                     prominent: c.kind == .tv, disabled: model.busy != nil) {
+                     prominent: c.kind == .tv, disabled: model.isBusy) {
                     model.add(ip: c.ip, mac: c.mac, hint: c.friendlyName)
                 }
             }
@@ -703,7 +705,7 @@ private struct TVDeviceRow: View {
                     PBadge(text: powerText)
                     Spacer()
                     PBtn(title: L10n.t("实测开机能力", "Test power-on"), symbol: "bolt.badge.clock",
-                         disabled: !st.online || model.busy != nil || device.id != model.selectedID) { confirmTest() }
+                         disabled: !st.online || model.isBusy || device.id != model.selectedID) { confirmTest() }
                         .help(device.id == model.selectedID ? "" : L10n.t("先在上方选中这台电视", "Select this TV above first"))
                 }
             }
@@ -730,5 +732,77 @@ private struct TVDeviceRow: View {
         a.addButton(withTitle: L10n.t("取消", "Cancel"))
         NSApp.activateForUI()
         if a.runModal() == .alertFirstButtonReturn { model.measurePower() }
+    }
+}
+
+/// APK 分阶段安装进度卡片：传输阶段显示精确进度条、体积与速率；安装阶段显示电视端耗时
+private struct TVInstallProgressBanner: View {
+    let progress: TVInstallProgress
+
+    private var titleText: String {
+        if progress.fileCount > 1 {
+            return "\(progress.fileName)（\(progress.fileIndex)/\(progress.fileCount)）"
+        }
+        return progress.fileName
+    }
+
+    private var stageBadge: String {
+        switch progress.phase {
+        case .preparing:
+            return L10n.t("准备连接", "Connecting")
+        case .pushing:
+            if let pct = progress.percent {
+                return L10n.t("传输中 \(pct)%", "Uploading \(pct)%")
+            }
+            return L10n.t("传输中", "Uploading")
+        case .installing:
+            return L10n.t("电视安装中", "Installing")
+        case .cleaning:
+            return L10n.t("收尾中", "Finishing")
+        }
+    }
+
+    private var detailText: String {
+        let totalMB = Double(progress.totalBytes) / 1_048_576
+        switch progress.phase {
+        case .preparing:
+            return L10n.t("正在连接电视并准备传输…", "Connecting to the TV…")
+        case .pushing:
+            let sentMB = Double(progress.sentBytes) / 1_048_576
+            var parts = [String(format: L10n.t("已传输 %.1f / %.1f MB", "Uploaded %.1f / %.1f MB"), sentMB, totalMB)]
+            if progress.bytesPerSecond > 10_000 {
+                parts.append(String(format: "%.1f MB/s", progress.bytesPerSecond / 1_048_576))
+            }
+            if let eta = progress.etaSeconds {
+                parts.append(L10n.t("约剩 \(TVParse.formatDuration(eta))", "~\(TVParse.formatDuration(eta)) left"))
+            }
+            return parts.joined(separator: " · ")
+        case .installing:
+            let sec = Int(progress.elapsed.rounded())
+            let dur = TVParse.formatDuration(sec)
+            return String(format: L10n.t("传输完成（%.1f MB），电视正在校验与安装… 已耗时 %@", "Uploaded (%.1f MB), TV is verifying and installing… %@ elapsed"), totalMB, dur)
+        case .cleaning:
+            return L10n.t("安装完成，正在清理临时文件…", "Installed, cleaning up temporary file…")
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Image(systemName: "shippingbox.fill").font(.system(size: 11))
+                Text(titleText).font(.system(size: 11.5, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 6)
+                Text(stageBadge).font(.system(size: 11, weight: .semibold).monospacedDigit())
+            }
+            if let frac = progress.fraction {
+                ProgressView(value: frac).progressViewStyle(.linear).tint(PanelTheme.brandColor)
+            } else {
+                ProgressView().progressViewStyle(.linear).tint(PanelTheme.brandColor)
+            }
+            Text(detailText).font(.system(size: 10.5).monospacedDigit()).foregroundStyle(SysTheme.secondary).lineLimit(1)
+        }
+        .foregroundStyle(SysTheme.brand)
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(PanelTheme.brandColor.opacity(0.10)))
     }
 }

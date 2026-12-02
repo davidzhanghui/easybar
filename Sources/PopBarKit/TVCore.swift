@@ -46,6 +46,38 @@ struct TVApp: Identifiable, Equatable {
     let system: Bool
 }
 
+enum TVInstallPhase: Equatable, Sendable {
+    case preparing
+    case pushing
+    case installing
+    case cleaning
+}
+
+struct TVInstallProgress: Equatable, Sendable {
+    var fileName: String
+    var fileIndex: Int
+    var fileCount: Int
+    var phase: TVInstallPhase
+    var totalBytes: Int64
+    var sentBytes: Int64 = 0
+    var bytesPerSecond: Double = 0
+    var elapsed: TimeInterval = 0
+
+    var fraction: Double? {
+        guard phase == .pushing, totalBytes > 0 else { return nil }
+        return min(1.0, max(0.0, Double(sentBytes) / Double(totalBytes)))
+    }
+
+    var percent: Int? {
+        fraction.map { Int(($0 * 100).rounded()) }
+    }
+
+    var etaSeconds: Int? {
+        guard phase == .pushing, bytesPerSecond > 10_000, totalBytes > sentBytes else { return nil }
+        return max(1, Int((Double(totalBytes - sentBytes) / bytesPerSecond).rounded()))
+    }
+}
+
 /// 候选设备的判定结果
 enum TVKind: Int, Comparable {
     /// 已读到型号,确认是电视 / 电视盒子
@@ -301,11 +333,20 @@ enum TVParse {
 
     // MARK: ADB 报错 → 人话
 
+    /// 是否疑似 macOS 本地网络隐私拦截（常见于 5037 端口复用了无本地网络权限的旧 adb 守护进程）
+    static func isLocalNetworkBlocked(_ raw: String) -> Bool {
+        let e = raw.lowercased()
+        return e.contains("no route to host") || e.contains("host is down") || e.contains("operation not permitted")
+    }
+
     /// adb 原始报错里常见的几类,翻成用户能照做的提示
     static func humanizeAdbError(_ raw: String) -> String {
         let e = raw.lowercased()
         let rules: [([String], String)] = [
-            (["unauthorized"], L10n.t("电视还没授权这台 Mac:请在电视上点「允许」并勾选「一律允许」", "The TV has not authorized this Mac: tap Allow (and Always allow) on the TV")),
+            (["no route to host", "host is down", "operation not permitted"],
+             L10n.t("局域网访问被系统拦截：请确认「系统设置 → 隐私与安全性 → 本地网络」中已允许 PopBar，或重启 adb 服务后重试",
+                    "Local network access was blocked: allow PopBar in System Settings → Privacy & Security → Local Network, or restart the adb server and retry")),
+            (["unauthorized"], L10n.t("电视还没授权这台 Mac：请在电视上点「允许」并勾选「一律允许」", "The TV has not authorized this Mac: tap Allow (and Always allow) on the TV")),
             (["offline"], L10n.t("设备处于离线状态，请重新打开电视的 ADB 调试开关后重试", "The device is offline; toggle ADB debugging on the TV and retry")),
             (["connection refused", "failed to connect", "cannot connect", "unable to connect"],
              L10n.t("无法连接电视：请确认电视已开机、与 Mac 在同一网络，并已开启 ADB 调试", "Cannot reach the TV: make sure it is on, on the same network, with ADB debugging enabled")),
@@ -483,6 +524,41 @@ enum TVParse {
             .replacingOccurrences(of: "\\", with: "").replacingOccurrences(of: " ", with: "%s")
     }
 
+    /// 解析电视端 `stat -c %s` 或 `ls -l` 的文件字节数（兼容 toybox/busybox 与老 Android toolbox）
+    static func parseRemoteFileSize(_ output: String) -> Int64? {
+        for rawLine in output.split(whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty { continue }
+            if let direct = Int64(line), direct >= 0 { return direct }
+            let cols = line.split(whereSeparator: \.isWhitespace)
+            guard cols.count >= 5, cols[0].hasPrefix("-") else { continue }
+            // toybox/busybox: -rw-rw-rw- 1 shell shell 12345 2026-12-02 15:32 /path
+            if Int(cols[1]) != nil, cols.count >= 6, let size = Int64(cols[4]), size >= 0 { return size }
+            // 老 Android toolbox: -rw-rw-rw- shell shell 12345 2026-12-02 15:32 /path
+            if let size = Int64(cols[3]), size >= 0 { return size }
+        }
+        return nil
+    }
+
+    /// 明确的业务级安装失败（空间不足、签名冲突、版本降级、包损坏等）不需要去掉 -g/-r 重复尝试
+    static func isTerminalInstallError(_ raw: String) -> Bool {
+        let e = raw.lowercased()
+        let fatal = [
+            "insufficient_storage", "no space", "version_downgrade", "update_incompatible",
+            "no_matching_abis", "install_failed_incompatible", "test_only",
+            "missing_shared_library", "verification", "parse_failed", "corrupt",
+            "invalid_apk", "blocked", "not allowed to install", "already_exists",
+        ]
+        return fatal.contains { e.contains($0) }
+    }
+
+    static func formatDuration(_ seconds: Int) -> String {
+        let s = max(0, seconds)
+        if s < 60 { return L10n.t("\(s) 秒", "\(s) s") }
+        let m = s / 60, rem = s % 60
+        return rem == 0 ? L10n.t("\(m) 分", "\(m)m") : L10n.t("\(m) 分 \(rem) 秒", "\(m)m \(rem)s")
+    }
+
     /// APK 文件校验:扩展名、体积上限、ZIP 文件头
     static func validateAPK(_ url: URL) -> String? {
         guard url.pathExtension.lowercased() == "apk" else { return L10n.t("只支持 .apk 文件", "Only .apk files are supported") }
@@ -529,24 +605,55 @@ enum TVAdbLocator {
 final class TVAdb: @unchecked Sendable {
     let adb: String
     let serial: String
+    let environment: [String: String]
     private let control: DispatchQueue
     private let shot: DispatchQueue
+    private let progressQueue: DispatchQueue
     private let lock = NSLock()
     private var lastOK = Date.distantPast
 
-    init(adb: String, serial: String) {
+    private static let serverResetQueue = DispatchQueue(label: "popbar.tv.adb.reset")
+    private static var lastServerReset: [String: Date] = [:]
+
+    init(adb: String, serial: String, environment: [String: String] = [:]) {
         self.adb = adb
         self.serial = serial
+        self.environment = environment
         control = DispatchQueue(label: "popbar.tv.ctl.\(serial)")
         shot = DispatchQueue(label: "popbar.tv.shot.\(serial)")
+        progressQueue = DispatchQueue(label: "popbar.tv.prog.\(serial)")
     }
 
     typealias Raw = (status: Int32, out: Data, err: String)
 
     private func exec(_ args: [String], timeout: TimeInterval, on q: DispatchQueue) async -> Raw {
         let adb = self.adb
+        let env = self.environment
         return await withCheckedContinuation { cont in
-            q.async { cont.resume(returning: ShellRun.runData(adb, args, timeout: timeout)) }
+            q.async {
+                let o = Shell.exec(Shell.Request(adb, args, environment: env, timeout: timeout, maxOutput: 64 << 20))
+                let err = o.ok ? o.stderr : (o.stderr.isEmpty ? o.error : o.stderr)
+                cont.resume(returning: (o.code, o.stdout, err))
+            }
+        }
+    }
+
+    /// 当 5037 端口复用了无本地网络权限的旧 adb 守护进程时，串行重启一次让 PopBar 以自身权限上下文拉起新服务。
+    /// 同一端口 10 秒内只执行一次 kill-server，避免并发扫描互相打架。
+    private func restartServerIfNeeded() async {
+        let adb = self.adb
+        let env = self.environment
+        let key = env["ANDROID_ADB_SERVER_PORT"] ?? "5037"
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            Self.serverResetQueue.async {
+                let now = Date()
+                if now.timeIntervalSince(Self.lastServerReset[key] ?? .distantPast) >= 10 {
+                    _ = Shell.exec(Shell.Request(adb, ["kill-server"], environment: env, timeout: 4))
+                    usleep(200_000)
+                    Self.lastServerReset[key] = Date()
+                }
+                cont.resume()
+            }
         }
     }
 
@@ -559,6 +666,7 @@ final class TVAdb: @unchecked Sendable {
     private var recentlyOK: Bool { lock.lock(); defer { lock.unlock() }; return Date().timeIntervalSince(lastOK) < 20 }
 
     /// 确保已连上:先看 get-state,不通再 adb connect(connect 会"假装成功",最后仍以 get-state 为准)
+    /// 遇到本地网络拦截（常因旧 adb 守护进程权限不对）时自动重启一次 adb server 并重试。
     func ensureConnected() async throws {
         if recentlyOK { return }
         func online() async -> (Bool, String) {
@@ -567,11 +675,20 @@ final class TVAdb: @unchecked Sendable {
         }
         let first = await online()
         if first.0 { markOK(); return }
-        let c = await exec(["connect", serial], timeout: 10, on: control)
-        let second = await online()
-        if second.0 { markOK(); return }
+
+        var msg = ""
+        for attempt in 0..<2 {
+            let c = await exec(["connect", serial], timeout: 10, on: control)
+            let second = await online()
+            if second.0 { markOK(); return }
+            msg = [text(c.out), c.err, second.1].joined(separator: " ")
+            if attempt == 0, TVParse.isLocalNetworkBlocked(msg) {
+                await restartServerIfNeeded()
+                continue
+            }
+            break
+        }
         markFailed()
-        let msg = [text(c.out), c.err, second.1].joined(separator: " ")
         throw TVError(TVParse.humanizeAdbError(msg))
     }
 
@@ -693,16 +810,134 @@ final class TVAdb: @unchecked Sendable {
         return apps.sorted { ($0.system ? 1 : 0, $0.label.lowercased()) < ($1.system ? 1 : 0, $1.label.lowercased()) }
     }
 
-    func installAPK(_ url: URL) async throws -> String {
+    func installAPK(
+        _ url: URL,
+        fileIndex: Int = 1,
+        fileCount: Int = 1,
+        onProgress: (@Sendable (TVInstallProgress) -> Void)? = nil
+    ) async throws -> String {
+        let totalBytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0
+        let sizeMB = Double(totalBytes) / 1_048_576
+        let fileName = url.lastPathComponent
+        let totalStart = ProcessInfo.processInfo.systemUptime
+
+        func emit(_ phase: TVInstallPhase, sent: Int64 = 0, rate: Double = 0, elapsed: TimeInterval = 0) {
+            onProgress?(TVInstallProgress(
+                fileName: fileName, fileIndex: fileIndex, fileCount: fileCount,
+                phase: phase, totalBytes: totalBytes, sentBytes: sent,
+                bytesPerSecond: rate, elapsed: elapsed
+            ))
+        }
+
+        emit(.preparing)
         try await ensureConnected()
-        let size = ((try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)??.doubleValue ?? 0) / 1_048_576
-        let timeout = max(60, 60 + size * 2)   // adb install 先推后装,中间没进度,按体积给足超时
+
+        let remotePath = "/data/local/tmp/popbar-\(UUID().uuidString.prefix(8).lowercased()).apk"
+        let pushTimeout = max(60, 60 + sizeMB * 2)
+        let pushStart = ProcessInfo.processInfo.systemUptime
+        emit(.pushing, sent: 0, rate: 0, elapsed: 0)
+
+        // 并发每秒查询远端临时文件大小，获取跨 adb 版本稳定的传输字节数与速率
+        let pollTask = Task { [weak self] in
+            var lastSent: Int64 = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled, let self else { break }
+                let probe = await self.exec(
+                    ["-s", self.serial, "shell", "stat -c %s \(remotePath) 2>/dev/null || ls -l \(remotePath) 2>/dev/null"],
+                    timeout: 4, on: self.progressQueue
+                )
+                let elapsed = max(0.2, ProcessInfo.processInfo.systemUptime - pushStart)
+                if let remoteSize = TVParse.parseRemoteFileSize(self.text(probe.out)) {
+                    let clamped = totalBytes > 0 ? min(totalBytes, remoteSize) : remoteSize
+                    lastSent = max(lastSent, clamped)
+                }
+                let rate = Double(lastSent) / elapsed
+                emit(.pushing, sent: lastSent, rate: rate, elapsed: elapsed)
+            }
+        }
+
+        let pushResult = await run(["push", url.path, remotePath], timeout: pushTimeout)
+        pollTask.cancel()
+        _ = await pollTask.value
+
+        func cleanupRemote() async {
+            _ = await exec(["-s", serial, "shell", "rm -f \(remotePath)"], timeout: 6, on: control)
+        }
+
+        if pushResult.status == -2 {
+            await cleanupRemote()
+            throw TVError(TVParse.humanizeInstallError("超时"))
+        }
+        let pushMsg = (pushResult.out + " " + pushResult.err).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard pushResult.status == 0 else {
+            await cleanupRemote()
+            throw TVError(TVParse.humanizeInstallError(pushMsg))
+        }
+
+        let pushElapsed = max(0.1, ProcessInfo.processInfo.systemUptime - pushStart)
+        emit(.pushing, sent: totalBytes, rate: Double(totalBytes) / pushElapsed, elapsed: pushElapsed)
+
+        // 阶段 2：在电视端执行 pm install（参数降级无需重传 APK）
+        let installStart = ProcessInfo.processInfo.systemUptime
+        emit(.installing, sent: totalBytes, rate: 0, elapsed: 0)
+        let tickTask = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled else { break }
+                emit(.installing, sent: totalBytes, rate: 0, elapsed: ProcessInfo.processInfo.systemUptime - installStart)
+            }
+        }
+
+        let installTimeout = max(120, 90 + sizeMB)
         var last = ""
+        var installed = false
         for extra in [["-r", "-g"], ["-r"], []] {
-            let r = await run(["install"] + extra + [url.path], timeout: timeout)
-            if r.status == -2 { throw TVError(TVParse.humanizeInstallError("超时")) }
-            if r.out.contains("Success") { return String(format: L10n.t("安装成功（%.1f MB）", "Installed (%.1f MB)"), size) }
-            last = (r.out + " " + r.err).trimmingCharacters(in: .whitespacesAndNewlines)
+            let cmd = (["pm", "install"] + extra + [remotePath]).joined(separator: " ")
+            let r = await exec(["-s", serial, "shell", cmd], timeout: installTimeout, on: control)
+            if r.status == -2 {
+                tickTask.cancel()
+                _ = await tickTask.value
+                await cleanupRemote()
+                throw TVError(TVParse.humanizeInstallError("超时"))
+            }
+            let out = text(r.out)
+            if out.contains("Success") {
+                installed = true
+                break
+            }
+            last = (out + " " + r.err).trimmingCharacters(in: .whitespacesAndNewlines)
+            if TVParse.isTerminalInstallError(last) { break }
+        }
+
+        // 极少数定制固件限制 pm install 读取 /data/local/tmp 时回退标准 adb install
+        if !installed {
+            let lower = last.lowercased()
+            if lower.contains("securityexception") || lower.contains("can't open") || lower.contains("cannot open") || lower.contains("permission denied") {
+                let fallback = await run(["install", "-r", url.path], timeout: max(pushTimeout, installTimeout))
+                if fallback.status == -2 {
+                    tickTask.cancel()
+                    _ = await tickTask.value
+                    await cleanupRemote()
+                    throw TVError(TVParse.humanizeInstallError("超时"))
+                }
+                if fallback.out.contains("Success") {
+                    installed = true
+                } else {
+                    last = (fallback.out + " " + fallback.err).trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+            }
+        }
+
+        tickTask.cancel()
+        _ = await tickTask.value
+        emit(.cleaning, sent: totalBytes, rate: 0, elapsed: ProcessInfo.processInfo.systemUptime - totalStart)
+        await cleanupRemote()
+
+        if installed {
+            let secs = max(1, Int((ProcessInfo.processInfo.systemUptime - totalStart).rounded()))
+            let dur = TVParse.formatDuration(secs)
+            return String(format: L10n.t("安装成功（%.1f MB · 用时 %@）", "Installed (%.1f MB · %@)"), sizeMB, dur)
         }
         throw TVError(TVParse.humanizeInstallError(last))
     }
@@ -741,12 +976,27 @@ final class TVAdb: @unchecked Sendable {
         case info(model: String, manufacturer: String, device: String, characteristics: String)
         /// 已连上但电视还没授权这台 Mac
         case unauthorized
+        /// adb 守护进程被系统本地网络隐私拦截（如 No route to host），即使重启后仍受限
+        case blocked(String)
         case unreachable
     }
 
     /// 扫描阶段识别一台设备:connect → 看 get-state → 读型号。不走 ensureConnected(它会把授权失败翻成人话抛错)
+    /// 遇到本地网络拦截（常因 5037 端口复用旧 adb 守护进程）时自动重启一次 adb server 并重试。
     func inspect() async -> Inspection {
-        _ = await exec(["connect", serial], timeout: 6, on: control)
+        var connectMsg = ""
+        for attempt in 0..<2 {
+            let c = await exec(["connect", serial], timeout: 6, on: control)
+            connectMsg = (text(c.out) + " " + c.err).trimmingCharacters(in: .whitespacesAndNewlines)
+            if attempt == 0, TVParse.isLocalNetworkBlocked(connectMsg) {
+                await restartServerIfNeeded()
+                continue
+            }
+            break
+        }
+        if TVParse.isLocalNetworkBlocked(connectMsg) {
+            return .blocked(TVParse.humanizeAdbError(connectMsg))
+        }
         let st = await exec(["-s", serial, "get-state"], timeout: 5, on: control)
         let msg = (text(st.out) + " " + st.err).lowercased()
         if msg.contains("unauthorized") { return .unauthorized }

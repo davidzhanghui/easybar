@@ -99,6 +99,11 @@ func runTVTests() async {
     expect(!TVParse.isADBReply(Data()), "空应答不是 ADB")
 
     section("电视 · 报错翻译")
+    expect(TVParse.isLocalNetworkBlocked("failed to connect to '192.168.0.103:5555': No route to host"), "识别 No route to host 为本地网络拦截")
+    expect(TVParse.isLocalNetworkBlocked("Host is down"), "识别 Host is down")
+    expect(TVParse.isLocalNetworkBlocked("Operation not permitted"), "识别 Operation not permitted")
+    expect(!TVParse.isLocalNetworkBlocked("Connection refused"), "Connection refused 不是本地网络拦截")
+    expect(TVParse.humanizeAdbError("failed to connect to '192.168.0.103:5555': No route to host").contains(L10n.t("本地网络", "Local Network")), "No route to host 优先提示本地网络权限")
     expect(TVParse.humanizeAdbError("error: device unauthorized.").contains(L10n.t("允许", "Allow")), "未授权提示")
     expect(TVParse.humanizeAdbError("failed to connect to 1.2.3.4:5555").contains(L10n.t("无法连接", "Cannot reach")), "连接失败提示")
     expect(TVParse.humanizeAdbError("something odd").contains("something odd"), "未知错误保留原文")
@@ -106,6 +111,25 @@ func runTVTests() async {
     expect(TVParse.humanizeInstallError("INSTALL_FAILED_NO_MATCHING_ABIS").contains("CPU"), "ABI 不匹配")
     expect(TVParse.humanizeInstallError("Failure [FOO_BAR]").contains("FOO_BAR"), "未知安装错误保留原文")
     expect(TVParse.humanizeUninstallError("DELETE_FAILED_INTERNAL_ERROR", package: "com.x").contains("com.x"), "系统应用卸载失败提示")
+    expect(TVParse.isTerminalInstallError("Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]"), "存储不足不需重复重试")
+    expect(TVParse.isTerminalInstallError("INSTALL_FAILED_UPDATE_INCOMPATIBLE"), "签名不一致不需重复重试")
+    expect(!TVParse.isTerminalInstallError("Error: Unknown option: -g"), "未知参数应允许降级重试")
+
+    section("电视 · APK 进度解析")
+    expectEqual(TVParse.parseRemoteFileSize("12345678\n"), 12_345_678, "stat -c %s 纯数字大小")
+    expectEqual(TVParse.parseRemoteFileSize("-rw-rw-rw- 1 shell shell 4128768 2026-12-02 15:33 /data/local/tmp/a.apk\n"), 4_128_768, "toybox ls -l 文件大小")
+    expectEqual(TVParse.parseRemoteFileSize("-rw-rw-rw- shell shell 2097152 2026-12-02 15:33 /data/local/tmp/a.apk\n"), 2_097_152, "toolbox ls -l 文件大小")
+    expectEqual(TVParse.parseRemoteFileSize("ls: /data/local/tmp/a.apk: No such file or directory\n"), nil, "文件不存在返回 nil")
+    expectEqual(TVParse.formatDuration(42), L10n.t("42 秒", "42 s"), "秒级耗时格式化")
+    expectEqual(TVParse.formatDuration(125), L10n.t("2 分 5 秒", "2m 5s"), "分级耗时格式化")
+    let pPush = TVInstallProgress(fileName: "demo.apk", fileIndex: 1, fileCount: 1, phase: .pushing,
+                                  totalBytes: 100_000_000, sentBytes: 40_000_000, bytesPerSecond: 5_000_000, elapsed: 8)
+    expectEqual(pPush.percent, 40, "推送阶段百分比")
+    expectEqual(pPush.etaSeconds, 12, "推送阶段预计剩余时间")
+    let pInst = TVInstallProgress(fileName: "demo.apk", fileIndex: 1, fileCount: 1, phase: .installing,
+                                  totalBytes: 100_000_000, sentBytes: 100_000_000, bytesPerSecond: 0, elapsed: 15)
+    expectEqual(pInst.fraction, nil, "电视安装阶段走不定进度条")
+    expectEqual(pInst.etaSeconds, nil, "电视安装阶段无 ETA")
 
     section("电视 · 网络")
     expectEqual(TVParse.normalizeMAC("BC:6B:F:30:E3:1C"), "bc:6b:0f:30:e3:1c", "ARP 省略前导 0 的补齐")
@@ -221,7 +245,10 @@ func runTVTests() async {
     if let adb = TVAdbLocator.find() {
         let v = ShellRun.run(adb, ["version"], timeout: 10)
         expect(v.status == 0 && v.out.contains("Android Debug Bridge"), "adb version 可运行")
-        let ch = TVAdb(adb: adb, serial: "127.0.0.1:1")
+        // 使用独立临时 ADB 端口并在测试结束立即关闭，避免在 IDE / 终端跑单测时污染全局 5037 端口的本地网络权限上下文
+        let isolatedEnv = ["ANDROID_ADB_SERVER_PORT": "15037"]
+        defer { _ = Shell.exec(Shell.Request(adb, ["kill-server"], environment: isolatedEnv, timeout: 5)) }
+        let ch = TVAdb(adb: adb, serial: "127.0.0.1:1", environment: isolatedEnv)
         do { try await ch.ensureConnected(); expect(false, "连不上的设备应抛错") }
         catch { expect(!((error as? TVError)?.message.isEmpty ?? true), "连不上的设备抛出人话错误") }
     } else {

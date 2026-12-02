@@ -56,8 +56,11 @@ final class TVModel: ObservableObject {
     @Published private(set) var scanned = false
     @Published private(set) var scanPhase = ""
     @Published private(set) var busy: String?
+    @Published private(set) var installProgress: TVInstallProgress?
     @Published var volumeDraft: Double = 0
     @Published var draggingVolume = false
+
+    var isBusy: Bool { busy != nil || installProgress != nil }
 
     private let store: TVStore
     private var channels: [String: TVAdb] = [:]
@@ -234,7 +237,7 @@ final class TVModel: ObservableObject {
 
     /// 开机能力实测:先让电视进待机,看网络还在不在;不在再试网络唤醒。会真的把电视关一下
     func measurePower() {
-        guard let (d, c) = current(), busy == nil else { return }
+        guard let (d, c) = current(), !isBusy else { return }
         Task {
             busy = L10n.t("实测中：正在让电视进入待机…", "Testing: putting the TV to standby…")
             defer { busy = nil }
@@ -314,17 +317,21 @@ final class TVModel: ObservableObject {
     }
 
     func install(urls: [URL]) {
-        guard let (_, c) = current(), busy == nil else { return }
+        guard let (_, c) = current(), !isBusy else { return }
         let files = urls.filter { $0.isFileURL }
         guard !files.isEmpty else { return }
         Task {
-            defer { busy = nil }
+            defer { installProgress = nil }
             for (i, u) in files.enumerated() {
-                if let bad = TVParse.validateAPK(u) { flash("\(u.lastPathComponent):\(bad)"); continue }
-                busy = L10n.t("正在传输并安装 \(u.lastPathComponent)(\(i + 1)/\(files.count)),大文件需要几分钟…",
-                              "Pushing and installing \(u.lastPathComponent) (\(i + 1)/\(files.count)); large files take minutes…")
-                do { flash(u.lastPathComponent + " · " + (try await c.installAPK(u))) } catch { fail(error) }
+                if let bad = TVParse.validateAPK(u) { flash("\(u.lastPathComponent)：\(bad)"); continue }
+                do {
+                    let result = try await c.installAPK(u, fileIndex: i + 1, fileCount: files.count) { [weak self] progress in
+                        Task { @MainActor in self?.installProgress = progress }
+                    }
+                    flash(u.lastPathComponent + " · " + result)
+                } catch { fail(error) }
             }
+            installProgress = nil
             await refreshApps()
         }
     }
@@ -388,12 +395,16 @@ final class TVModel: ObservableObject {
         scanning = true
         scanPhase = L10n.t("准备扫描…", "Preparing…")
         Task {
-            let found = await TVDiscovery.scan(adb: adb) { phase in Task { @MainActor in TVModel.shared.scanPhase = phase } }
+            let result = await TVDiscovery.scanDetailed(adb: adb) { phase in Task { @MainActor in TVModel.shared.scanPhase = phase } }
             let known = Set(devices.map(\.ip))
-            candidates = found.filter { !known.contains($0.ip) }
+            candidates = result.candidates.filter { !known.contains($0.ip) }
             scanned = true
             scanning = false
-            if TVDiscovery.localNet() == nil { flash(L10n.t("没有找到可用的局域网网卡", "No usable LAN interface found")) }
+            if let warning = result.warning {
+                flash(warning)
+            } else if TVDiscovery.localNet() == nil {
+                flash(L10n.t("没有找到可用的局域网网卡", "No usable LAN interface found"))
+            }
         }
     }
 
@@ -402,7 +413,7 @@ final class TVModel: ObservableObject {
         let ip = ip.trimmingCharacters(in: .whitespaces)
         guard TVParse.validHost(ip) else { flash(L10n.t("IP 地址格式不对", "Invalid IP address")); return }
         guard let adb = adbPath else { flash(L10n.t("未找到 adb", "adb not found")); return }
-        guard busy == nil else { return }
+        guard !isBusy else { return }
         Task {
             busy = L10n.t("正在连接 \(ip)…首次连接请在电视上点「允许」", "Connecting to \(ip)… accept the prompt on the TV the first time")
             defer { busy = nil }
