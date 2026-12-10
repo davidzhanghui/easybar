@@ -197,7 +197,7 @@ enum Maintenance {
 
     static func adminPrompt(for id: MaintenanceTask.ID) -> String {
         let title = tasks.first { $0.id == id }?.title ?? L10n.t("系统维护", "System Maintenance")
-        return L10n.t("PopBar 需要管理员权限来执行「\(title)」", "PopBar needs administrator privileges to run “\(title)”")
+        return L10n.t("EasyBar 需要管理员权限来执行「\(title)」", "EasyBar needs administrator privileges to run “\(title)”")
     }
 
     static func run(_ id: MaintenanceTask.ID,

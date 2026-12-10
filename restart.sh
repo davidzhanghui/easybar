@@ -1,5 +1,5 @@
 #!/bin/bash
-# 重启 PopBar:杀掉所有在跑的实例(含已安装版) → (默认)重新构建 → 启动开发副本 build.noindex/PopBar.app
+# 重启 EasyBar（轻吧）:杀掉所有在跑的实例(含已安装版) → (默认)重新构建 → 启动开发副本 build.noindex/EasyBar.app
 #
 #   ./restart.sh              # 构建 + 重启
 #   ./restart.sh --no-build   # 只重启(没改代码时用)
@@ -7,8 +7,8 @@
 set -e
 cd "$(dirname "$0")"
 
-APP=build.noindex/PopBar.app
-KILL_PATTERN='PopBar\.app/Contents/MacOS/PopBar'
+APP=build.noindex/EasyBar.app
+KILL_PATTERN='(EasyBar|PopBar)\.app/Contents/MacOS/PopBar'
 BUILD=1
 FG=0
 
@@ -25,7 +25,7 @@ done
 
 # 1) 杀掉旧实例(含开发副本与已安装的 PopBar.app):按可执行路径匹配,不会误伤其它程序
 if pgrep -f "$KILL_PATTERN" >/dev/null; then
-    echo "Stopping running PopBar…"
+    echo "Stopping running EasyBar…"
     pkill -f "$KILL_PATTERN" || true
     for _ in $(seq 1 20); do          # 最多等 2s 让它自己退出
         pgrep -f "$KILL_PATTERN" >/dev/null || break
@@ -56,7 +56,7 @@ fi
 open "$APP"
 for _ in $(seq 1 30); do              # 等它起来再报 PID
     pid=$(pgrep -f "$APP/Contents/MacOS/PopBar" || true)
-    [ -n "$pid" ] && { echo "PopBar running (pid $pid)"; exit 0; }
+    [ -n "$pid" ] && { echo "EasyBar running (pid $pid)"; exit 0; }
     sleep 0.1
 done
 echo "启动后没等到进程,检查辅助功能权限或改用 ./restart.sh --fg 看日志" >&2

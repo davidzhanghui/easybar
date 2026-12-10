@@ -89,12 +89,12 @@ private struct UpdatePromptView: View {
                     .frame(width: 54, height: 54)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(L10n.t("新版本的 PopBar 可以安装了", "A New Version of PopBar Is Ready"))
+                    Text(L10n.t("新版本的 EasyBar 可以安装了", "A New Version of EasyBar Is Ready"))
                         .font(DS.font(16, .bold))
                         .foregroundStyle(DS.text)
                     Text(L10n.t(
-                        "PopBar \(release.version) 已下载完毕并可以使用（当前 \(cur)）。要立刻安装并重启 PopBar 吗？",
-                        "PopBar \(release.version) has been downloaded and verified (current \(cur)). Install and relaunch now?"
+                        "EasyBar \(release.version) 已下载完毕并可以使用（当前 \(cur)）。要立刻安装并重启 EasyBar 吗？",
+                        "EasyBar \(release.version) has been downloaded and verified (current \(cur)). Install and relaunch now?"
                     ))
                     .font(DS.font(13))
                     .foregroundStyle(DS.text2)

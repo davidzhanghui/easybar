@@ -104,27 +104,27 @@ final class UpdateCoreTests: XCTestCase {
     func testInstallTargetResolution() {
         let apps = URL(fileURLWithPath: "/Applications")
 
-        let normal = UpdateInstallTarget.resolve(bundleURL: URL(fileURLWithPath: "/Applications/PopBar.app"), defaultApplications: apps)
-        XCTAssertEqual(normal.destinationURL.path, "/Applications/PopBar.app")
+        let normal = UpdateInstallTarget.resolve(bundleURL: URL(fileURLWithPath: "/Applications/EasyBar.app"), defaultApplications: apps)
+        XCTAssertEqual(normal.destinationURL.path, "/Applications/EasyBar.app")
         XCTAssertTrue(normal.isInPlace)
 
-        let custom = UpdateInstallTarget.resolve(bundleURL: URL(fileURLWithPath: "/Users/test/Apps/PopBar.app"), defaultApplications: apps)
-        XCTAssertEqual(custom.destinationURL.path, "/Users/test/Apps/PopBar.app")
+        let custom = UpdateInstallTarget.resolve(bundleURL: URL(fileURLWithPath: "/Users/test/Apps/EasyBar.app"), defaultApplications: apps)
+        XCTAssertEqual(custom.destinationURL.path, "/Users/test/Apps/EasyBar.app")
         XCTAssertTrue(custom.isInPlace)
 
-        let dmg = UpdateInstallTarget.resolve(bundleURL: URL(fileURLWithPath: "/Volumes/PopBar/PopBar.app"), defaultApplications: apps)
-        XCTAssertEqual(dmg.destinationURL.path, "/Applications/PopBar.app")
+        let dmg = UpdateInstallTarget.resolve(bundleURL: URL(fileURLWithPath: "/Volumes/EasyBar/EasyBar.app"), defaultApplications: apps)
+        XCTAssertEqual(dmg.destinationURL.path, "/Applications/EasyBar.app")
         XCTAssertFalse(dmg.isInPlace)
 
         let translocated = UpdateInstallTarget.resolve(
-            bundleURL: URL(fileURLWithPath: "/private/var/folders/xx/AppTranslocation/UUID/d/PopBar.app"),
+            bundleURL: URL(fileURLWithPath: "/private/var/folders/xx/AppTranslocation/UUID/d/EasyBar.app"),
             defaultApplications: apps
         )
-        XCTAssertEqual(translocated.destinationURL.path, "/Applications/PopBar.app")
+        XCTAssertEqual(translocated.destinationURL.path, "/Applications/EasyBar.app")
         XCTAssertFalse(translocated.isInPlace)
 
         let bare = UpdateInstallTarget.resolve(bundleURL: URL(fileURLWithPath: "/tmp/.build/debug/PopBar"), defaultApplications: apps)
-        XCTAssertEqual(bare.destinationURL.path, "/Applications/PopBar.app")
+        XCTAssertEqual(bare.destinationURL.path, "/Applications/EasyBar.app")
         XCTAssertFalse(bare.isInPlace)
     }
 

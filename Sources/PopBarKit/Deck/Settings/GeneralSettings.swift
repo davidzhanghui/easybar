@@ -191,7 +191,7 @@ struct SpeakSettings: View {
                 HStack(spacing: 8) {
                     DSMenuPicker(selection: e.bind(\.speak.voice), options: voices, width: 220)
                     DSButton(L10n.t("试听", "Preview"), icon: "volume-2", kind: .ghost) {
-                        let u = AVSpeechUtterance(string: L10n.t("你好，这是 PopBar 的朗读声音。", "Hello, this is PopBar speaking."))
+                        let u = AVSpeechUtterance(string: L10n.t("你好，这是轻吧（EasyBar）的朗读声音。", "Hello, this is EasyBar speaking."))
                         SpeakVoice.apply(u, fallbackLanguage: L10n.isEnglish ? "en-US" : "zh-CN")
                         synth.stopSpeaking(at: .immediate)
                         synth.speak(u)
@@ -407,7 +407,7 @@ struct AboutSettings: View {
                 Image(nsImage: NSApp.applicationIconImage ?? NSImage()).resizable().frame(width: 52, height: 52)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
-                        Text("PopBar").font(DS.font(18, .semibold)).foregroundStyle(DS.text)
+                        Text("轻吧 · EasyBar").font(DS.font(18, .semibold)).foregroundStyle(DS.text)
                         versionBadge
                     }
                     Text(L10n.t("划词即用的 macOS 工具条", "A selection toolbar for macOS")).font(DS.caption).foregroundStyle(DS.muted)
@@ -461,9 +461,9 @@ struct AboutSettings: View {
                 DSButton(L10n.t("打开", "Open")) { NSWorkspace.shared.open(PopBarConfig.directoryURL) }
             }
             DSDivider()
-            DSSettingRow(L10n.t("项目主页", "Homepage"), subtitle: "github.com/davidzhanghui/popbar") {
+            DSSettingRow(L10n.t("项目主页", "Homepage"), subtitle: "github.com/davidzhanghui/easybar") {
                 DSButton(L10n.t("访问", "Visit"), icon: "external-link", kind: .ghost) {
-                    if let u = URL(string: "https://github.com/davidzhanghui/popbar") { NSWorkspace.shared.open(u) }
+                    if let u = URL(string: "https://github.com/davidzhanghui/easybar") { NSWorkspace.shared.open(u) }
                 }
             }
         }
@@ -530,7 +530,7 @@ struct AboutSettings: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(L10n.t("正在下载 PopBar v\(rel.version)…", "Downloading PopBar v\(rel.version)…"))
+                        Text(L10n.t("正在下载 EasyBar v\(rel.version)…", "Downloading EasyBar v\(rel.version)…"))
                             .font(DS.font(13, .medium)).foregroundStyle(DS.text)
                         Text(Self.formatTransfer(received: received, total: total, progress: progress))
                             .font(DS.font(11.5).monospacedDigit()).foregroundStyle(DS.muted)
@@ -546,7 +546,7 @@ struct AboutSettings: View {
         case .preparing(let rel, let stage):
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(L10n.t("正在校验并准备 PopBar v\(rel.version)", "Preparing PopBar v\(rel.version)"))
+                    Text(L10n.t("正在校验并准备 EasyBar v\(rel.version)", "Preparing EasyBar v\(rel.version)"))
                         .font(DS.font(13, .medium)).foregroundStyle(DS.text)
                     Text(stage).font(DS.font(11.5)).foregroundStyle(DS.muted)
                 }
@@ -556,7 +556,7 @@ struct AboutSettings: View {
             .padding(.horizontal, 16).padding(.vertical, 12)
         case .ready(let rel, _):
             let sub = updater.installOnQuitArmed
-                ? L10n.t("已下载并通过签名校验，将在退出 PopBar 时自动安装", "Downloaded and verified — scheduled to install when you quit PopBar")
+                ? L10n.t("已下载并通过签名校验，将在退出 EasyBar 时自动安装", "Downloaded and verified — scheduled to install when you quit EasyBar")
                 : L10n.t("已下载并通过签名校验，可立即安装重启或退出时安装", "Downloaded and verified — ready to install now or on quit")
             DSSettingRow(L10n.t("新版本 v\(rel.version) 已就绪", "Version v\(rel.version) is ready"), subtitle: sub) {
                 HStack(spacing: 8) {
@@ -577,7 +577,7 @@ struct AboutSettings: View {
         case .installing(let rel, let stage):
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(L10n.t("正在安装 PopBar v\(rel.version)", "Installing PopBar v\(rel.version)"))
+                    Text(L10n.t("正在安装 EasyBar v\(rel.version)", "Installing EasyBar v\(rel.version)"))
                         .font(DS.font(13, .medium)).foregroundStyle(DS.text)
                     Text(stage).font(DS.font(11.5)).foregroundStyle(DS.muted)
                 }

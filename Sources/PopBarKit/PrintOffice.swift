@@ -173,8 +173,8 @@ enum PrintOffice {
         if FileManager.default.fileExists(atPath: out.path) { return .success(()) }
         var why = r.error
         if r.stderr.contains("-1743") || r.stderr.contains("Not authorized") {
-            why = L10n.t("未授权 PopBar 控制 \(app)（系统设置 → 隐私与安全性 → 自动化）",
-                         "PopBar is not allowed to control \(app) (System Settings → Privacy & Security → Automation)")
+            why = L10n.t("未授权 EasyBar 控制 \(app)（系统设置 → 隐私与安全性 → 自动化）",
+                         "EasyBar is not allowed to control \(app) (System Settings → Privacy & Security → Automation)")
         }
         return .failure(.message(why.isEmpty ? L10n.t("没有生成 PDF", "No PDF produced") : why))
     }

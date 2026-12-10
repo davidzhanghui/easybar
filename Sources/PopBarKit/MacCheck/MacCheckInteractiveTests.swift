@@ -288,7 +288,7 @@ struct MCMicTestView: View {
 
             if model.permissionDenied {
                 VStack(alignment: .leading, spacing: 10) {
-                    DSChip(L10n.t("麦克风权限未授权，请在系统设置中允许 PopBar 访问麦克风", "Microphone access denied; allow PopBar in System Settings"), tone: .warning, icon: "triangle-alert")
+                    DSChip(L10n.t("麦克风权限未授权，请在系统设置中允许 EasyBar 访问麦克风", "Microphone access denied; allow EasyBar in System Settings"), tone: .warning, icon: "triangle-alert")
                     HStack(spacing: 8) {
                         DSButton(L10n.t("打开麦克风隐私设置", "Open Microphone Settings"), icon: "settings", kind: .secondary) {
                             if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
@@ -433,7 +433,7 @@ struct MCCameraTestView: View {
 
             if model.permissionDenied {
                 VStack(alignment: .leading, spacing: 10) {
-                    DSChip(L10n.t("摄像头权限被拒，请在系统设置中授权 PopBar", "Camera denied; allow PopBar in System Settings"), tone: .warning, icon: "triangle-alert")
+                    DSChip(L10n.t("摄像头权限被拒，请在系统设置中授权 EasyBar", "Camera denied; allow EasyBar in System Settings"), tone: .warning, icon: "triangle-alert")
                     HStack(spacing: 8) {
                         DSButton(L10n.t("打开摄像头隐私设置", "Open Camera Settings"), icon: "settings", kind: .secondary) {
                             if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera") {

@@ -137,8 +137,8 @@ struct TVInstallGuide: View {
             Spacer(minLength: 10)
             Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 34)).foregroundStyle(.orange)
             Text(L10n.t("需要先安装 adb", "adb is required")).font(.system(size: 16, weight: .bold))
-            Text(L10n.t("电视遥控通过 Android 调试桥（adb）控制电视。PopBar 不自带它，请在终端里执行下面的命令安装：",
-                        "TV Remote controls the TV through the Android Debug Bridge (adb). PopBar doesn't bundle it — install it from Terminal:"))
+            Text(L10n.t("电视遥控通过 Android 调试桥（adb）控制电视。EasyBar 不自带它，请在终端里执行下面的命令安装：",
+                        "TV Remote controls the TV through the Android Debug Bridge (adb). EasyBar doesn't bundle it — install it from Terminal:"))
                 .font(.system(size: 12)).foregroundStyle(SysTheme.secondary).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
@@ -149,8 +149,8 @@ struct TVInstallGuide: View {
                 }
             }
             .padding(.horizontal, 14).padding(.vertical, 10).background(CardBackground())
-            Text(L10n.t("没有 Homebrew?也可以装 Android Studio 的 platform-tools,PopBar 会自动识别 ~/Library/Android/sdk/platform-tools/adb。",
-                        "No Homebrew? Android Studio's platform-tools works too — PopBar finds ~/Library/Android/sdk/platform-tools/adb."))
+            Text(L10n.t("没有 Homebrew？也可以装 Android Studio 的 platform-tools，EasyBar 会自动识别 ~/Library/Android/sdk/platform-tools/adb。",
+                        "No Homebrew? Android Studio's platform-tools works too — EasyBar finds ~/Library/Android/sdk/platform-tools/adb."))
                 .font(.system(size: 11)).foregroundStyle(SysTheme.tertiary).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {

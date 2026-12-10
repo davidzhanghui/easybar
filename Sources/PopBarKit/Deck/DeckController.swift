@@ -198,7 +198,7 @@ final class DeckController: NSObject, NSWindowDelegate {
         w.minSize = NSSize(width: 820, height: 520)
         w.isReleasedWhenClosed = false
         w.backgroundColor = Theme.bg
-        w.title = "PopBar"
+        w.title = "EasyBar · 轻吧"
         w.delegate = self
         badges.refresh()
         let host = NSHostingView(rootView: DeckRootView(state: state, registry: ModuleRegistry.shared, badges: badges))
@@ -462,7 +462,7 @@ struct DeckSidebar: View {
                 .resizable().frame(width: 34, height: 34)
                 .shadow(color: DS.shadow.opacity(0.5), radius: 2, y: 1)
             VStack(alignment: .leading, spacing: 1) {
-                Text("PopBar").font(DS.font(15, .bold)).foregroundStyle(DS.text)
+                Text("轻吧 · EasyBar").font(DS.font(15, .bold)).foregroundStyle(DS.text)
                 Text(L10n.t("划词 · 工具箱", "Selection · Toolbox")).font(DS.small).foregroundStyle(DS.muted)
             }
         }

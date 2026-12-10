@@ -12,7 +12,7 @@ final class UpdateManager: ObservableObject {
     static let shared = UpdateManager()
     static let stateChanged = Notification.Name("PopBarUpdateStateChanged")
 
-    static let repo = "davidzhanghui/popbar"
+    static let repo = "davidzhanghui/easybar"
     static let releasesPageURL = URL(string: "https://github.com/\(repo)/releases")!
     private static let latestAPIURL = URL(string: "https://api.github.com/repos/\(repo)/releases/latest")!
 
@@ -592,7 +592,7 @@ final class UpdateManager: ObservableObject {
             case .unzipFailed(let e):
                 return L10n.t("解压安装包失败：\(e)", "Failed to unzip update package: \(e)")
             case .appNotFoundInPackage:
-                return L10n.t("安装包里未找到 PopBar.app", "PopBar.app was not found inside the package.")
+                return L10n.t("安装包里未找到 EasyBar.app", "EasyBar.app was not found inside the package.")
             case .bundleMismatch(let id):
                 return L10n.t("安装包标识不匹配（\(id)），已中止安装", "Unexpected bundle identifier (\(id)). Installation aborted.")
             case .codeSignInvalid(let e):
@@ -607,7 +607,7 @@ final class UpdateManager: ObservableObject {
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "dev"
-        req.setValue("PopBar/\(ver)", forHTTPHeaderField: "User-Agent")
+        req.setValue("EasyBar/\(ver)", forHTTPHeaderField: "User-Agent")
         return req
     }
 
@@ -694,7 +694,8 @@ final class UpdateManager: ObservableObject {
                 let unzip = Shell.run("/usr/bin/ditto", ["-x", "-k", archiveURL.path, unpackedDir.path], timeout: 120)
                 guard unzip.ok else { throw UpdateError.unzipFailed(unzip.error) }
                 let items = (try? fm.contentsOfDirectory(at: unpackedDir, includingPropertiesForKeys: nil)) ?? []
-                guard let found = items.first(where: { $0.lastPathComponent == "PopBar.app" })
+                guard let found = items.first(where: { $0.lastPathComponent == "EasyBar.app" })
+                    ?? items.first(where: { $0.lastPathComponent == "PopBar.app" })
                     ?? items.first(where: { $0.pathExtension.lowercased() == "app" }) else {
                     throw UpdateError.appNotFoundInPackage
                 }
@@ -718,11 +719,12 @@ final class UpdateManager: ObservableObject {
                 mounted = true
 
                 let items = (try? fm.contentsOfDirectory(at: mountDir, includingPropertiesForKeys: nil)) ?? []
-                guard let appURL = items.first(where: { $0.lastPathComponent == "PopBar.app" })
+                guard let appURL = items.first(where: { $0.lastPathComponent == "EasyBar.app" })
+                    ?? items.first(where: { $0.lastPathComponent == "PopBar.app" })
                     ?? items.first(where: { $0.pathExtension.lowercased() == "app" }) else {
                     throw UpdateError.appNotFoundInPackage
                 }
-                let dst = unpackedDir.appendingPathComponent("PopBar.app")
+                let dst = unpackedDir.appendingPathComponent("EasyBar.app")
                 let copy = Shell.run("/usr/bin/ditto", [appURL.path, dst.path], timeout: 120)
                 guard copy.ok else { throw UpdateError.copyFailed(copy.error) }
                 stagedApp = dst
@@ -730,10 +732,14 @@ final class UpdateManager: ObservableObject {
 
             // 校验 Bundle 结构和标识符
             let infoURL = stagedApp.appendingPathComponent("Contents/Info.plist")
-            let execURL = stagedApp.appendingPathComponent("Contents/MacOS/PopBar")
-            guard fm.fileExists(atPath: infoURL.path), fm.isExecutableFile(atPath: execURL.path),
+            guard fm.fileExists(atPath: infoURL.path),
                   let dict = NSDictionary(contentsOf: infoURL) as? [String: Any],
                   let bundleID = dict["CFBundleIdentifier"] as? String else {
+                throw UpdateError.appNotFoundInPackage
+            }
+            let exeName = (dict["CFBundleExecutable"] as? String) ?? "PopBar"
+            let execURL = stagedApp.appendingPathComponent("Contents/MacOS/\(exeName)")
+            guard fm.isExecutableFile(atPath: execURL.path) else {
                 throw UpdateError.appNotFoundInPackage
             }
             guard bundleID == expectedBundleID else {
@@ -822,7 +828,7 @@ private final class DownloadHandle: NSObject, URLSessionDownloadDelegate, @unche
                 self.session = s
                 var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
                 let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "dev"
-                req.setValue("PopBar/\(ver)", forHTTPHeaderField: "User-Agent")
+                req.setValue("EasyBar/\(ver)", forHTTPHeaderField: "User-Agent")
                 let t = s.downloadTask(with: req)
                 self.task = t
                 t.resume()

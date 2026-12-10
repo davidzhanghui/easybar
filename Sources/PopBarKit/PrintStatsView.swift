@@ -81,7 +81,7 @@ struct PrintStatsView: View {
                         PSection(title: L10n.t("来源", "Source")) {
                             ForEach(s.bySource) { b in
                                 HStack {
-                                    Text(b.key == "app" ? L10n.t("PopBar 提交", "Via PopBar") : L10n.t("其它应用", "Other apps")).font(.system(size: 12))
+                                    Text(b.key == "app" ? L10n.t("EasyBar 提交", "Via EasyBar") : L10n.t("其它应用", "Other apps")).font(.system(size: 12))
                                     Spacer()
                                     Text(L10n.t("\(b.jobs) 个 · \(b.pages) 页", "\(b.jobs) · \(b.pages) pg")).font(.system(size: 11).monospacedDigit())
                                         .foregroundStyle(SysTheme.secondary)

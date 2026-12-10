@@ -172,8 +172,8 @@ struct PrintManageView: View {
     private var dataSection: some View {
         let s = center.data.settings
         return PSection(title: L10n.t("数据与维护", "Data & maintenance")) {
-            Text(L10n.t("清理有两条不同的保留期：外部应用的作业超期后连记录一起删；PopBar 提交的作业记录永远保留（历史和统计要用），只删超期的原文件，之后「重新打印」不可用。排队 / 打印中的任务无论多老都不碰。",
-                        "Two retention rules: jobs from other apps are deleted entirely after the limit; PopBar jobs keep their record forever (history & stats) and only lose the original file. Active jobs are never touched."))
+            Text(L10n.t("清理有两条不同的保留期：外部应用的作业超期后连记录一起删；EasyBar 提交的作业记录永远保留（历史和统计要用），只删超期的原文件，之后「重新打印」不可用。排队 / 打印中的任务无论多老都不碰。",
+                        "Two retention rules: jobs from other apps are deleted entirely after the limit; EasyBar jobs keep their record forever (history & stats) and only lose the original file. Active jobs are never touched."))
                 .font(.system(size: 10.5)).foregroundStyle(SysTheme.secondary).fixedSize(horizontal: false, vertical: true)
             PTable {
                 PRow(title: L10n.t("外部作业", "External")) {
@@ -224,7 +224,7 @@ struct PrintManageView: View {
 
     private func backup() {
         let p = NSSavePanel()
-        p.nameFieldStringValue = "PopBar-Print-\(Date().formatted(.iso8601.year().month().day())).tar.gz"
+        p.nameFieldStringValue = "EasyBar-Print-\(Date().formatted(.iso8601.year().month().day())).tar.gz"
         p.allowedContentTypes = [UTType(filenameExtension: "gz") ?? .data]
         NSApp.activateForUI()
         guard p.runModal() == .OK, let url = p.url else { return }

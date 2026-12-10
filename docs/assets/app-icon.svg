@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#6B66FC"/>
+      <stop offset="100%" stop-color="#B84DED"/>
+    </linearGradient>
+    <filter id="pillShadow" x="-15%" y="-25%" width="130%" height="165%">
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#000000" flood-opacity="0.30"/>
+    </filter>
+  </defs>
+  <rect x="56.32" y="56.32" width="911.36" height="911.36" rx="215.04" ry="215.04" fill="url(#bgGrad)"/>
+  <rect x="143.36" y="633.86" width="737.28" height="129.02" rx="20.48" ry="20.48" fill="#FFFFFF" fill-opacity="0.30"/>
+  <rect x="184.32" y="536.58" width="593.92" height="57.34" rx="28.67" ry="28.67" fill="#FFFFFF" fill-opacity="0.92"/>
+  <rect x="184.32" y="669.70" width="512.00" height="57.34" rx="28.67" ry="28.67" fill="#FFFFFF" fill-opacity="0.92"/>
+  <rect x="184.32" y="802.82" width="655.36" height="57.34" rx="28.67" ry="28.67" fill="#FFFFFF" fill-opacity="0.92"/>
+  <g filter="url(#pillShadow)">
+    <rect x="266.24" y="286.72" width="491.52" height="163.84" rx="57.34" ry="57.34" fill="#FFFFFF"/>
+    <polygon points="476.16,449.56 547.84,449.56 512,505.88" fill="#FFFFFF"/>
+  </g>
+  <circle cx="374.37" cy="368.64" r="34.41" fill="#FF9E0A"/>
+  <circle cx="512.00" cy="368.64" r="34.41" fill="#30D158"/>
+  <circle cx="649.63" cy="368.64" r="34.41" fill="#0A85FF"/>
+</svg>

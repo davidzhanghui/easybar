@@ -152,7 +152,7 @@ public struct UpdateRelease: Equatable, Codable, Sendable {
             return UpdateAsset(name: a.name, downloadURL: u, size: a.size ?? 0)
         }
         let title = (raw.name?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
-            ?? "PopBar \(raw.tag_name)"
+            ?? "EasyBar \(raw.tag_name)"
         return UpdateRelease(
             tagName: raw.tag_name,
             version: version,
@@ -247,7 +247,7 @@ public struct UpdateRelease: Equatable, Codable, Sendable {
 /// 安装目标解析结果
 public struct UpdateInstallTarget: Equatable, Sendable {
     public let destinationURL: URL
-    /// true 表示原地覆盖当前 `.app`；false 表示安装到 `/Applications/PopBar.app`
+    /// true 表示原地覆盖当前 `.app`；false 表示安装到 `/Applications/EasyBar.app`
     public let isInPlace: Bool
 
     public init(destinationURL: URL, isInPlace: Bool) {
@@ -257,7 +257,7 @@ public struct UpdateInstallTarget: Equatable, Sendable {
 
     /// 根据当前运行的 bundle 路径决定覆盖目标：
     /// - 正常运行的 `.app`：原地覆盖；
-    /// - 从只读 DMG（`/Volumes/`）、App Translocation（`/AppTranslocation/`）或裸二进制启动：安装到 `/Applications/PopBar.app`。
+    /// - 从只读 DMG（`/Volumes/`）、App Translocation（`/AppTranslocation/`）或裸二进制启动：安装到 `/Applications/EasyBar.app`。
     public static func resolve(bundleURL: URL, defaultApplications: URL = URL(fileURLWithPath: "/Applications")) -> UpdateInstallTarget {
         let path = bundleURL.standardizedFileURL.path
         let isApp = bundleURL.pathExtension.lowercased() == "app"
@@ -267,7 +267,7 @@ public struct UpdateInstallTarget: Equatable, Sendable {
             return UpdateInstallTarget(destinationURL: bundleURL.standardizedFileURL, isInPlace: true)
         }
         return UpdateInstallTarget(
-            destinationURL: defaultApplications.appendingPathComponent("PopBar.app"),
+            destinationURL: defaultApplications.appendingPathComponent("EasyBar.app"),
             isInPlace: false
         )
     }

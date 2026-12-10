@@ -99,7 +99,7 @@ struct WelcomePage: View {
     private let timer = Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        DSPageShell(L10n.t("欢迎使用 PopBar", "Welcome to PopBar"),
+        DSPageShell(L10n.t("欢迎使用轻吧（EasyBar）", "Welcome to EasyBar"),
                     subtitle: L10n.t("选中文字就弹出工具条：复制、翻译、搜索、朗读、加入待办。", "Select text and a toolbar appears: copy, translate, search, speak, add to To-Do.")) {
             DSButton(L10n.t("开始使用", "Get Started"), icon: "arrow-right", kind: .primary) { finish() }
         } content: {

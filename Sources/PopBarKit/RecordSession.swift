@@ -31,7 +31,7 @@ enum RecordUtil {
     static func fileStem(_ date: Date) -> String {
         let f = DateFormatter()
         f.dateFormat = "yyyyMMdd-HHmmss"
-        return "PopBar-Rec-" + f.string(from: date)
+        return "EasyBar-Rec-" + f.string(from: date)
     }
 
     /// 同名则追加 -2、-3 …
@@ -455,7 +455,7 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
         segments = []
         finalURL = RecordUtil.uniqueURL(in: dir, stem: RecordUtil.fileStem(Date()), ext: cfg.container)
         tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("PopBar-Rec-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("EasyBar-Rec-\(UUID().uuidString)", isDirectory: true)
 
         // 倒计时:留出切窗口、摆好界面、对准鼠标的时间,这段不进片子
         if cfg.countdown > 0 {

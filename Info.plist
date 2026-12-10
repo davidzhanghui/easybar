@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>PopBar</string>
+	<string>EasyBar</string>
 	<key>CFBundleExecutable</key>
 	<string>PopBar</string>
 	<key>CFBundleIconFile</key>
@@ -13,13 +13,13 @@
 	<key>CFBundleIdentifier</key>
 	<string>dev.popbar.app</string>
 	<key>CFBundleName</key>
-	<string>PopBar</string>
+	<string>EasyBar</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>3.8.4</string>
+	<string>3.8.5</string>
 	<key>CFBundleVersion</key>
-	<string>26</string>
+	<string>27</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>15.0</string>
 	<key>LSUIElement</key>
@@ -30,16 +30,16 @@
 		<true/>
 	</dict>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>PopBar uses automation to read the browser's current URL for clipping, to create Calendar events, and to manage your Login Items via System Events.</string>
+	<string>EasyBar uses automation to read the browser's current URL for clipping, to create Calendar events, and to manage your Login Items via System Events.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>PopBar adds an event to the "PopBar" calendar for each completed Pomodoro focus round when you turn this on.</string>
+	<string>EasyBar adds an event to the "EasyBar" calendar for each completed Pomodoro focus round when you turn this on.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>PopBar uses the camera for screen recording picture-in-picture and for the Hardware Inspection camera test when you run it.</string>
+	<string>EasyBar uses the camera for screen recording picture-in-picture and for the Hardware Inspection camera test when you run it.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>PopBar scans your local network for TVs with ADB debugging enabled so TV Remote can find and control them.</string>
+	<string>EasyBar scans your local network for TVs with ADB debugging enabled so TV Remote can find and control them.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>PopBar uses the microphone for screen recordings and for the Hardware Inspection microphone test when you run it.</string>
+	<string>EasyBar uses the microphone for screen recordings and for the Hardware Inspection microphone test when you run it.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
-	<string>PopBar keeps your Today to-dos in sync with the "PopBar" list in Reminders when you turn this on.</string>
+	<string>EasyBar keeps your Today to-dos in sync with the "EasyBar" list in Reminders when you turn this on.</string>
 </dict>
 </plist>

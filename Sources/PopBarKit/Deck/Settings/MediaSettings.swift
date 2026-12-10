@@ -74,7 +74,7 @@ struct MediaSettings: View {
         }
 
         DSGroup(L10n.t("录屏声音", "Recording Audio")) {
-            DSSettingRow(L10n.t("系统声音", "System Audio"), subtitle: L10n.t("PopBar 自己的声音始终排除", "PopBar's own sounds are always excluded")) {
+            DSSettingRow(L10n.t("系统声音", "System Audio"), subtitle: L10n.t("EasyBar 自己的声音始终排除", "EasyBar's own sounds are always excluded")) {
                 DSToggle(isOn: e.bind(\.snap.record.systemAudio))
             }
             DSDivider()
@@ -180,7 +180,7 @@ struct MediaSettings: View {
             DSSettingRow(L10n.t("导出时加水印", "Watermark on Export")) { DSToggle(isOn: e.bind(\.snap.record.watermark.enabled)) }
             if e.c.snap.record.watermark.enabled {
                 DSDivider()
-                DSSettingRow(L10n.t("文字", "Text")) { DSField("PopBar", text: e.bind(\.snap.record.watermark.text)).frame(width: 200) }
+                DSSettingRow(L10n.t("文字", "Text")) { DSField("EasyBar", text: e.bind(\.snap.record.watermark.text)).frame(width: 200) }
                 DSDivider()
                 DSSettingRow(L10n.t("图片", "Image"), subtitle: e.c.snap.record.watermark.imagePath.isEmpty ? L10n.t("可选；设置后优先用图片", "Optional; used instead of text") : e.c.snap.record.watermark.imagePath) {
                     HStack(spacing: 8) {

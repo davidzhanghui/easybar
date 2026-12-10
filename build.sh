@@ -1,5 +1,5 @@
 #!/bin/bash
-# 构建 PopBar.app 与 dmg：SwiftPM 编译（release），再组装 .app、签名、打 dmg。
+# 构建 EasyBar.app 与 dmg：SwiftPM 编译（release），再组装 .app、签名、打 dmg。
 # 只有 release 构建（发版）成功后删除 .build 缓存；--debug 构建保留缓存供 restart.sh 增量编译。
 #
 #   ./build.sh            # release 构建 + dmg
@@ -27,7 +27,7 @@ clean_build_cache() {
     echo "Cleaned .build"
 }
 
-APP=build.noindex/PopBar.app
+APP=build.noindex/EasyBar.app
 arch=${ARCH:-$(uname -m)}
 case "$arch" in
     universal) ARCH_FLAGS=(--arch arm64 --arch x86_64) ;;
@@ -82,12 +82,12 @@ fi
 # 每次打包前清空产物目录,build/ 里只留下本次 dmg
 rm -rf build && mkdir -p build
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")
-dmg="build/PopBar-${version}-${arch}.dmg"
+dmg="build/EasyBar-${version}-${arch}.dmg"
 stage=$(mktemp -d "$PWD/build.noindex/dmg-stage.XXXXXX")
 trap 'rm -rf "$stage"' EXIT   # 成功/失败都清理暂存目录
-ditto "$APP" "$stage/PopBar.app"
+ditto "$APP" "$stage/EasyBar.app"
 ln -s /Applications "$stage/Applications"
-hdiutil create -srcfolder "$stage" -volname PopBar -format UDZO "$dmg"
+hdiutil create -srcfolder "$stage" -volname EasyBar -format UDZO "$dmg"
 hdiutil verify "$dmg" >/dev/null
 echo "Built $dmg"
 

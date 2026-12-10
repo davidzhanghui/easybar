@@ -205,8 +205,8 @@ final class StartupViewModel: ObservableObject {
 
             case .permissionDenied:
                 self.message = (
-                    L10n.t("未授权 PopBar 控制「系统事件」，请前往系统设置 → 隐私与安全性 → 自动化授权，或直接点击「系统设置」管理",
-                           "PopBar needs Automation permission for System Events (System Settings → Privacy & Security → Automation)"),
+                    L10n.t("未授权 EasyBar 控制「系统事件」，请前往系统设置 → 隐私与安全性 → 自动化授权，或直接点击「系统设置」管理",
+                           "EasyBar needs Automation permission for System Events (System Settings → Privacy & Security → Automation)"),
                     .warning
                 )
 
@@ -323,8 +323,8 @@ final class StartupViewModel: ObservableObject {
                 )
             case .permissionDenied:
                 self.message = (
-                    L10n.t("未授权 PopBar 控制「系统事件」，请前往系统设置 → 隐私与安全性 → 自动化授权",
-                           "PopBar needs Automation permission for System Events (System Settings → Privacy & Security → Automation)"),
+                    L10n.t("未授权 EasyBar 控制「系统事件」，请前往系统设置 → 隐私与安全性 → 自动化授权",
+                           "EasyBar needs Automation permission for System Events (System Settings → Privacy & Security → Automation)"),
                     .warning
                 )
             case .managedBySystemSettings:

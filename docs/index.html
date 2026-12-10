@@ -3,19 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PopBar — 选中文字，事就办了</title>
-<meta name="description" content="PopBar 是 macOS 划词工具条：选中文字，浮动工具条出现在选区上方。智能胶囊、多模型 AI 翻译、隐私脱敏；3.0 把截屏、录屏、监控、启动项等工具收进一个 Deck 窗口。Swift 原生，开源。">
-<meta property="og:title" content="PopBar 3.0 — 选中文字，事就办了">
-<meta property="og:description" content="macOS 划词工具条 · 智能胶囊 · 多模型 AI 翻译 · 隐私脱敏 · Deck：今日、剪贴板、截屏、录屏、监控……">
-<meta property="og:image" content="https://raw.githubusercontent.com/davidzhanghui/popbar/main/docs/popbar-og.png">
+<title>EasyBar · 轻吧 — 选中文字，事就办了</title>
+<meta name="description" content="EasyBar 轻吧是 macOS 原生划词工具条与十二合一 Deck 工作台：智能胶囊、多模型并行翻译、本地隐私脱敏、截屏录屏、监控、打印与电视遥控。纯 Swift 原生开源。">
+<meta property="og:title" content="EasyBar · 轻吧 — 选中文字，事就办了">
+<meta property="og:description" content="macOS 原生划词工具条 · 14 类智能胶囊 · 多模型并行 AI 翻译 · 隐私脱敏 · 12 模块 Deck 工作台">
+<meta property="og:image" content="https://davidzhanghui.github.io/easybar/assets/covers/cover-16x9.png">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="popbar-icon.png">
+<link rel="icon" href="assets/app-icon.png">
 <style>
-  /* 设计令牌与 Sources/PopBarDesign/Theme.swift 一致：暖纸中性灰 + 朱砂强调色 + 发丝线 */
   :root {
     --bg:#F7F6F3; --surface:#FFFFFF; --surface2:#F1EFEB; --border:#E7E5E0; --border-strong:#D6D3CC;
     --text:#1C1B19; --text2:#3D3B37; --muted:#6B6862; --faint:#A19D96;
     --accent:#D9480F; --accent-soft:rgba(217,72,15,.10); --selection:rgba(217,72,15,.22);
+    --success:#2F9E6B; --success-soft:rgba(47,158,107,.12);
     --shadow:0 24px 48px rgba(28,27,25,.10), 0 2px 6px rgba(28,27,25,.06);
     --en:"SF Pro Display",-apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;
     --zh:"PingFang SC","Hiragino Sans GB","Noto Sans CJK SC",sans-serif;
@@ -25,7 +25,8 @@
   @media (prefers-color-scheme: dark) {
     :root { --bg:#161615; --surface:#1F1E1C; --surface2:#282725; --border:#34322F; --border-strong:#46433F;
       --text:#EDEBE7; --text2:#D5D2CC; --muted:#A19D96; --faint:#6F6B65; --accent:#F0652A; --accent-soft:rgba(240,101,42,.14);
-      --selection:rgba(240,101,42,.30); --shadow:0 24px 48px rgba(0,0,0,.45), 0 2px 6px rgba(0,0,0,.3); }
+      --selection:rgba(240,101,42,.30); --success:#4CC38A; --success-soft:rgba(76,195,138,.15);
+      --shadow:0 24px 48px rgba(0,0,0,.45), 0 2px 6px rgba(0,0,0,.3); }
   }
   * { box-sizing:border-box; }
   html { scroll-behavior:smooth; }
@@ -36,46 +37,65 @@
   img { max-width:100%; display:block; }
   a { color:inherit; }
   .en { font-family:var(--en); }
+  .mono { font-family:var(--mono); }
   .wrap { max-width:1160px; margin:0 auto; padding:0 32px; }
 
-  nav { position:sticky; top:0; z-index:10; background:color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter:saturate(1.4) blur(14px);
+  nav { position:sticky; top:0; z-index:20; background:color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter:saturate(1.4) blur(14px);
     border-bottom:1px solid var(--border); }
-  nav .wrap { display:flex; align-items:center; gap:12px; height:60px; }
-  nav .logo { width:30px; height:30px; }
-  nav .brand { font-family:var(--en); font-weight:800; font-size:19px; letter-spacing:-.01em; }
-  nav .links { margin-left:auto; display:flex; gap:4px; align-items:center; }
-  nav .links a { text-decoration:none; font-size:15px; color:var(--muted); padding:6px 12px; border-radius:8px; }
+  nav .wrap { display:flex; align-items:center; gap:12px; height:62px; }
+  nav .logo { width:32px; height:32px; border-radius:8px; }
+  nav .brand { font-family:var(--en); font-weight:800; font-size:19px; letter-spacing:-.01em; display:flex; align-items:center; gap:8px; }
+  nav .brand small { font-family:var(--zh); font-weight:600; font-size:14px; color:var(--muted); }
+  nav .links { margin-left:auto; display:flex; gap:6px; align-items:center; }
+  nav .links a { text-decoration:none; font-size:15px; color:var(--muted); padding:6px 12px; border-radius:8px; white-space:nowrap; }
   nav .links a:hover, nav .links a[aria-current="true"] { color:var(--text); background:var(--surface2); }
+  .lang-btn { font:inherit; font-size:13px; font-weight:600; padding:6px 12px; border-radius:8px; border:1px solid var(--border-strong); background:var(--surface); color:var(--text); cursor:pointer; white-space:nowrap; }
+  .lang-btn:hover { border-color:var(--accent); color:var(--accent); }
   nav .links a.gh { color:var(--text); border:1px solid var(--border-strong); background:var(--surface); display:flex; gap:6px; align-items:center; }
   nav .gh svg { width:16px; height:16px; fill:currentColor; }
 
-  .eyebrow { font-size:14px; font-weight:600; letter-spacing:.1em; color:var(--accent); text-transform:uppercase; }
+  .eyebrow { font-size:13px; font-weight:700; letter-spacing:.1em; color:var(--accent); text-transform:uppercase; }
   h1, h2, h3 { margin:0; }
 
-  .hero { padding:88px 0 64px; }
-  .hero .wrap { display:grid; grid-template-columns:1.05fr 1fr; gap:56px; align-items:center; }
-  .hero h1 { font-size:64px; line-height:1.12; font-weight:700; letter-spacing:-.01em; margin:18px 0 20px; }
-  .hero .sub { font-size:19px; color:var(--muted); margin:0 0 26px; max-width:34em; }
-  .badges { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:30px; }
+  .hero { padding:72px 0 56px; }
+  .hero .wrap { display:grid; grid-template-columns:1.02fr 1fr; gap:48px; align-items:center; }
+  .hero h1 { font-size:58px; line-height:1.12; font-weight:800; letter-spacing:-.015em; margin:14px 0 18px; }
+  .hero .sub { font-size:18px; color:var(--muted); margin:0 0 24px; max-width:36em; }
+  .badges { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:28px; }
   .badge { font-size:14px; color:var(--text2); padding:5px 14px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); }
   .cta { display:flex; gap:12px; flex-wrap:wrap; }
-  .btn { text-decoration:none; font-size:16px; font-weight:600; padding:12px 24px; border-radius:12px; border:1px solid var(--border-strong); background:var(--surface); }
+  .btn { text-decoration:none; font-size:16px; font-weight:600; padding:12px 24px; border-radius:12px; border:1px solid var(--border-strong); background:var(--surface); display:inline-flex; align-items:center; gap:8px; }
   .btn-primary { background:var(--accent); border-color:var(--accent); color:#fff; }
-  .stage { position:relative; background:var(--surface); border:1px solid var(--border-strong); border-radius:16px; box-shadow:var(--shadow); padding:96px 34px 40px; }
-  .stage .dots { position:absolute; top:16px; left:18px; display:flex; gap:8px; }
-  .stage .dots i { width:12px; height:12px; border-radius:50%; background:var(--border-strong); }
-  .stage p { font-family:var(--en); font-size:22px; line-height:1.7; margin:0; color:var(--text); }
-  .stage mark { background:var(--selection); color:inherit; border-radius:3px; padding:1px 0; }
-  .stage .bar { position:absolute; left:34px; top:30px; width:min(330px, 70%); filter:drop-shadow(0 12px 20px rgba(28,27,25,.14)); }
 
-  section { padding:72px 0; }
-  .head { margin-bottom:36px; max-width:720px; }
-  .head h2 { font-size:42px; line-height:1.2; font-weight:700; margin:12px 0 10px; }
+  /* Interactive Selection Simulator */
+  .sim-stage { position:relative; background:var(--surface); border:1px solid var(--border-strong); border-radius:18px; box-shadow:var(--shadow); padding:20px 24px 24px; display:flex; flex-direction:column; gap:16px; }
+  .sim-top { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+  .sim-dots { display:flex; gap:7px; }
+  .sim-dots i { width:11px; height:11px; border-radius:50%; background:var(--border-strong); display:block; }
+  .sim-presets { display:flex; gap:6px; flex-wrap:wrap; }
+  .preset-btn { font:inherit; font-size:12px; font-weight:600; padding:4px 10px; border-radius:999px; border:1px solid var(--border); background:var(--surface2); color:var(--text2); cursor:pointer; }
+  .preset-btn.active { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); }
+
+  .sim-bar-slot { min-height:46px; display:flex; align-items:center; }
+  .sim-bar { display:inline-flex; align-items:center; gap:4px; padding:6px 10px; border-radius:999px; background:var(--surface); border:1px solid var(--border-strong); box-shadow:0 12px 24px rgba(28,27,25,.14); max-width:100%; flex-wrap:wrap; }
+  .sim-capsule { font:inherit; font-size:13px; font-weight:700; padding:5px 12px; border-radius:999px; border:none; background:var(--accent-soft); color:var(--accent); cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
+  .sim-sep { width:1px; height:18px; background:var(--border); margin:0 4px; }
+  .sim-act { font:inherit; font-size:13px; font-weight:600; padding:5px 10px; border-radius:8px; border:none; background:transparent; color:var(--text2); cursor:pointer; }
+  .sim-act:hover, .sim-act.active { background:var(--surface2); color:var(--accent); }
+
+  .sim-editor { background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:18px 20px; font-size:19px; line-height:1.65; color:var(--text); user-select:text; cursor:text; }
+  .sim-editor mark { background:var(--selection); color:inherit; border-radius:4px; padding:1px 3px; }
+  .sim-result { background:var(--surface2); border:1px solid var(--border); border-radius:12px; padding:14px 16px; font-size:14px; color:var(--text2); display:flex; flex-direction:column; gap:6px; }
+  .sim-result-head { display:flex; align-items:center; justify-content:space-between; font-size:12px; font-weight:700; color:var(--accent); text-transform:uppercase; letter-spacing:.05em; }
+
+  section { padding:68px 0; }
+  .head { margin-bottom:34px; max-width:740px; }
+  .head h2 { font-size:40px; line-height:1.2; font-weight:700; margin:10px 0 10px; }
   .head p { color:var(--muted); font-size:18px; margin:0; }
 
   .video { border-radius:16px; overflow:hidden; border:1px solid var(--border-strong); box-shadow:var(--shadow); background:#000; }
   .video video { width:100%; display:block; aspect-ratio:16/9; }
-  .video-note { color:var(--muted); font-size:15px; margin-top:14px; }
+  .video-note { color:var(--muted); font-size:15px; margin-top:14px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; }
 
   .feat { display:grid; grid-template-columns:repeat(2, 1fr); gap:20px; }
   .card { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:28px; display:flex; flex-direction:column; gap:10px; }
@@ -98,9 +118,19 @@
   .duo img { border-radius:12px; border:1px solid var(--border-strong); box-shadow:var(--shadow); }
   .duo figcaption { color:var(--muted); font-size:15px; margin-top:12px; }
 
-  .chips { display:flex; flex-wrap:wrap; gap:10px; }
-  .chip { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:14px 18px; font-size:15px; color:var(--muted); max-width:360px; }
-  .chip b { display:block; color:var(--text); font-size:16px; font-weight:600; margin-bottom:2px; }
+  .chips { display:grid; grid-template-columns:repeat(3, 1fr); gap:14px; }
+  .chip { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:16px 18px; font-size:15px; color:var(--muted); }
+  .chip b { display:block; color:var(--text); font-size:16px; font-weight:600; margin-bottom:4px; }
+
+  .family-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:16px; }
+  .family-card { text-decoration:none; background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:20px; display:flex; flex-direction:column; gap:6px; transition:border-color .15s ease, transform .15s ease; }
+  .family-card:hover { border-color:var(--accent); transform:translateY(-2px); }
+  .family-card.current { border-color:var(--accent); background:color-mix(in srgb, var(--accent-soft) 55%, var(--surface)); }
+  .family-top { display:flex; align-items:center; justify-content:space-between; }
+  .family-name { font-size:18px; font-weight:700; color:var(--text); }
+  .family-tag { font-size:12px; font-weight:600; padding:2px 9px; border-radius:999px; background:var(--surface2); color:var(--muted); }
+  .family-card.current .family-tag { background:var(--accent); color:#fff; }
+  .family-desc { font-size:14px; color:var(--muted); margin:0; }
 
   .install { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
   .code { position:relative; background:var(--surface2); border:1px solid var(--border); border-radius:12px; padding:18px 20px; margin:6px 0; }
@@ -111,40 +141,40 @@
   .note code { font-family:var(--mono); font-size:13px; background:var(--surface2); padding:1px 6px; border-radius:5px; }
 
   footer { border-top:1px solid var(--border); padding:40px 0 56px; color:var(--muted); font-size:14px; }
-  footer .wrap { display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
-  footer img { width:28px; height:28px; }
+  footer .wrap { display:flex; gap:14px; align-items:center; flex-wrap:wrap; justify-content:space-between; }
+  footer .foot-left { display:flex; gap:12px; align-items:center; }
+  footer img { width:28px; height:28px; border-radius:6px; }
   footer a { color:var(--accent); text-decoration:none; }
 
   .hero .wrap > *, .feat > *, .deck > *, .duo > *, .install > * { min-width:0; }
-  .reveal { opacity:0; transform:translateY(16px); transition:opacity .6s ease, transform .6s ease; }
-  .reveal.on { opacity:1; transform:none; }
-  @media (prefers-reduced-motion: reduce) { .reveal { opacity:1; transform:none; transition:none; } html { scroll-behavior:auto; } }
 
-  @media (max-width: 900px) {
-    .hero .wrap, .feat, .duo, .install, .deck { grid-template-columns:1fr; }
-    .hero { padding-top:48px; }
-    .hero h1 { font-size:42px; }
-    .head h2 { font-size:32px; }
+  @media (max-width: 960px) {
+    .hero .wrap, .feat, .duo, .install, .deck, .chips, .family-grid { grid-template-columns:1fr; }
+    .hero { padding-top:42px; }
+    .hero h1 { font-size:40px; }
+    .head h2 { font-size:30px; }
     .deck .tabs { position:static; flex-direction:row; overflow-x:auto; padding-bottom:6px; }
     .deck .tabs button { border-left:0; border-bottom:3px solid transparent; flex:none; }
     .deck .tabs button[aria-selected="true"] { border-bottom-color:var(--accent); }
     nav .links a:not(.gh) { display:none; }
   }
-  @media (max-width: 520px) { .wrap { padding:0 16px; } .stage { padding:84px 18px 28px; } .stage p { font-size:18px; } }
+  @media (max-width: 520px) { .wrap { padding:0 16px; } }
 </style>
 </head>
 <body>
 
 <nav>
   <div class="wrap">
-    <img class="logo" src="popbar-icon.png" alt="">
-    <span class="brand">PopBar</span>
+    <img class="logo" src="assets/app-icon.png" alt="EasyBar">
+    <span class="brand">EasyBar <small data-i18n="brandSub">轻吧</small></span>
     <div class="links">
-      <a href="#demo">演示</a>
-      <a href="#selection">划词</a>
-      <a href="#deck">Deck</a>
-      <a href="#install">安装</a>
-      <a class="gh" href="https://github.com/davidzhanghui/popbar" target="_blank" rel="noopener">
+      <a href="#demo" data-i18n="navPromo">宣传片</a>
+      <a href="#selection" data-i18n="navSelection">划词</a>
+      <a href="#deck" data-i18n="navDeck">Deck</a>
+      <a href="#family" data-i18n="navFamily">轻系列</a>
+      <a href="#install" data-i18n="navInstall">安装</a>
+      <button class="lang-btn" id="lang-toggle" type="button">EN / 中文</button>
+      <a class="gh" href="https://github.com/davidzhanghui/easybar" target="_blank" rel="noopener">
         <svg viewBox="0 0 16 16"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
         GitHub
       </a>
@@ -155,73 +185,104 @@
 <header class="hero" id="top">
   <div class="wrap">
     <div>
-      <div class="eyebrow">macOS 划词工具条 · 3.0</div>
-      <h1>选中文字，<br>事就办了</h1>
-      <p class="sub">拖选或双击一段文字，浮动工具条就出现在选区正上方：复制、翻译、搜索、朗读、加入待办，不用切换应用。3.0 再把截屏、录屏、监控、启动项等工具收进一个 Deck 窗口。</p>
+      <div class="eyebrow" data-i18n="heroEyebrow">macOS 原生划词工具条 · v3.8.5</div>
+      <h1 data-i18n="heroTitle">选中文字，<br>事就办了</h1>
+      <p class="sub" data-i18n="heroSub">拖选或双击任意文字，浮动工具条贴身弹出：智能胶囊、多模型并行翻译、本地敏感脱敏、加入待办。再把截屏、录屏、监控、Agent 管理、打印与电视遥控收进一个 Deck 工作台。</p>
       <div class="badges">
-        <span class="badge">开源</span>
-        <span class="badge en">Swift 原生</span>
+        <span class="badge" data-i18n="b1">开源 · Pure Swift</span>
         <span class="badge en">macOS 15+</span>
-        <span class="badge">无 Dock 图标 · 空闲 CPU ≈ 0</span>
+        <span class="badge" data-i18n="b2">12 模块按需开关</span>
+        <span class="badge" data-i18n="b3">无 Dock 图标 · 空闲 CPU ≈ 0</span>
       </div>
       <div class="cta">
-        <a class="btn btn-primary" href="https://github.com/davidzhanghui/popbar/releases" target="_blank" rel="noopener">下载 PopBar</a>
-        <a class="btn" href="#demo">看 62 秒宣传片</a>
+        <a class="btn btn-primary" href="https://github.com/davidzhanghui/easybar/releases" target="_blank" rel="noopener" data-i18n="ctaDownload">下载 EasyBar</a>
+        <a class="btn" href="#demo" data-i18n="ctaPromo">观看 48 秒宣传片</a>
       </div>
     </div>
-    <div class="stage" aria-label="选中文字后，浮动工具条出现在选区上方">
-      <div class="dots"><i></i><i></i><i></i></div>
-      <picture>
-        <source srcset="screenshots/bar-default-dark.png" media="(prefers-color-scheme: dark)">
-        <img class="bar" src="screenshots/bar-default.png" alt="PopBar 浮动工具条">
-      </picture>
-      <p><mark>Select any text</mark> and a floating toolbar appears right above it — copy, translate, search or read it aloud, without leaving the app.</p>
+
+    <!-- Interactive Selection Simulator -->
+    <div class="sim-stage" aria-label="交互式划词模拟体验区">
+      <div class="sim-top">
+        <div class="sim-dots"><i></i><i></i><i></i></div>
+        <div class="sim-presets" id="sim-presets">
+          <button class="preset-btn active" type="button" data-preset="translate" data-i18n="pTranslate">划词翻译</button>
+          <button class="preset-btn" type="button" data-preset="privacy" data-i18n="pPrivacy">隐私脱敏</button>
+          <button class="preset-btn" type="button" data-preset="calc" data-i18n="pCalc">算式胶囊</button>
+          <button class="preset-btn" type="button" data-preset="url" data-i18n="pUrl">链接胶囊</button>
+        </div>
+      </div>
+
+      <div class="sim-bar-slot">
+        <div class="sim-bar" id="sim-bar">
+          <button class="sim-capsule" id="sim-capsule" type="button">💬 <span id="sim-capsule-label">AI 翻译</span></button>
+          <span class="sim-sep"></span>
+          <button class="sim-act" type="button" data-action="translate" data-i18n="actTranslate">翻译</button>
+          <button class="sim-act" type="button" data-action="mask" data-i18n="actMask">脱敏</button>
+          <button class="sim-act" type="button" data-action="todo" data-i18n="actTodo">待办</button>
+          <button class="sim-act" type="button" data-action="copy" data-i18n="actCopy">复制</button>
+        </div>
+      </div>
+
+      <div class="sim-editor" id="sim-editor">
+        <mark id="sim-highlight">Select any text</mark> <span id="sim-rest">and EasyBar pops up right above it — translate, mask secrets, or add to today's to-do in one click.</span>
+      </div>
+
+      <div class="sim-result" id="sim-result">
+        <div class="sim-result-head">
+          <span id="sim-res-title">实时模拟反馈 · 可点击上方预设或工具条按钮</span>
+          <span class="mono" id="sim-res-badge">ContextDetector</span>
+        </div>
+        <div id="sim-res-body">选中文字即触发 0.25s 无侵入取词，最左侧胶囊自动匹配操作。点击「翻译」「脱敏」「待办」查看实时效果。</div>
+      </div>
     </div>
   </div>
 </header>
 
 <section id="demo">
   <div class="wrap">
-    <div class="head reveal">
-      <div class="eyebrow en">Promo</div>
-      <h2>62 秒，看懂 PopBar 3.0</h2>
+    <div class="head">
+      <div class="eyebrow en">Promo Film · 1080p</div>
+      <h2 data-i18n="promoTitle">48 秒，看懂 EasyBar · 轻吧</h2>
+      <p data-i18n="promoDesc">暖纸与朱砂原生视觉体系，呈现划词弹出、智能胶囊、隐私脱敏与 Deck 工作台。</p>
     </div>
-    <div class="video reveal">
-      <video controls playsinline preload="metadata" poster="popbar-promo-poster.png">
-        <source src="popbar-promo-v3.0.mp4" type="video/mp4">
-        <source src="https://raw.githubusercontent.com/davidzhanghui/popbar/main/docs/popbar-promo-v3.0.mp4" type="video/mp4">
+    <div class="video">
+      <video controls playsinline preload="metadata" poster="assets/promo-poster.png">
+        <source src="assets/easybar-promo.mp4" type="video/mp4">
       </video>
     </div>
-    <p class="video-note">划词即弹 · AI 翻译 · 智能胶囊 · 隐私守卫 · Deck 主窗口 · 模块开关 · 明暗主题　｜　配乐：“Smile” by LiQWYD（CC BY 4.0）</p>
+    <div class="video-note">
+      <span data-i18n="videoTags">划词即弹 · 14 类智能胶囊 · 本地脱敏 · 并行翻译 · 12 模块 Deck · 原创合成配乐与动作音效</span>
+      <a href="assets/easybar-promo.mp4" download data-i18n="videoDownload">下载 1080p MP4</a>
+    </div>
   </div>
 </section>
 
 <section id="selection">
   <div class="wrap">
-    <div class="head reveal">
-      <div class="eyebrow en">Selection</div>
-      <h2>认出你选中的是什么</h2>
-      <p>工具条只在你选中文字时出现，用完就收起。</p>
+    <div class="head">
+      <div class="eyebrow en">Selection &amp; Privacy</div>
+      <h2 data-i18n="selTitle">认出你选中的是什么，也守住隐私</h2>
+      <p data-i18n="selDesc">工具条只在选中文字时出现，用完即收；发送 AI 前在本地自动拦截敏感信息。</p>
     </div>
     <div class="feat">
-      <div class="card reveal">
-        <h3>智能胶囊</h3>
-        <p>识别链接、算式、颜色、时间戳、JSON、Base64、文件路径、电话、地址等 14 类内容，最相关的一键操作放在最左边。</p>
-        <div class="shot"><picture><source srcset="screenshots/bar-capsule-dark.png" media="(prefers-color-scheme: dark)"><img src="screenshots/bar-capsule.png" alt="选中链接时，胶囊显示打开链接" loading="lazy"></picture></div>
+      <div class="card">
+        <h3 data-i18n="c1Title">14 类智能胶囊</h3>
+        <p data-i18n="c1Desc">识别链接、算式、HEX/RGB 颜色、Unix 时间戳、JSON、Base64、文件路径、电话、币种、单位等 14 类内容，一键操作置顶最左侧。</p>
+        <div class="shot"><picture><source srcset="screenshots/bar-capsule-dark.png" media="(prefers-color-scheme: dark)"><img src="screenshots/bar-capsule.png" alt="智能胶囊" loading="lazy"></picture></div>
       </div>
-      <div class="card reveal">
-        <h3>一次划词，三家同时作答</h3>
-        <p>接入任意 OpenAI 兼容服务：DeepSeek、硅基流动、Ollama……多个 provider 并行流式返回，还能就地追问。</p>
-        <div class="shot"><picture><source srcset="screenshots/translate-result-dark.png" media="(prefers-color-scheme: dark)"><img src="screenshots/translate-result.png" alt="AI 翻译面板，三家服务的译文并排" loading="lazy"></picture></div>
+      <div class="card">
+        <h3 data-i18n="c2Title">一次划词，多模型并行流式作答</h3>
+        <p data-i18n="c2Desc">接入任意 OpenAI 兼容服务（DeepSeek、硅基流动、Ollama…），多个 provider 并行流式返回译文对比，支持就地追问。</p>
+        <div class="shot"><picture><source srcset="screenshots/translate-result-dark.png" media="(prefers-color-scheme: dark)"><img src="screenshots/translate-result.png" alt="AI 翻译面板" loading="lazy"></picture></div>
       </div>
-      <div class="card reveal">
-        <h3>发出去之前，先遮住隐私</h3>
-        <p>发给 AI 之前检查手机号、身份证、银行卡、邮箱、API Key、私钥、内网 IP，可询问、自动脱敏或关闭。</p>
-        <div class="shot"><picture><source srcset="screenshots/translate-sensitive-dark.png" media="(prefers-color-scheme: dark)"><img src="screenshots/translate-sensitive.png" alt="检测到手机号与邮箱，等待确认" loading="lazy"></picture></div>
+      <div class="card">
+        <h3 data-i18n="c3Title">发出去之前，先在本地遮住隐私</h3>
+        <p data-i18n="c3Desc">本地正则检测手机号、身份证、银行卡、邮箱、API Key、私钥与内网 IP，替换为可还原占位符后发送，本地模型直接放行。</p>
+        <div class="shot"><picture><source srcset="screenshots/translate-sensitive-dark.png" media="(prefers-color-scheme: dark)"><img src="screenshots/translate-sensitive.png" alt="敏感信息脱敏确认" loading="lazy"></picture></div>
       </div>
-      <div class="card reveal">
-        <h3>常用在前，其余收进「更多」</h3>
-        <p>剪切、大小写、字数、二维码、脱敏、开发者工具、打印、扩展……在「设置 → 浮动条」里排序和挑选常用按钮。</p>
+      <div class="card">
+        <h3 data-i18n="c4Title">常用在前，其余收进四列「更多」</h3>
+        <p data-i18n="c4Desc">剪切、大小写就地替换、字数统计、离线二维码、Dev 工具箱、打印与投屏……可在「设置 → 浮动条」自由排序。</p>
         <div class="shot"><picture><source srcset="screenshots/bar-more-dark.png" media="(prefers-color-scheme: dark)"><img src="screenshots/bar-more.png" alt="浮动条与更多面板" loading="lazy"></picture></div>
       </div>
     </div>
@@ -230,23 +291,35 @@
 
 <section id="deck">
   <div class="wrap">
-    <div class="head reveal">
-      <div class="eyebrow en">New in 3.0 · Deck</div>
-      <h2>一个 Deck，装下十个工具</h2>
-      <p><b>⌃⌥D</b> 打开。今日、剪贴板、截屏、录屏、监控、启动项、维护、打印、电视，按「工作 / 媒体 / 系统 / 设备」分组，原来的十几个浮窗和两个设置窗口都合并进来。</p>
+    <div class="head">
+      <div class="eyebrow en">Deck · ⌃⌥D</div>
+      <h2 data-i18n="deckTitle">一个 Deck，装下十二个原生工具</h2>
+      <p data-i18n="deckDesc">按「工作 / 媒体 / 系统 / 设备」四组收纳：今日待办、剪贴板、Agent 管理、截屏、录屏、系统监控、VPS 监控、启动项、维护、硬件验机、打印与电视遥控。</p>
     </div>
-    <div class="deck reveal">
+    <div class="deck">
       <div class="tabs" role="tablist" aria-label="Deck 页面">
-        <button role="tab" aria-selected="true" data-shot="deck-today" data-cap="每天一个 Markdown 文件，没做完的自动顺延；内置番茄钟，可选与提醒事项、日历同步。">今日<small>待办 + 番茄钟</small></button>
-        <button role="tab" aria-selected="false" data-shot="deck-clipboard" data-cap="可选开启，默认只存在内存里；⌥⌘V 速选面板，⌘1–9 直接粘贴，密码类内容自动跳过。">剪贴板<small>历史与速选</small></button>
-        <button role="tab" aria-selected="false" data-shot="deck-snap" data-cap="⌃⌥P 微信式截屏：冻结画面、识别窗口、标注、马赛克、贴图、文字识别、长截图。">截屏<small>标注 · 贴图 · OCR</small></button>
-        <button role="tab" aria-selected="false" data-shot="deck-record" data-cap="⌃⌥R 选区 / 窗口 / 整屏录制：点击涟漪、摄像头画中画、水印、裁剪压缩、导出 GIF。">录屏<small>涟漪 · 画中画 · GIF</small></button>
-        <button role="tab" aria-selected="false" data-shot="deck-monitor" data-cap="健康评分、CPU / GPU / 内存 / 电池 / 磁盘 / 网络 / 温度，按应用分组的进程表；只在这一页打开时采样。">监控<small>按应用分组的进程</small></button>
-        <button role="tab" aria-selected="false" data-shot="deck-maintenance" data-cap="刷新 DNS、精简 Time Machine 本地快照、重建 Spotlight 等，只做确有效果的维护。">维护<small>系统维护</small></button>
+        <button role="tab" aria-selected="true" data-shot="deck-today" data-cap-zh="每天一个 Markdown 文件，未完成自动顺延；内置番茄钟，可选与提醒事项、日历双向同步。" data-cap-en="One plain Markdown file per day with auto-carryover, built-in Pomodoro, and optional two-way Reminders &amp; Calendar sync.">
+          <span data-i18n="tabToday">今日待办</span><small data-i18n="tabTodaySub">待办 + 番茄钟</small>
+        </button>
+        <button role="tab" aria-selected="false" data-shot="deck-clipboard" data-cap-zh="可选开启、默认纯内存不落盘；⌥⌘V 速选面板支持 ⌘1–9 直接粘贴，自动跳过密码类条目。" data-cap-en="Opt-in memory-only history; ⌥⌘V quick picker pastes via ⌘1–9 and automatically skips password markers.">
+          <span data-i18n="tabClip">剪贴板</span><small data-i18n="tabClipSub">历史与速选</small>
+        </button>
+        <button role="tab" aria-selected="false" data-shot="deck-snap" data-cap-zh="⌃⌥P 微信式截屏：冻结屏幕、识别窗口、8× 放大镜、7 种标注、贴图、Vision 离线 OCR 与滚动长截图。" data-cap-en="⌃⌥P capture: freeze screens, snap windows, 8× magnifier, 7 annotations, pin to screen, Vision OCR &amp; scrolling stitch.">
+          <span data-i18n="tabSnap">截屏</span><small data-i18n="tabSnapSub">标注 · 贴图 · OCR</small>
+        </button>
+        <button role="tab" aria-selected="false" data-shot="deck-record" data-cap-zh="⌃⌥R 选区 / 跟随窗口 / 整屏录制：点击涟漪、摄像头画中画、水印、裁剪压缩与一键导出 GIF。" data-cap-en="⌃⌥R region, window-follow, or full-screen recording with click ripples, camera PiP, watermark, trim, and GIF export.">
+          <span data-i18n="tabRec">录屏</span><small data-i18n="tabRecSub">涟漪 · 画中画 · GIF</small>
+        </button>
+        <button role="tab" aria-selected="false" data-shot="deck-monitor" data-cap-zh="健康评分、CPU/GPU/内存/电池/网络/温度及按应用分组进程表；C 层采集仅在面板打开时运行。" data-cap-en="Health score, CPU/GPU/Memory/Battery/Thermal telemetry &amp; app-grouped process inspector; samples only while open.">
+          <span data-i18n="tabMon">系统监控</span><small data-i18n="tabMonSub">CMetrics 实时采样</small>
+        </button>
+        <button role="tab" aria-selected="false" data-shot="deck-maintenance" data-cap-zh="刷新 DNS、精简 Time Machine 本地快照、重建 Spotlight 索引等系统维护，另含 VPS 监控、硬件验机、CUPS 打印与电视遥控。" data-cap-en="Flush DNS, thin snapshots, rebuild Spotlight, plus VPS Monitor, Mac Check, CUPS Print, and ADB TV Remote.">
+          <span data-i18n="tabMaint">系统维护</span><small data-i18n="tabMaintSub">及更多系统/设备工具</small>
+        </button>
       </div>
       <div>
-        <div class="view"><picture><source id="deck-dark" srcset="screenshots/deck-today-dark.png" media="(prefers-color-scheme: dark)"><img id="deck-img" src="screenshots/deck-today.png" alt="Deck 主窗口 · 今日"></picture></div>
-        <p class="cap" id="deck-cap">每天一个 Markdown 文件，没做完的自动顺延；内置番茄钟，可选与提醒事项、日历同步。</p>
+        <div class="view"><picture><source id="deck-dark" srcset="screenshots/deck-today-dark.png" media="(prefers-color-scheme: dark)"><img id="deck-img" src="screenshots/deck-today.png" alt="Deck 工作台"></picture></div>
+        <p class="cap" id="deck-cap">每天一个 Markdown 文件，未完成自动顺延；内置番茄钟，可选与提醒事项、日历双向同步。</p>
       </div>
     </div>
   </div>
@@ -254,59 +327,92 @@
 
 <section id="settings">
   <div class="wrap">
-    <div class="head reveal">
-      <div class="eyebrow en">Only what you turn on</div>
-      <h2>用哪个，开哪个</h2>
-      <p>关掉的模块不出现在侧栏、浮动条和菜单里，快捷键不注册，也不在后台运行。快捷键由系统注册，冲突当场标红。</p>
+    <div class="head">
+      <div class="eyebrow en">Modules &amp; Hotkeys</div>
+      <h2 data-i18n="setTitle">用哪个开哪个，热键冲突标红</h2>
+      <p data-i18n="setDesc">关掉的模块不出现在侧栏、浮动条与菜单中，也不注册热键或驻留后台；Carbon 系统级注册不漏键。</p>
     </div>
     <div class="duo">
-      <figure class="reveal"><picture><source srcset="screenshots/settings-modules-dark.png" media="(prefers-color-scheme: dark)"><img src="screenshots/settings-modules.png" alt="设置 · 模块" loading="lazy"></picture><figcaption>设置 · 模块：启动项、维护、打印、电视默认关闭</figcaption></figure>
-      <figure class="reveal"><picture><source srcset="screenshots/settings-hotkeys-dark.png" media="(prefers-color-scheme: dark)"><img src="screenshots/settings-hotkeys.png" alt="设置 · 快捷键" loading="lazy"></picture><figcaption>设置 · 快捷键：录制器，冲突当场标红</figcaption></figure>
+      <figure><picture><source srcset="screenshots/settings-modules-dark.png" media="(prefers-color-scheme: dark)"><img src="screenshots/settings-modules.png" alt="模块开关" loading="lazy"></picture><figcaption data-i18n="capModules">设置 · 模块：12 个模块按需启停</figcaption></figure>
+      <figure><picture><source srcset="screenshots/settings-hotkeys-dark.png" media="(prefers-color-scheme: dark)"><img src="screenshots/settings-hotkeys.png" alt="快捷键录制" loading="lazy"></picture><figcaption data-i18n="capHotkeys">设置 · 快捷键：录制器即时标红冲突</figcaption></figure>
     </div>
   </div>
 </section>
 
 <section id="more">
   <div class="wrap">
-    <div class="head reveal">
-      <div class="eyebrow en">And the small things</div>
-      <h2>还有这些顺手的小事</h2>
+    <div class="head">
+      <div class="eyebrow en">Built-In Capabilities</div>
+      <h2 data-i18n="moreTitle">为高频工作流准备的细节</h2>
     </div>
-    <div class="chips reveal">
-      <div class="chip"><b>按应用规则</b>1Password、终端等可整体禁用、只留指定按钮，或设为仅快捷键</div>
-      <div class="chip"><b>扩展</b>URL 模板、Shell 脚本（stdin 传文本，防注入）、快捷指令</div>
-      <div class="chip"><b>键盘模式</b>⌃⌥B 唤起，←→ 移动、回车执行、Esc 关闭</div>
-      <div class="chip"><b>就地替换</b>大小写转换等直接改写原文，剪贴板先备份后还原</div>
-      <div class="chip"><b>打印管理</b>直连 macOS 自带的 CUPS，批量打印、预设、墨量</div>
-      <div class="chip"><b>电视遥控</b>ADB over TCP 控制局域网里的 Android TV</div>
-      <div class="chip"><b>启动项与维护</b>登录项开关、刷新 DNS、重建 Spotlight 索引</div>
-      <div class="chip"><b>中英双语 · 明暗主题</b>界面即时切换，一套设计令牌</div>
-      <div class="chip"><b>无侵入取词</b>优先 Accessibility API，降级模拟 ⌘C 并自动还原剪贴板</div>
+    <div class="chips">
+      <div class="chip"><b data-i18n="m1t">Agent 管理</b><span data-i18n="m1d">统一管理 Claude、Codex、Command Code、OpenCode、Pi、DeepSeek Harness 与 Antigravity 版本与进程</span></div>
+      <div class="chip"><b data-i18n="m2t">VPS 监控 &amp; VLESS 测速</b><span data-i18n="m2d">自动读取 ~/.ssh/config，巡检负载与安全项，端到端 204 连通性与下载测速</span></div>
+      <div class="chip"><b data-i18n="m3t">CUPS 批量打印</b><span data-i18n="m3d">直连系统 libcups，批量拖入 Office/PDF、Quick Look 对照预览与缩略图选页</span></div>
+      <div class="chip"><b data-i18n="m4t">Android TV 遥控</b><span data-i18n="m4d">局域网 ADB over TCP 控制、拖入安装 .apk，划词选中视频链接直接投屏播放</span></div>
+      <div class="chip"><b data-i18n="m5t">硬件验机</b><span data-i18n="m5d">离线体检、NVMe SSD 寿命读取、MDM 管控风险排查与屏幕/键盘交互测试</span></div>
+      <div class="chip"><b data-i18n="m6t">按应用规则与扩展</b><span data-i18n="m6d">1Password 等敏感应用自动屏蔽；支持 URL 模板、Shell（stdin 防注入）与快捷指令</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="family">
+  <div class="wrap">
+    <div class="head">
+      <div class="eyebrow en">Easy Series Family</div>
+      <h2 data-i18n="famTitle">「轻」系列效率家族</h2>
+      <p data-i18n="famDesc">同一套克制、原生、轻量无感的设计哲学，覆盖阅读、游戏、订阅、邮件、划词与笔记日常。</p>
+    </div>
+    <div class="family-grid">
+      <a class="family-card" href="https://github.com/davidzhanghui/easylib" target="_blank" rel="noopener">
+        <div class="family-top"><span class="family-name">EasyLib · 轻阅</span><span class="family-tag">Reader</span></div>
+        <p class="family-desc" data-i18n="fLib">轻量级电子书与长文深度阅读器</p>
+      </a>
+      <a class="family-card" href="https://github.com/davidzhanghui/easygame" target="_blank" rel="noopener">
+        <div class="family-top"><span class="family-name">EasyGame · 轻游</span><span class="family-tag">Games</span></div>
+        <p class="family-desc" data-i18n="fGame">桌面轻量小游戏与休闲合集</p>
+      </a>
+      <a class="family-card" href="https://github.com/davidzhanghui/easyrss" target="_blank" rel="noopener">
+        <div class="family-top"><span class="family-name">EasyRSS · 轻订</span><span class="family-tag">RSS</span></div>
+        <p class="family-desc" data-i18n="fRss">高信噪比 RSS 信息订阅阅读工具</p>
+      </a>
+      <a class="family-card" href="https://github.com/davidzhanghui/easymail" target="_blank" rel="noopener">
+        <div class="family-top"><span class="family-name">EasyMail · 轻邮</span><span class="family-tag">Mail</span></div>
+        <p class="family-desc" data-i18n="fMail">干净专注的原生桌面邮件客户端</p>
+      </a>
+      <a class="family-card current" href="https://github.com/davidzhanghui/easybar" target="_blank" rel="noopener">
+        <div class="family-top"><span class="family-name">EasyBar · 轻吧</span><span class="family-tag" data-i18n="fCurrent">当前项目</span></div>
+        <p class="family-desc" data-i18n="fBar">macOS 划词工具条与十二合一工作台</p>
+      </a>
+      <a class="family-card" href="https://github.com/davidzhanghui/easylark" target="_blank" rel="noopener">
+        <div class="family-top"><span class="family-name">EasyLark · 轻雀</span><span class="family-tag">Notes</span></div>
+        <p class="family-desc" data-i18n="fLark">轻量灵感速记与日常知识卡片</p>
+      </a>
     </div>
   </div>
 </section>
 
 <section id="install">
   <div class="wrap">
-    <div class="head reveal">
+    <div class="head">
       <div class="eyebrow en">Install</div>
-      <h2>两种方式，装上就用</h2>
+      <h2 data-i18n="instTitle">两种方式，装上就用</h2>
     </div>
     <div class="install">
-      <div class="card reveal">
-        <h3>下载 DMG</h3>
-        <p>从 GitHub Releases 下载 DMG，拖进「应用程序」。</p>
-        <div class="code"><button class="copy-btn" data-copy="open https://github.com/davidzhanghui/popbar/releases">复制</button><code><span class="cm"># 到 Releases 页面下载最新 DMG</span>
-open https://github.com/davidzhanghui/popbar/releases</code></div>
-        <p class="note">DMG 未经 Apple 公证，首次打开若提示「已损坏」，在终端执行 <code>xattr -cr /Applications/PopBar.app</code> 后重开。</p>
+      <div class="card">
+        <h3 data-i18n="i1Title">下载 DMG（macOS 15+）</h3>
+        <p data-i18n="i1Desc">从 GitHub Releases 下载 EasyBar-3.8.5-arm64.dmg，拖进「应用程序」。</p>
+        <div class="code"><button class="copy-btn" type="button" data-copy="open https://github.com/davidzhanghui/easybar/releases" data-i18n="copyBtn">复制</button><code><span class="cm"># Releases 下载 EasyBar-3.8.5-arm64.dmg</span>
+open https://github.com/davidzhanghui/easybar/releases</code></div>
+        <p class="note" data-i18n="i1Note">未公证 DMG 首次打开若提示「已损坏」，在终端执行 <code>xattr -cr /Applications/EasyBar.app</code> 即可。</p>
       </div>
-      <div class="card reveal">
-        <h3>源码编译</h3>
-        <p>SwiftPM 工程，不需要 Xcode 工程文件，一条命令编译、打包、生成 DMG。</p>
-        <div class="code"><button class="copy-btn" data-copy="git clone https://github.com/davidzhanghui/popbar.git && cd popbar && ./build.sh">复制</button><code>git clone https://github.com/davidzhanghui/popbar.git
-cd popbar
-./build.sh   <span class="cm"># → build/PopBar-*.dmg</span></code></div>
-        <p class="note">需要 macOS 15+。首次使用按引导授予「辅助功能」权限；截屏、截图翻译、录屏还需「屏幕录制」权限。</p>
+      <div class="card">
+        <h3 data-i18n="i2Title">SwiftPM 源码编译</h3>
+        <p data-i18n="i2Desc">无需 Xcode 工程文件，一条命令完成编译、签名与 DMG 打包。</p>
+        <div class="code"><button class="copy-btn" type="button" data-copy="git clone https://github.com/davidzhanghui/easybar.git && cd easybar && ./build.sh" data-i18n="copyBtn">复制</button><code>git clone https://github.com/davidzhanghui/easybar.git
+cd easybar
+./build.sh   <span class="cm"># → build/EasyBar-3.8.5-arm64.dmg</span></code></div>
+        <p class="note" data-i18n="i2Note">首次使用按引导授予「辅助功能」权限；截屏、OCR 与录屏还需「屏幕录制」权限。</p>
       </div>
     </div>
   </div>
@@ -314,42 +420,246 @@ cd popbar
 
 <footer>
   <div class="wrap">
-    <img src="popbar-icon.png" alt="">
-    <span>PopBar · 选中文字，事就办了 · <a href="https://github.com/davidzhanghui/popbar" target="_blank" rel="noopener">github.com/davidzhanghui/popbar</a></span>
+    <div class="foot-left">
+      <img src="assets/app-icon.png" alt="EasyBar">
+      <span data-i18n="footText">EasyBar · 轻吧 — 选中文字，事就办了</span>
+    </div>
+    <div>
+      <a href="https://github.com/davidzhanghui/easybar" target="_blank" rel="noopener">github.com/davidzhanghui/easybar</a>
+    </div>
   </div>
 </footer>
 
 <script>
-  const io = new IntersectionObserver(es => es.forEach(e => {
-    if (e.isIntersecting) { e.target.classList.add('on'); io.unobserve(e.target); }
-  }), { threshold: .1 });
-  document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+  const I18N = {
+    zh: {
+      brandSub: '轻吧', navPromo: '宣传片', navSelection: '划词', navDeck: 'Deck', navFamily: '轻系列', navInstall: '安装',
+      heroEyebrow: 'macOS 原生划词工具条 · v3.8.5',
+      heroTitle: '选中文字，<br>事就办了',
+      heroSub: '拖选或双击任意文字，浮动工具条贴身弹出：智能胶囊、多模型并行翻译、本地敏感脱敏、加入待办。再把截屏、录屏、监控、Agent 管理、打印与电视遥控收进一个 Deck 工作台。',
+      b1: '开源 · Pure Swift', b2: '12 模块按需开关', b3: '无 Dock 图标 · 空闲 CPU ≈ 0',
+      ctaDownload: '下载 EasyBar', ctaPromo: '观看 48 秒宣传片',
+      pTranslate: '划词翻译', pPrivacy: '隐私脱敏', pCalc: '算式胶囊', pUrl: '链接胶囊',
+      actTranslate: '翻译', actMask: '脱敏', actTodo: '待办', actCopy: '复制',
+      promoTitle: '48 秒，看懂 EasyBar · 轻吧',
+      promoDesc: '暖纸与朱砂原生视觉体系，呈现划词弹出、智能胶囊、隐私脱敏与 Deck 工作台。',
+      videoTags: '划词即弹 · 14 类智能胶囊 · 本地脱敏 · 并行翻译 · 12 模块 Deck · 原创合成配乐与动作音效',
+      videoDownload: '下载 1080p MP4',
+      selTitle: '认出你选中的是什么，也守住隐私',
+      selDesc: '工具条只在选中文字时出现，用完即收；发送 AI 前在本地自动拦截敏感信息。',
+      c1Title: '14 类智能胶囊',
+      c1Desc: '识别链接、算式、HEX/RGB 颜色、Unix 时间戳、JSON、Base64、文件路径、电话、币种、单位等 14 类内容，一键操作置顶最左侧。',
+      c2Title: '一次划词，多模型并行流式作答',
+      c2Desc: '接入任意 OpenAI 兼容服务（DeepSeek、硅基流动、Ollama…），多个 provider 并行流式返回译文对比，支持就地追问。',
+      c3Title: '发出去之前，先在本地遮住隐私',
+      c3Desc: '本地正则检测手机号、身份证、银行卡、邮箱、API Key、私钥与内网 IP，替换为可还原占位符后发送，本地模型直接放行。',
+      c4Title: '常用在前，其余收进四列「更多」',
+      c4Desc: '剪切、大小写就地替换、字数统计、离线二维码、Dev 工具箱、打印与投屏……可在「设置 → 浮动条」自由排序。',
+      deckTitle: '一个 Deck，装下十二个原生工具',
+      deckDesc: '按「工作 / 媒体 / 系统 / 设备」四组收纳：今日待办、剪贴板、Agent 管理、截屏、录屏、系统监控、VPS 监控、启动项、维护、硬件验机、打印与电视遥控。',
+      tabToday: '今日待办', tabTodaySub: '待办 + 番茄钟',
+      tabClip: '剪贴板', tabClipSub: '历史与速选',
+      tabSnap: '截屏', tabSnapSub: '标注 · 贴图 · OCR',
+      tabRec: '录屏', tabRecSub: '涟漪 · 画中画 · GIF',
+      tabMon: '系统监控', tabMonSub: 'CMetrics 实时采样',
+      tabMaint: '系统维护', tabMaintSub: '及更多系统/设备工具',
+      setTitle: '用哪个开哪个，热键冲突标红',
+      setDesc: '关掉的模块不出现在侧栏、浮动条与菜单中，也不注册热键或驻留后台；Carbon 系统级注册不漏键。',
+      capModules: '设置 · 模块：12 个模块按需启停',
+      capHotkeys: '设置 · 快捷键：录制器即时标红冲突',
+      moreTitle: '为高频工作流准备的细节',
+      m1t: 'Agent 管理', m1d: '统一管理 Claude、Codex、Command Code、OpenCode、Pi、DeepSeek Harness 与 Antigravity 版本与进程',
+      m2t: 'VPS 监控 & VLESS 测速', m2d: '自动读取 ~/.ssh/config，巡检负载与安全项，端到端 204 连通性与下载测速',
+      m3t: 'CUPS 批量打印', m3d: '直连系统 libcups，批量拖入 Office/PDF、Quick Look 对照预览与缩略图选页',
+      m4t: 'Android TV 遥控', m4d: '局域网 ADB over TCP 控制、拖入安装 .apk，划词选中视频链接直接投屏播放',
+      m5t: '硬件验机', m5d: '离线体检、NVMe SSD 寿命读取、MDM 管控风险排查与屏幕/键盘交互测试',
+      m6t: '按应用规则与扩展', m6d: '1Password 等敏感应用自动屏蔽；支持 URL 模板、Shell（stdin 防注入）与快捷指令',
+      famTitle: '「轻」系列效率家族',
+      famDesc: '同一套克制、原生、轻量无感的设计哲学，覆盖阅读、游戏、订阅、邮件、划词与笔记日常。',
+      fLib: '轻量级电子书与长文深度阅读器', fGame: '桌面轻量小游戏与休闲合集', fRss: '高信噪比 RSS 信息订阅阅读工具',
+      fMail: '干净专注的原生桌面邮件客户端', fCurrent: '当前项目', fBar: 'macOS 划词工具条与十二合一工作台', fLark: '轻量灵感速记与日常知识卡片',
+      instTitle: '两种方式，装上就用',
+      i1Title: '下载 DMG（macOS 15+）', i1Desc: '从 GitHub Releases 下载 EasyBar-3.8.5-arm64.dmg，拖进「应用程序」。',
+      i1Note: '未公证 DMG 首次打开若提示「已损坏」，在终端执行 xattr -cr /Applications/EasyBar.app 即可。',
+      i2Title: 'SwiftPM 源码编译', i2Desc: '无需 Xcode 工程文件，一条命令完成编译、签名与 DMG 打包。',
+      i2Note: '首次使用按引导授予「辅助功能」权限；截屏、OCR 与录屏还需「屏幕录制」权限。',
+      copyBtn: '复制', copiedBtn: '已复制',
+      footText: 'EasyBar · 轻吧 — 选中文字，事就办了'
+    },
+    en: {
+      brandSub: '轻吧', navPromo: 'Promo', navSelection: 'Selection', navDeck: 'Deck', navFamily: 'Easy Series', navInstall: 'Install',
+      heroEyebrow: 'Native macOS Selection Bar · v3.8.5',
+      heroTitle: 'Select text,<br>action done.',
+      heroSub: 'Drag or double-click any text to pop a floating toolbar right above your selection — smart capsules, parallel AI translation, local privacy masking, plus a 12-module native Deck.',
+      b1: 'Open Source · Pure Swift', b2: '12 Modular Tools', b3: 'Zero Dock Icon · Idle CPU ≈ 0',
+      ctaDownload: 'Download EasyBar', ctaPromo: 'Watch 48s Promo',
+      pTranslate: 'AI Translate', pPrivacy: 'Mask Secrets', pCalc: 'Math Capsule', pUrl: 'URL Capsule',
+      actTranslate: 'Translate', actMask: 'Mask', actTodo: 'To-Do', actCopy: 'Copy',
+      promoTitle: 'EasyBar · 轻吧 in 48 Seconds',
+      promoDesc: 'Warm-paper & cinnabar native design — live selection pop, 14-type Smart Capsule, privacy masking, and 12-module Deck.',
+      videoTags: 'Select-to-Pop · 14-Type Smart Capsule · Local Masking · Parallel AI · 12-Module Deck · Original Score & SFX',
+      videoDownload: 'Download 1080p MP4',
+      selTitle: 'Knows what you selected, guards what is private',
+      selDesc: 'Appears only when you select text and auto-hides after acting; scrubs secrets locally before AI requests leave your Mac.',
+      c1Title: '14-Type Smart Capsule',
+      c1Desc: 'Detects URLs, expressions, HEX/RGB colors, Unix timestamps, JSON, Base64, paths, phones, currencies, units and pins the right action on the left.',
+      c2Title: 'One Selection, Parallel Streaming AI',
+      c2Desc: 'Connect any OpenAI-compatible provider (DeepSeek, SiliconFlow, Ollama…) and compare streaming answers side by side with follow-ups.',
+      c3Title: 'Scrub Sensitive Data Before Sending',
+      c3Desc: 'Local regex flags phones, IDs, bank cards, emails, API keys, private keys and internal IPs with reversible placeholders; local models pass straight through.',
+      c4Title: 'Favorites Up Front, Overflow in 4 Columns',
+      c4Desc: 'Cut, in-place case toggle, word count, offline QR code, Dev toolbox, Print Selection and TV Cast — reorder freely in Settings.',
+      deckTitle: 'One Deck, Twelve Native Tools',
+      deckDesc: 'Organized into Work / Media / System / Devices: Today, Clipboard, Agent Manager, Screenshot, Recording, Monitor, VPS, Startup, Maintenance, Mac Check, Print & TV Remote.',
+      tabToday: 'Today', tabTodaySub: 'To-Do + Pomodoro',
+      tabClip: 'Clipboard', tabClipSub: 'History & Picker',
+      tabSnap: 'Screenshot', tabSnapSub: 'Annotate · Pin · OCR',
+      tabRec: 'Recording', tabRecSub: 'Ripples · PiP · GIF',
+      tabMon: 'Monitor', tabMonSub: 'CMetrics Telemetry',
+      tabMaint: 'Maintenance', tabMaintSub: '& System / Device Tools',
+      setTitle: 'Enable Only What You Use',
+      setDesc: 'Disabled modules vanish from sidebar, bar and menu with zero background polling; Carbon hotkeys flag conflicts in red.',
+      capModules: 'Settings · Modules: toggle any of the 12 tools',
+      capHotkeys: 'Settings · Shortcuts: live conflict detection',
+      moreTitle: 'Built for Real Everyday Workflows',
+      m1t: 'Agent Manager', m1d: 'Inspect versions, updates, restarts and live processes for Claude, Codex, Command Code, OpenCode, Pi, DeepSeek Harness & Antigravity',
+      m2t: 'VPS & VLESS Probe', m2d: 'Auto-imports ~/.ssh/config hosts, audits security posture and runs E2E 204 & download speed checks',
+      m3t: 'CUPS Batch Printing', m3d: 'Native libcups integration with batch PDF/Office conversion, Quick Look preview and per-page selection',
+      m4t: 'Android TV Remote', m4d: 'LAN ADB-over-TCP D-pad, drag-to-install .apk, live screen grab and Open on TV for selected video URLs',
+      m5t: 'Mac Check', m5d: 'Offline hardware check, NVMe SMART wear, MDM risk audit and interactive display/camera/mic tests',
+      m6t: 'Per-App Rules & Extensions', m6d: 'Auto-disable in 1Password/Terminal; run URL templates, stdin-safe Shell scripts and Apple Shortcuts',
+      famTitle: 'Easy Series · 「轻」系列工具家族',
+      famDesc: 'One restrained, native, lightweight philosophy across reading, games, feeds, mail, selection utilities and notes.',
+      fLib: 'Lightweight e-book & long-form reader', fGame: 'Lightweight desktop mini-game suite', fRss: 'High-signal RSS feed reader',
+      fMail: 'Clean native desktop mail client', fCurrent: 'Current', fBar: 'macOS selection toolbar & 12-in-1 Deck', fLark: 'Quick capture & lightweight notes',
+      instTitle: 'Two Ways to Install',
+      i1Title: 'Download DMG (macOS 15+)', i1Desc: 'Grab EasyBar-3.8.5-arm64.dmg from GitHub Releases and drag into Applications.',
+      i1Note: 'Unsigned release DMGs may warn on first open; run xattr -cr /Applications/EasyBar.app once in Terminal.',
+      i2Title: 'Build from Source (SwiftPM)', i2Desc: 'No Xcode project required — build, sign and package a DMG in one command.',
+      i2Note: 'Grant Accessibility on first launch; Screenshot, OCR & Recording also request Screen Recording permission.',
+      copyBtn: 'Copy', copiedBtn: 'Copied',
+      footText: 'EasyBar · 轻吧 — Select text, action done.'
+    }
+  };
 
-  // Deck 页面切换
+  let curLang = 'zh';
+  let curPreset = 'translate';
+
+  const PRESETS = {
+    translate: {
+      highlight: 'Select any text',
+      rest: 'and EasyBar pops up right above it — translate, mask secrets, or add to today\'s to-do in one click.',
+      capsuleZh: 'AI 翻译', capsuleEn: 'AI Translate',
+      badge: 'TranslationPanel · 3 Providers',
+      outZh: '【DeepSeek】选中任意文字，EasyBar 即刻在选区上方弹出。\n【Ollama 本地】划词即出工具条，零切换完成翻译。',
+      outEn: '[DeepSeek] Floating bar appears right above selection.\n[Ollama Local] Instant action without switching apps.'
+    },
+    privacy: {
+      highlight: '13812345678 / sk-demo9a8b7c6d5e4f',
+      rest: '— send contract summary to manager before Friday.',
+      capsuleZh: '脱敏保护', capsuleEn: 'Mask Secrets',
+      badge: 'SensitiveGuard · 2 Hits',
+      outZh: '已本地拦截手机号与 API Key → 替换为 ⟦PHONE_1⟧ 与 ⟦APIKEY_1⟧ 后安全发送。',
+      outEn: 'Detected phone & API key locally → masked as ⟦PHONE_1⟧ and ⟦APIKEY_1⟧ before sending.'
+    },
+    calc: {
+      highlight: '24 * 3.5 + 16',
+      rest: '— quick inline math evaluated directly by ContextDetector.',
+      capsuleZh: '复制结果 100', capsuleEn: 'Copy 100',
+      badge: 'ContextDetector · calc',
+      outZh: '智能胶囊实时求值：24 * 3.5 + 16 = 100（点击胶囊即可直接写入剪贴板）。',
+      outEn: 'Smart Capsule evaluated: 24 * 3.5 + 16 = 100 (one click copies result).'
+    },
+    url: {
+      highlight: 'https://github.com/davidzhanghui/easybar',
+      rest: '— open link directly or cast video URL straight to your Android TV.',
+      capsuleZh: '打开链接', capsuleEn: 'Open Link',
+      badge: 'ContextDetector · url',
+      outZh: '识别到 HTTPS 链接：智能胶囊切换为「打开链接」，同时「更多」中提供「在电视上打开」。',
+      outEn: 'URL detected: Smart Capsule switches to "Open Link" with "Open on TV" available in More.'
+    }
+  };
+
+  function applyLang(lang) {
+    curLang = lang;
+    document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+    const dict = I18N[lang];
+    document.querySelectorAll('[data-i18n]').forEach(el => {
+      const k = el.dataset.i18n;
+      if (!dict[k]) return;
+      if (k === 'heroTitle') el.innerHTML = dict[k];
+      else el.textContent = dict[k];
+    });
+    document.getElementById('lang-toggle').textContent = lang === 'zh' ? 'English' : '简体中文';
+    const activeTab = document.querySelector('.deck .tabs button[aria-selected="true"]');
+    if (activeTab) document.getElementById('deck-cap').textContent = lang === 'zh' ? activeTab.dataset.capZh : activeTab.dataset.capEn;
+    renderPreset(curPreset);
+  }
+
+  function renderPreset(key) {
+    curPreset = key;
+    const p = PRESETS[key];
+    document.querySelectorAll('.preset-btn').forEach(b => b.classList.toggle('active', b.dataset.preset === key));
+    document.getElementById('sim-highlight').textContent = p.highlight;
+    document.getElementById('sim-rest').textContent = p.rest;
+    document.getElementById('sim-capsule-label').textContent = curLang === 'zh' ? p.capsuleZh : p.capsuleEn;
+    document.getElementById('sim-res-badge').textContent = p.badge;
+    document.getElementById('sim-res-title').textContent = curLang === 'zh' ? '实时模拟结果' : 'Live Simulation';
+    document.getElementById('sim-res-body').textContent = curLang === 'zh' ? p.outZh : p.outEn;
+  }
+
+  document.getElementById('lang-toggle').addEventListener('click', () => applyLang(curLang === 'zh' ? 'en' : 'zh'));
+  document.querySelectorAll('.preset-btn').forEach(b => b.addEventListener('click', () => renderPreset(b.dataset.preset)));
+
+  document.getElementById('sim-capsule').addEventListener('click', () => renderPreset(curPreset));
+  document.querySelectorAll('.sim-act').forEach(btn => btn.addEventListener('click', () => {
+    const act = btn.dataset.action;
+    if (act === 'translate') renderPreset('translate');
+    else if (act === 'mask') renderPreset('privacy');
+    else if (act === 'todo') {
+      document.getElementById('sim-res-badge').textContent = 'TodayModule';
+      document.getElementById('sim-res-body').textContent = curLang === 'zh'
+        ? `✓ 已加入今日待办（来自 Safari）："${document.getElementById('sim-highlight').textContent}"`
+        : `✓ Added to Today's To-Do (from Safari): "${document.getElementById('sim-highlight').textContent}"`;
+    } else if (act === 'copy') {
+      const txt = document.getElementById('sim-highlight').textContent;
+      navigator.clipboard?.writeText(txt).catch(() => {});
+      document.getElementById('sim-res-badge').textContent = 'PasteboardGuard';
+      document.getElementById('sim-res-body').textContent = curLang === 'zh'
+        ? `✓ 已安全复制到剪贴板（不污染历史）：${txt}`
+        : `✓ Copied cleanly to pasteboard: ${txt}`;
+    }
+  }));
+
+  document.getElementById('sim-editor').addEventListener('mouseup', () => {
+    const sel = window.getSelection()?.toString().trim();
+    if (sel && sel.length >= 2) {
+      document.getElementById('sim-res-badge').textContent = 'Live Selection';
+      document.getElementById('sim-res-body').textContent = curLang === 'zh'
+        ? `已捕获选中文字（${sel.length} 字符）："${sel}" — 可点击上方工具条执行翻译、脱敏或加入待办。`
+        : `Captured selection (${sel.length} chars): "${sel}" — click any action above to translate, mask, or save.`;
+    }
+  });
+
+  // Deck Tabs
   const tabs = [...document.querySelectorAll('.deck .tabs button')];
   const img = document.getElementById('deck-img'), dark = document.getElementById('deck-dark'), cap = document.getElementById('deck-cap');
   tabs.forEach(b => b.addEventListener('click', () => {
     tabs.forEach(t => t.setAttribute('aria-selected', t === b ? 'true' : 'false'));
     img.src = `screenshots/${b.dataset.shot}.png`;
     dark.srcset = `screenshots/${b.dataset.shot}-dark.png`;
-    img.alt = 'Deck 主窗口 · ' + b.firstChild.textContent;
-    cap.textContent = b.dataset.cap;
+    cap.textContent = curLang === 'zh' ? b.dataset.capZh : b.dataset.capEn;
   }));
 
-  // 导航高亮
-  const links = [...document.querySelectorAll('nav .links a[href^="#"]')];
-  const spy = new IntersectionObserver(es => es.forEach(e => {
-    if (!e.isIntersecting) return;
-    links.forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + e.target.id ? 'true' : 'false'));
-  }), { rootMargin: '-40% 0px -55% 0px' });
-  ['demo', 'selection', 'deck', 'install'].forEach(id => spy.observe(document.getElementById(id)));
-
+  // Copy buttons
   document.querySelectorAll('.copy-btn').forEach(btn => btn.addEventListener('click', () => {
-    navigator.clipboard.writeText(btn.dataset.copy).then(() => {
-      const t = btn.textContent; btn.textContent = '已复制';
-      setTimeout(() => btn.textContent = t, 1400);
+    navigator.clipboard?.writeText(btn.dataset.copy).then(() => {
+      btn.textContent = I18N[curLang].copiedBtn;
+      setTimeout(() => btn.textContent = I18N[curLang].copyBtn, 1400);
     });
   }));
+
+  renderPreset('translate');
 </script>
 </body>
 </html>

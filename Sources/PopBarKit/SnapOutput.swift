@@ -49,7 +49,7 @@ enum SnapOutput {
         let dir = URL(fileURLWithPath: (cfg.saveDir as NSString).expandingTildeInPath, isDirectory: true)
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-        let url = dir.appendingPathComponent("PopBar \(fmt.string(from: Date())).\(isJPG ? "jpg" : "png")")
+        let url = dir.appendingPathComponent("EasyBar \(fmt.string(from: Date())).\(isJPG ? "jpg" : "png")")
         let rep = NSBitmapImageRep(cgImage: img)
         let data = isJPG ? rep.representation(using: .jpeg, properties: [.compressionFactor: 0.9])
                          : rep.representation(using: .png, properties: [:])

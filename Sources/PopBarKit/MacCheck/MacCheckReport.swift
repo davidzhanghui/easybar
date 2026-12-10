@@ -13,7 +13,7 @@ struct MCReportDocumentView: View {
             // 顶部标题与评分
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(L10n.t("PopBar 硬件验机报告", "PopBar Hardware Inspection Report"))
+                    Text(L10n.t("EasyBar 硬件验机报告", "EasyBar Hardware Inspection Report"))
                         .font(.system(size: 22, weight: .bold))
                         .foregroundStyle(Color(nsColor: NSColor(srgbRed: 0.11, green: 0.11, blue: 0.10, alpha: 1)))
                     if let p = report.profile {
@@ -91,7 +91,7 @@ struct MCReportDocumentView: View {
                 Text(L10n.t("生成时间：\(report.generatedAt.formatted(date: .abbreviated, time: .shortened))",
                             "Generated: \(report.generatedAt.formatted(date: .abbreviated, time: .shortened))"))
                 Spacer()
-                Text("PopBar v\(report.appVersion) · " + L10n.t("纯本地离线检测", "Offline Local Inspection"))
+                Text("EasyBar v\(report.appVersion) · " + L10n.t("纯本地离线检测", "Offline Local Inspection"))
             }
             .font(.system(size: 10.5))
             .foregroundStyle(.secondary)
@@ -131,7 +131,7 @@ enum MCReportExporter {
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyyMMdd-HHmm"
         let stamp = fmt.string(from: report.generatedAt)
-        let baseName = L10n.t("PopBar-硬件验机报告-\(stamp)", "PopBar-MacCheck-\(stamp)")
+        let baseName = L10n.t("EasyBar-硬件验机报告-\(stamp)", "EasyBar-MacCheck-\(stamp)")
 
         switch format {
         case .png:

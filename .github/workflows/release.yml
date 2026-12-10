@@ -72,11 +72,11 @@ jobs:
           REQUIRE_CODESIGN: "1"
         run: |
           ./build.sh   # dmg 文件名自动带 uname -m 架构后缀
-          codesign -dv --verbose=2 build.noindex/PopBar.app 2>&1
-          codesign -d -r - build.noindex/PopBar.app 2>&1
-          VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build.noindex/PopBar.app/Contents/Info.plist)
+          codesign -dv --verbose=2 build.noindex/EasyBar.app 2>&1
+          codesign -d -r - build.noindex/EasyBar.app 2>&1
+          VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build.noindex/EasyBar.app/Contents/Info.plist)
           ARCH=$(uname -m)
-          ditto -c -k --keepParent build.noindex/PopBar.app "build/PopBar-${VERSION}-${ARCH}.app.zip"
+          ditto -c -k --keepParent build.noindex/EasyBar.app "build/EasyBar-${VERSION}-${ARCH}.app.zip"
 
       - name: Clean up signing keychain
         if: always()
@@ -120,23 +120,23 @@ jobs:
 
           ## 安装 | Install
 
-          **中文**:打开 dmg,把 `PopBar.app` 拖入 `Applications`。
-          本应用未经 Apple 公证,首次打开若提示「已损坏,无法打开」,在终端执行一次:
+          **中文**：打开 dmg，把 `EasyBar.app` 拖入 `Applications`。
+          本应用未经 Apple 公证，首次打开若提示「已损坏，无法打开」，在终端执行一次：
 
           ```bash
-          xattr -cr /Applications/PopBar.app
+          xattr -cr /Applications/EasyBar.app
           ```
 
-          首次启动还需在「系统设置 → 隐私与安全性」中允许 PopBar 的「辅助功能」和「输入监控」（后者用于拖拽 / 双击划词）；截屏 / 截图翻译需另行允许「屏幕录制」。
+          首次启动还需在「系统设置 → 隐私与安全性」中允许 EasyBar（轻吧）的「辅助功能」和「输入监控」（后者用于拖拽 / 双击划词）；截屏 / 截图翻译需另行允许「屏幕录制」。
 
-          **English**: Open the dmg and drag `PopBar.app` into `Applications`.
+          **English**: Open the dmg and drag `EasyBar.app` into `Applications`.
           The app is not notarized; if macOS reports it "damaged", run once in Terminal:
 
           ```bash
-          xattr -cr /Applications/PopBar.app
+          xattr -cr /Applications/EasyBar.app
           ```
 
-          Then allow PopBar under System Settings → Privacy & Security → Accessibility and Input Monitoring (the latter is required for drag / double-click selection). Screenshot / Screenshot Translate additionally needs Screen Recording.
+          Then allow EasyBar under System Settings → Privacy & Security → Accessibility and Input Monitoring (the latter is required for drag / double-click selection). Screenshot / Screenshot Translate additionally needs Screen Recording.
           EOF
           # 追加自动生成的变更列表(英文,来自 PR/commit 标题)
           AUTO=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
@@ -166,5 +166,5 @@ jobs:
           ls -l dist/
           gh release create "$RELEASE_TAG" dist/*.dmg dist/*.app.zip dist/SHA256SUMS.txt dist/SHA256SUMS.txt.sig \
             -R "$GITHUB_REPOSITORY" \
-            --title "PopBar $RELEASE_TAG" \
+            --title "EasyBar · 轻吧 $RELEASE_TAG" \
             --notes-file release-notes.md
