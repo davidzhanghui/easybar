@@ -91,7 +91,7 @@ Modules are grouped into **Work / Media / System / Devices** and toggled individ
 
 ### Option 1: Download DMG (macOS 15+)
 
-1. Download **`EasyBar-3.8.6-arm64.dmg`** (or matching architecture) from [GitHub Releases](https://github.com/davidzhanghui/easybar/releases).
+1. Download **`EasyBar-3.8.7-arm64.dmg`** (or matching architecture) from [GitHub Releases](https://github.com/davidzhanghui/easybar/releases).
 2. Drag `EasyBar.app` into `/Applications`.
 3. Since release DMGs are not Apple-notarized, run once if Gatekeeper warns:
    ```bash
@@ -104,7 +104,7 @@ Modules are grouped into **Work / Media / System / Devices** and toggled individ
 ```bash
 git clone https://github.com/davidzhanghui/easybar.git
 cd easybar
-./build.sh            # release build → build.noindex/EasyBar.app + build/EasyBar-3.8.6-arm64.dmg
+./build.sh            # release build → build.noindex/EasyBar.app + build/EasyBar-3.8.7-arm64.dmg
 ./build.sh --debug    # debug build without DMG
 ./tests/run.sh        # swift test + static checks (activation, Shell isolation, punctuation)
 ```
