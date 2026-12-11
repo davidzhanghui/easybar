@@ -148,7 +148,12 @@ final class RemindersSync {
         let snaps: [ReminderSnap] = await withCheckedContinuation { cont in
             store.fetchReminders(matching: store.predicateForReminders(in: [cal])) { list in
                 cont.resume(returning: (list ?? []).map {
-                    ReminderSnap(id: $0.calendarItemIdentifier, title: $0.title ?? "", done: $0.isCompleted)
+                    ReminderSnap(
+                        id: $0.calendarItemIdentifier,
+                        title: $0.title ?? "",
+                        done: $0.isCompleted,
+                        createdAt: $0.creationDate.map { Int64($0.timeIntervalSince1970 * 1000) }
+                    )
                 })
             }
         }

@@ -16,7 +16,16 @@ final class TodoStore: ObservableObject {
     @Published private(set) var pastDoneGroups: [TodoDayGroup] = []
     @Published private(set) var pastDeletedGroups: [TodoDayGroup] = []
     private var extras: [String] = []
+    private var lastCreatedAt: Int64 = 0
     private(set) var day = TodoMarkdown.dayKey()
+
+    private func nextCreatedAt() -> Int64 {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let maxExisting = (items + deleted).compactMap(\.createdAt).max() ?? 0
+        let ts = max(now, max(lastCreatedAt, maxExisting) + 1)
+        lastCreatedAt = ts
+        return ts
+    }
 
     var undone: [TodoItem] { items.filter { !$0.done } }
     var done: [TodoItem] { items.filter { $0.done } }
@@ -114,6 +123,7 @@ final class TodoStore: ObservableObject {
                 kept.done = new.done
                 kept.source = new.source
                 kept.rid = new.rid
+                kept.createdAt = new.createdAt
                 return kept
             }
             return new
@@ -121,7 +131,9 @@ final class TodoStore: ObservableObject {
         var delPool = deleted
         deleted = doc.deleted.map { new in
             if let i = delPool.firstIndex(where: { $0.text == new.text && $0.source == new.source }) {
-                return delPool.remove(at: i)
+                var kept = delPool.remove(at: i)
+                kept.createdAt = new.createdAt
+                return kept
             }
             return new
         }
@@ -132,8 +144,8 @@ final class TodoStore: ObservableObject {
         let fm = FileManager.default
         let names = ((try? fm.contentsOfDirectory(atPath: directory.path)) ?? [])
             .filter { TodoMarkdown.isDayFile($0) && String($0.dropLast(3)) < day }
-            .sorted()
-            .suffix(30)       // 最多回看 30 天
+            .sorted(by: >)
+            .prefix(30)       // 最多回看 30 天
         var carried: [TodoItem] = []
         var rewrites: [(URL, String)] = []
         for n in names {
@@ -142,6 +154,7 @@ final class TodoStore: ObservableObject {
             let r = TodoMarkdown.carry(from: text)
             if !r.carried.isEmpty { carried += r.carried; rewrites.append((url, r.rewritten)) }
         }
+        carried = TodoOrder.sortDescending(carried)
         apply(TodoDoc(items: carried, extras: []))
         guard !carried.isEmpty else { return }
         // 先写今天,成功后再改旧文件,中途失败也不会丢任务
@@ -153,8 +166,9 @@ final class TodoStore: ObservableObject {
     func add(_ text: String, source: String? = nil) {
         let t = TodoMarkdown.oneLine(text)
         guard !t.isEmpty else { return }
-        reload()      // 先对齐磁盘与日期,再追加
-        items.append(TodoItem(text: String(t.prefix(300)), source: source))
+        reload()      // 先对齐磁盘与日期,再倒序插到最前
+        let item = TodoItem(text: String(t.prefix(300)), source: source, createdAt: nextCreatedAt())
+        items.insert(item, at: 0)
         save()
     }
 
@@ -188,7 +202,7 @@ final class TodoStore: ObservableObject {
     func clearDone() {
         let finished = items.filter { $0.done }
         guard !finished.isEmpty else { return }
-        let trashed = finished.map { TodoItem(id: $0.id, text: $0.text, done: false, source: $0.source, rid: nil) }
+        let trashed = finished.map { TodoItem(id: $0.id, text: $0.text, done: false, source: $0.source, rid: nil, createdAt: $0.createdAt) }
         deleted.insert(contentsOf: trashed, at: 0)
         items.removeAll { $0.done }
         save()
@@ -202,15 +216,16 @@ final class TodoStore: ObservableObject {
             toggle(item.id)
             return
         }
+        var reopenedItem: TodoItem?
         guard mutatePastDay(targetDay, { doc in
             guard let i = doc.items.firstIndex(where: { $0.done && $0.text == item.text && $0.source == item.source }) else {
                 return false
             }
-            doc.items.remove(at: i)
+            reopenedItem = doc.items.remove(at: i)
             return true
-        }) else { return }
+        }), let kept = reopenedItem else { return }
         reload()
-        items.append(TodoItem(text: item.text, done: false, source: item.source))
+        TodoOrder.insert(TodoItem(text: kept.text, done: false, source: kept.source, createdAt: kept.createdAt), into: &items)
         save()
         reloadHistory()
     }
@@ -226,7 +241,7 @@ final class TodoStore: ObservableObject {
                 return false
             }
             let removed = doc.items.remove(at: i)
-            doc.deleted.insert(TodoItem(text: removed.text, done: false, source: removed.source, rid: nil), at: 0)
+            doc.deleted.insert(TodoItem(text: removed.text, done: false, source: removed.source, rid: nil, createdAt: removed.createdAt), at: 0)
             return true
         }) else { return }
         reloadHistory()
@@ -238,20 +253,21 @@ final class TodoStore: ObservableObject {
             if let i = deleted.firstIndex(where: { $0.id == item.id })
                 ?? deleted.firstIndex(where: { $0.text == item.text && $0.source == item.source }) {
                 let kept = deleted.remove(at: i)
-                items.append(TodoItem(id: kept.id, text: kept.text, done: asDone, source: kept.source))
+                TodoOrder.insert(TodoItem(id: kept.id, text: kept.text, done: asDone, source: kept.source, createdAt: kept.createdAt), into: &items)
                 save()
             }
             return
         }
+        var restoredItem: TodoItem?
         guard mutatePastDay(targetDay, { doc in
             guard let i = doc.deleted.firstIndex(where: { $0.text == item.text && $0.source == item.source }) else {
                 return false
             }
-            doc.deleted.remove(at: i)
+            restoredItem = doc.deleted.remove(at: i)
             return true
-        }) else { return }
+        }), let kept = restoredItem else { return }
         reload()
-        items.append(TodoItem(text: item.text, done: asDone, source: item.source))
+        TodoOrder.insert(TodoItem(text: kept.text, done: asDone, source: kept.source, createdAt: kept.createdAt), into: &items)
         save()
         reloadHistory()
     }

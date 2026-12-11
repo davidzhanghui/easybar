@@ -1248,8 +1248,8 @@ func runLegacyMainChecks() async throws {
         expect(oldText.contains("- [>] 旧事") && oldText.contains("- [x] 已做"), "reload: 旧文件被标记为已顺延")
 
         store.add("新事\n第二行", source: "Notes")
-        expectEqual(store.items.map { $0.text }, ["旧事", "新事 第二行"], "add: 追加且压成一行")
-        store.toggle(store.items[0].id)
+        expectEqual(store.items.map { $0.text }, ["新事 第二行", "旧事"], "add: 倒序插到最前且压成一行")
+        store.toggle(store.items[1].id)
         expectEqual(store.undoneCount, 1, "toggle: 未完成计数")
         store.moveUndone(from: IndexSet(integer: 0), to: 1)
         expectEqual(store.undone.map { $0.text }, ["新事 第二行"], "move: 排序不影响已完成")

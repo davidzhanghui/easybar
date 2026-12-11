@@ -19,6 +19,8 @@ struct TodoItem: Equatable, Identifiable {
     var source: String? = nil
     /// 对应的提醒事项 id(开启「同步到提醒事项」后才有)
     var rid: String? = nil
+    /// 创建时间(Unix 毫秒时间戳,可空以兼容旧格式文件)
+    var createdAt: Int64? = nil
 }
 
 /// 解析结果:任务 + 已删除(`- [-]`) + 无法识别的行(用户手写的备注、已顺延的 `[>]` 行),
@@ -51,13 +53,14 @@ enum TodoMarkdown {
                 let (rawText, tags) = splitTags(body)
                 let t = rawText.trimmingCharacters(in: .whitespaces)
                 if t.isEmpty { continue }
+                let createdAt = tags["at"].flatMap(Int64.init)
                 switch kind {
                 case .undone:
-                    doc.items.append(TodoItem(text: t, done: false, source: tags["src"], rid: tags["rid"]))
+                    doc.items.append(TodoItem(text: t, done: false, source: tags["src"], rid: tags["rid"], createdAt: createdAt))
                 case .done:
-                    doc.items.append(TodoItem(text: t, done: true, source: tags["src"], rid: tags["rid"]))
+                    doc.items.append(TodoItem(text: t, done: true, source: tags["src"], rid: tags["rid"], createdAt: createdAt))
                 case .deleted:
-                    doc.deleted.append(TodoItem(text: t, done: false, source: tags["src"], rid: nil))
+                    doc.deleted.append(TodoItem(text: t, done: false, source: tags["src"], rid: nil, createdAt: createdAt))
                 }
             } else {
                 doc.extras.append(line)
@@ -72,11 +75,13 @@ enum TodoMarkdown {
             out += "- [\(it.done ? "x" : " ")] \(oneLine(it.text))"
             if let s = it.source, !s.isEmpty { out += " \(tag("src", s))" }
             if let r = it.rid, !r.isEmpty { out += " \(tag("rid", r))" }
+            if let at = it.createdAt { out += " \(tag("at", String(at)))" }
             out += "\n"
         }
         for it in doc.deleted {
             out += "- [-] \(oneLine(it.text))"
             if let s = it.source, !s.isEmpty { out += " \(tag("src", s))" }
+            if let at = it.createdAt { out += " \(tag("at", String(at)))" }
             out += "\n"
         }
         if !doc.extras.isEmpty { out += "\n" + doc.extras.joined(separator: "\n") + "\n" }
@@ -114,7 +119,7 @@ enum TodoMarkdown {
             let inner = rest[r.upperBound..<rest.index(rest.endIndex, offsetBy: -srcSuffix.count)]
             guard let colon = inner.firstIndex(of: ":") else { break }
             let key = String(inner[..<colon])
-            guard key == "src" || key == "rid" else { break }
+            guard key == "src" || key == "rid" || key == "at" else { break }
             let value = String(inner[inner.index(after: colon)...])
             if !value.isEmpty, tags[key] == nil { tags[key] = value }
             rest = String(rest[..<r.lowerBound]).trimmingCharacters(in: .whitespaces)
@@ -187,6 +192,34 @@ enum TodoMarkdown {
     }
 }
 
+/// 待办条目的创建时间倒序插入与稳定排序辅助
+enum TodoOrder {
+    /// 按创建时间倒序插入到目标列表中（无时间戳默认插到最前）
+    static func insert(_ item: TodoItem, into items: inout [TodoItem]) {
+        guard let ts = item.createdAt else {
+            items.insert(item, at: 0)
+            return
+        }
+        if let idx = items.firstIndex(where: { ($0.createdAt ?? Int64.min) <= ts }) {
+            items.insert(item, at: idx)
+        } else {
+            items.append(item)
+        }
+    }
+
+    /// 按创建时间倒序稳定排序（无时间戳视为最小值，同值或均无时间戳保留原有相对顺序）
+    static func sortDescending(_ items: [TodoItem]) -> [TodoItem] {
+        items.enumerated()
+            .sorted { lhs, rhs in
+                let lt = lhs.element.createdAt ?? Int64.min
+                let rt = rhs.element.createdAt ?? Int64.min
+                if lt != rt { return lt > rt }
+                return lhs.offset < rhs.offset
+            }
+            .map(\.element)
+    }
+}
+
 /// 番茄钟的纯函数部分
 enum PomodoroMath {
     /// 剩余秒数 → "25:00"
@@ -203,6 +236,7 @@ struct ReminderSnap: Equatable {
     var id: String
     var title: String
     var done: Bool
+    var createdAt: Int64? = nil
 }
 
 /// 上次同步成功时两边一致的状态;用来判断「这次是谁改了」
@@ -276,12 +310,19 @@ enum ReminderSync {
             out.items.append(it)
         }
 
+        var imported: [TodoItem] = []
         for r in remote where !r.done && !localRids.contains(r.id) && state[r.id] == nil && !deleted.contains(r.id) {
             let t = TodoMarkdown.oneLine(r.title)
             guard !t.isEmpty else { continue }
-            out.items.append(TodoItem(text: t, rid: r.id))
+            imported.append(TodoItem(text: t, rid: r.id, createdAt: r.createdAt))
             out.state[r.id] = ReminderMark(title: t, done: false)
             out.changedLocal = true
+        }
+        if !imported.isEmpty {
+            imported = TodoOrder.sortDescending(imported)
+            for it in imported.reversed() {
+                TodoOrder.insert(it, into: &out.items)
+            }
         }
 
         for rid in deleted {
