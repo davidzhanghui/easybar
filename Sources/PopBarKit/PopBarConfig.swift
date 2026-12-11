@@ -658,39 +658,15 @@ struct PopBarConfig: Codable, Equatable {
 
     // MARK: - 磁盘位置
 
-    /// 默认 ~/Library/Application Support/EasyBar;EASYBAR_CONFIG_DIR / POPBAR_CONFIG_DIR 可覆盖(测试用)
+    /// 默认 ~/Library/Application Support/EasyBar;EASYBAR_CONFIG_DIR 可覆盖(测试用)
     static var directoryURL: URL {
-        for key in ["EASYBAR_CONFIG_DIR", "POPBAR_CONFIG_DIR"] {
-            if let custom = ProcessInfo.processInfo.environment[key], !custom.isEmpty {
-                return URL(fileURLWithPath: custom)
-            }
+        if let custom = ProcessInfo.processInfo.environment["EASYBAR_CONFIG_DIR"], !custom.isEmpty {
+            return URL(fileURLWithPath: custom)
         }
-        return applicationSupportURL.appendingPathComponent("EasyBar")
-    }
-
-    /// 旧版配置与数据目录（~/Library/Application Support/PopBar）
-    static var legacyDirectoryURL: URL {
-        applicationSupportURL.appendingPathComponent("PopBar")
-    }
-
-    private static var applicationSupportURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser
                 .appendingPathComponent("Library/Application Support")
-    }
-
-    /// 首次从旧版升级时，将 `Application Support/PopBar` 自动无痛迁移至 `Application Support/EasyBar`。
-    static func migrateLegacyDirectoryIfNeeded() {
-        for key in ["EASYBAR_CONFIG_DIR", "POPBAR_CONFIG_DIR"] {
-            if let custom = ProcessInfo.processInfo.environment[key], !custom.isEmpty {
-                return
-            }
-        }
-        do {
-            _ = try StorageDirectoryMigration.migrateIfNeeded(from: legacyDirectoryURL, to: directoryURL)
-        } catch {
-            NSLog("EasyBar: 迁移旧版数据目录失败: \(error.localizedDescription)")
-        }
+        return support.appendingPathComponent("EasyBar")
     }
 
     static var fileURL: URL { directoryURL.appendingPathComponent("config.json") }

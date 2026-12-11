@@ -31,14 +31,14 @@ final class SystemMonitorTests: XCTestCase {
 
     @MainActor
     func testConfigStoreDetectsSameLengthExternalEditWithinOneSecond() async throws {
-        let oldEnv = getenv("POPBAR_CONFIG_DIR").map { String(cString: $0) }
+        let oldEnv = getenv("EASYBAR_CONFIG_DIR").map { String(cString: $0) }
         let tmpDir = NSTemporaryDirectory() + "popbar-config-test-\(UUID().uuidString)"
-        setenv("POPBAR_CONFIG_DIR", tmpDir, 1)
+        setenv("EASYBAR_CONFIG_DIR", tmpDir, 1)
         defer {
             if let oldEnv {
-                setenv("POPBAR_CONFIG_DIR", oldEnv, 1)
+                setenv("EASYBAR_CONFIG_DIR", oldEnv, 1)
             } else {
-                unsetenv("POPBAR_CONFIG_DIR")
+                unsetenv("EASYBAR_CONFIG_DIR")
             }
             try? FileManager.default.removeItem(atPath: tmpDir)
         }

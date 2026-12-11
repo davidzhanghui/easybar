@@ -6,7 +6,7 @@ import PopBarDesign
 
 /// 文档截图：离屏渲染各界面（不需要屏幕录制权限），浅色、深色各一张，
 /// 文件名 `<模块>-<状态>[-dark].png`，写到 docs/screenshots/。
-/// 配置读写指向临时目录（由 PopBarShot 设置 POPBAR_CONFIG_DIR），不碰真实配置、不读真实数据。
+/// 配置读写指向临时目录（由 PopBarShot 设置 EASYBAR_CONFIG_DIR），不碰真实配置、不读真实数据。
 @MainActor
 public enum PopBarShots {
     struct Shot {

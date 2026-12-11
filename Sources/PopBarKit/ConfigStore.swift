@@ -32,7 +32,6 @@ final class ConfigStore {
     private var ownWriteStamp: FileStamp?
 
     func start() {
-        PopBarConfig.migrateLegacyDirectoryIfNeeded()
         PopBarConfig.ensureExists()
         reload()
         watchDirectory()

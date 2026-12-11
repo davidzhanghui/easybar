@@ -9,7 +9,7 @@ final class LegacyChecksTests: XCTestCase {
         // 指向临时目录，避免读写真实配置
         let dir = NSTemporaryDirectory() + "popbar-tests-\(UUID().uuidString)"
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        setenv("POPBAR_CONFIG_DIR", dir, 1)
+        setenv("EASYBAR_CONFIG_DIR", dir, 1)
     }
 
     @MainActor

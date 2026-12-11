@@ -6,7 +6,7 @@ import PopBarKit
 // 配置读写指向临时目录，不影响本机正在用的 PopBar。
 let tmp = NSTemporaryDirectory() + "popbar-shot-\(ProcessInfo.processInfo.processIdentifier)"
 try? FileManager.default.createDirectory(atPath: tmp, withIntermediateDirectories: true)
-setenv("POPBAR_CONFIG_DIR", tmp, 1)
+setenv("EASYBAR_CONFIG_DIR", tmp, 1)
 setenv("POPBAR_LANG", "zh", 1)
 
 let args = CommandLine.arguments

@@ -2,7 +2,7 @@
 # PopBar 测试入口：
 #
 # 1. 逻辑测试：`swift test`（PopBarCoreTests + 迁移自老 tests/main.swift 的 851 项检查）。
-#    POPBAR_CONFIG_DIR 由测试自己指向临时目录，不读写真实配置。
+#    EASYBAR_CONFIG_DIR 由测试自己指向临时目录，不读写真实配置。
 #    传 --static-only 跳过这一步（CI 里 swift test 单独跑）。
 # 2. 静态检查（逐条列出命中行，任一失败退出码非 0）：
 #    a. 弹窗可见性：PopBar 是 accessory(LSUIElement)应用,平时没有前台身份,
