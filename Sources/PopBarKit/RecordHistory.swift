@@ -88,6 +88,12 @@ final class RecordHistory {
         try? data.write(to: Self.fileURL, options: .atomic)
     }
 
+    /// 从磁盘重新加载录屏历史（全局备份恢复后调用）
+    func reload() {
+        load()
+        NotificationCenter.default.post(name: Self.didChange, object: self)
+    }
+
     /// 损坏时静默重建
     private func load() {
         guard let data = try? Data(contentsOf: Self.fileURL),

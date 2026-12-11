@@ -118,6 +118,15 @@ final class UsageStats {
         PopBarConfig.directoryURL.appendingPathComponent("usage.json")
     }
 
+    /// 从磁盘重新加载使用统计（全局备份恢复后调用）
+    func reload() {
+        flushTimer?.invalidate()
+        flushTimer = nil
+        dirty = false
+        entries = [:]
+        load()
+    }
+
     private func load() {
         guard let data = try? Data(contentsOf: fileURL),
               let decoded = try? JSONDecoder().decode([String: Entry].self, from: data)

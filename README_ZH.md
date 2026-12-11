@@ -109,7 +109,7 @@ cd easybar
 ./tests/run.sh        # swift test + 静态检查（弹窗激活、Shell 隔离、中文全角标点）
 ```
 
-> **配置与老版本兼容说明**：为平滑兼容旧版配置迁移，当前配置文件默认保存在 `~/Library/Application Support/PopBar/config.json`（0600 权限，外部编辑约 0.3 秒热重载），升级时自动按 `schemaVersion` 迁移并保留 `config.v2.json` 备份。
+> **配置、迁移与一键备份**：应用配置与业务数据默认保存在 `~/Library/Application Support/EasyBar/`（其中 `config.json` 为 0600 权限，外部编辑约 0.3 秒热重载）。从旧版升级时会自动无痛迁移原 `~/Library/Application Support/PopBar/` 数据，也可随时在「设置 → 通用 → 数据与备份」中一键打包备份或从归档恢复。
 
 ---
 

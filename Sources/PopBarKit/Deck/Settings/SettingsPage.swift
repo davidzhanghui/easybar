@@ -50,7 +50,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     /// 页头副标题：一句话说明这一页管什么
     var summary: String {
         switch self {
-        case .general: return L10n.t("语言、外观、启动方式与配置文件", "Language, appearance, launch and the config file")
+        case .general: return L10n.t("语言、外观、启动方式、数据备份与配置文件", "Language, appearance, launch, backups and the config file")
         case .selection: return L10n.t("选中文字后，浮动条何时、如何弹出", "When and how the bar appears after you select text")
         case .bar: return L10n.t("浮动条上的按钮、搜索引擎与朗读", "Buttons on the bar, search engine and speech")
         case .ai: return L10n.t("翻译语言、请求参数与翻译服务", "Languages, request options and translation services")
@@ -154,6 +154,11 @@ final class ConfigEditor: ObservableObject {
         pending?.cancel()
         pending = nil
         try? ConfigStore.shared.save(c)
+    }
+
+    func cancelPendingSave() {
+        pending?.cancel()
+        pending = nil
     }
 }
 

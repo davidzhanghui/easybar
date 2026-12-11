@@ -49,7 +49,7 @@ final class TodoStore: ObservableObject {
 
     // MARK: - 位置
 
-    /// 配置的目录;空则用 Application Support/PopBar/todo
+    /// 配置的目录;空则用 Application Support/EasyBar/todo
     static func directory(for config: TodoConfig = ConfigStore.shared.config.todo) -> URL {
         let raw = config.dir.trimmingCharacters(in: .whitespaces)
         if raw.isEmpty { return PopBarConfig.directoryURL.appendingPathComponent("todo") }

@@ -45,7 +45,7 @@ struct MediaSettings: View {
                 DSToggle(isOn: e.bind(\.snap.showMagnifier))
             }
             DSDivider()
-            DSSettingRow(L10n.t("截图历史", "History"), subtitle: L10n.t("保存在本机 Application Support/PopBar/Snaps", "Kept in Application Support/PopBar/Snaps")) {
+            DSSettingRow(L10n.t("截图历史", "History"), subtitle: L10n.t("保存在本机 Application Support/EasyBar/Snaps", "Kept in Application Support/EasyBar/Snaps")) {
                 HStack(spacing: 8) {
                     if e.c.snap.history.enabled { DSNumberField(value: e.bind(\.snap.history.limit), range: 1...200, suffix: L10n.t("张", "")) }
                     DSToggle(isOn: e.bind(\.snap.history.enabled))

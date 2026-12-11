@@ -109,7 +109,7 @@ cd easybar
 ./tests/run.sh        # swift test + static checks (activation, Shell isolation, punctuation)
 ```
 
-> **Config & Legacy Migration**: Settings are stored locally in `~/Library/Application Support/PopBar/config.json` (0600 permissions, hot-reloaded on save) for seamless compatibility with earlier v2/v3 installations. `schemaVersion` migrations automatically preserve existing configurations (`config.v2.json` backup).
+> **Config, Migration & Backup**: Settings and app data are stored locally in `~/Library/Application Support/EasyBar/` (`config.json` uses 0600 permissions and hot-reloads on save). Existing `~/Library/Application Support/PopBar/` data is automatically migrated on first launch, and you can create or restore full `.tar.gz` backups anytime in **Settings → General → Data & Backup**.
 
 ---
 

@@ -214,7 +214,7 @@ struct HotkeysConfig: Codable, Equatable {
 
 /// 今日待办 + 番茄钟
 struct TodoConfig: Codable, Equatable {
-    /// 待办 Markdown 文件夹;空 = ~/Library/Application Support/PopBar/todo
+    /// 待办 Markdown 文件夹;空 = ~/Library/Application Support/EasyBar/todo
     var dir: String = ""
     /// 昨天没做完的自动带到今天
     var carryOver: Bool = true
@@ -514,7 +514,7 @@ struct UpdateConfig: Codable, Equatable {
     }
 }
 
-/// ~/Library/Application Support/PopBar/config.json
+/// ~/Library/Application Support/EasyBar/config.json
 /// 所有字段都允许缺省,方便手写配置
 struct PopBarConfig: Codable, Equatable {
     var sourceLanguage: String = "auto"     // auto | TranslateLanguage.all 里的代码
@@ -658,15 +658,39 @@ struct PopBarConfig: Codable, Equatable {
 
     // MARK: - 磁盘位置
 
-    /// 默认 ~/Library/Application Support/PopBar;POPBAR_CONFIG_DIR 可覆盖(测试用)
+    /// 默认 ~/Library/Application Support/EasyBar;EASYBAR_CONFIG_DIR / POPBAR_CONFIG_DIR 可覆盖(测试用)
     static var directoryURL: URL {
-        if let custom = ProcessInfo.processInfo.environment["POPBAR_CONFIG_DIR"], !custom.isEmpty {
-            return URL(fileURLWithPath: custom)
+        for key in ["EASYBAR_CONFIG_DIR", "POPBAR_CONFIG_DIR"] {
+            if let custom = ProcessInfo.processInfo.environment[key], !custom.isEmpty {
+                return URL(fileURLWithPath: custom)
+            }
         }
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        return applicationSupportURL.appendingPathComponent("EasyBar")
+    }
+
+    /// 旧版配置与数据目录（~/Library/Application Support/PopBar）
+    static var legacyDirectoryURL: URL {
+        applicationSupportURL.appendingPathComponent("PopBar")
+    }
+
+    private static var applicationSupportURL: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser
                 .appendingPathComponent("Library/Application Support")
-        return support.appendingPathComponent("PopBar")
+    }
+
+    /// 首次从旧版升级时，将 `Application Support/PopBar` 自动无痛迁移至 `Application Support/EasyBar`。
+    static func migrateLegacyDirectoryIfNeeded() {
+        for key in ["EASYBAR_CONFIG_DIR", "POPBAR_CONFIG_DIR"] {
+            if let custom = ProcessInfo.processInfo.environment[key], !custom.isEmpty {
+                return
+            }
+        }
+        do {
+            _ = try StorageDirectoryMigration.migrateIfNeeded(from: legacyDirectoryURL, to: directoryURL)
+        } catch {
+            NSLog("EasyBar: 迁移旧版数据目录失败: \(error.localizedDescription)")
+        }
     }
 
     static var fileURL: URL { directoryURL.appendingPathComponent("config.json") }

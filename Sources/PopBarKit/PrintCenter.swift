@@ -499,10 +499,15 @@ final class PrintCenter: ObservableObject {
             return x.status == 0 ? nil : .message(x.err)
         }.value
         if err == nil {
-            PrintStorage.ensureDirs()
-            data = PrintStorage.load()
-            syncNow()
+            reloadFromDisk()
         }
         return err
+    }
+
+    /// 从磁盘重新加载打印数据并触发一次同步（全局备份恢复后调用）
+    func reloadFromDisk() {
+        PrintStorage.ensureDirs()
+        data = PrintStorage.load()
+        syncNow()
     }
 }

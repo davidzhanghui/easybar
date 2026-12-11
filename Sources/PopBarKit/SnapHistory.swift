@@ -4,7 +4,7 @@ import PopBarCore
 import PopBarPlatform
 import PopBarDesign
 
-/// 截图历史:默认关闭;PNG 存在 Application Support/PopBar/Snaps,文件名带 @Nx 记录缩放
+/// 截图历史:默认关闭;PNG 存在 Application Support/EasyBar/Snaps,文件名带 @Nx 记录缩放
 enum SnapHistory {
     struct Entry {
         let url: URL

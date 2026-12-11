@@ -447,7 +447,7 @@ final class ClipboardHistory {
 
     // MARK: - 持久化
 
-    /// 图片目录:Application Support/PopBar/ClipboardHistory(0700)
+    /// 图片目录:Application Support/EasyBar/ClipboardHistory(0700)
     private var dir: URL {
         PopBarConfig.directoryURL.appendingPathComponent("ClipboardHistory", isDirectory: true)
     }
@@ -455,6 +455,17 @@ final class ClipboardHistory {
     /// 索引文件保持在配置根目录(与旧格式同位置)
     private var fileURL: URL {
         PopBarConfig.directoryURL.appendingPathComponent("clipboard-history.json")
+    }
+
+    func reloadFromDisk() {
+        pendingSave?.cancel()
+        pendingSave = nil
+        items = []
+        let cfg = ConfigStore.shared.config.clipboardHistory
+        if cfg.enabled && cfg.persist {
+            load()
+        }
+        NotificationCenter.default.post(name: .init("PopBarClipboardHistoryChanged"), object: nil)
     }
 
     private func load() {

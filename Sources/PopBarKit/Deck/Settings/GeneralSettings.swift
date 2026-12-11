@@ -1,6 +1,7 @@
 import Cocoa
 import SwiftUI
 import AVFoundation
+import UniformTypeIdentifiers
 import PopBarCore
 import PopBarPlatform
 import PopBarDesign
@@ -10,9 +11,17 @@ import PopBarDesign
 struct GeneralSettings: View {
     @ObservedObject var state: DeckState
     @EnvironmentObject var e: ConfigEditor
+    @ObservedObject private var backupManager = AppBackupManager.shared
+    @State private var pendingRestore: PendingRestore?
+
+    private struct PendingRestore {
+        let url: URL
+        let info: BackupCore.InspectResult
+    }
 
     var body: some View {
-        DSGroup(L10n.t("外观", "Appearance")) {
+        Group {
+            DSGroup(L10n.t("外观", "Appearance")) {
             DSSettingRow(L10n.t("语言", "Language")) {
                 DSSegmented(selection: e.bind(\.language), options: [
                     ("system", L10n.t("跟随系统", "System")), ("zh", "中文"), ("en", "English"),
@@ -46,11 +55,38 @@ struct GeneralSettings: View {
                 ])
             }
         }
-        DSGroup(L10n.t("其他", "More")) {
-            DSSettingRow(L10n.t("欢迎与权限", "Welcome & Permissions"),
-                         subtitle: L10n.t("辅助功能、输入监控等；也可从 Deck 侧栏底部进入",
-                                          "Accessibility, Input Monitoring, and more; also in the Deck sidebar footer")) {
-                DSButton(L10n.t("打开", "Open")) { state.page = .welcome }
+        DSGroup(L10n.t("数据与备份", "Data & Backup")) {
+            DSSettingRow(L10n.t("备份与恢复", "Backup & Restore"),
+                         subtitle: L10n.t("打包全部配置、待办、打印记录、设备列表与历史数据，用于换机迁移或重装恢复（含 API Key，请妥善保管）",
+                                          "Archive all settings, to-dos, print history, devices and app data for migration or restore (contains API keys — keep it safe)")) {
+                HStack(spacing: 8) {
+                    DSButton(L10n.t("备份…", "Back Up…"), icon: "download") { startBackup() }
+                        .disabled(backupManager.busy)
+                    DSButton(L10n.t("恢复…", "Restore…"), icon: "rotate-ccw", kind: .ghost) { chooseRestore() }
+                        .disabled(backupManager.busy)
+                }
+            }
+            if let message = backupManager.statusMessage {
+                DSDivider()
+                HStack(spacing: 10) {
+                    DSChip(message,
+                           tone: backupManager.statusTone,
+                           icon: backupManager.statusTone == .danger ? "triangle-alert" : "circle-check")
+                    Spacer()
+                    if let savedURL = backupManager.lastBackupFileURL,
+                       FileManager.default.fileExists(atPath: savedURL.path) {
+                        DSButton(L10n.t("在访达中显示", "Show in Finder"), kind: .ghost) {
+                            NSWorkspace.shared.activateFileViewerSelecting([savedURL])
+                        }
+                    }
+                }
+            }
+            DSDivider()
+            DSSettingRow(L10n.t("数据目录", "Data Folder"), subtitle: PopBarConfig.directoryURL.path) {
+                DSButton(L10n.t("打开", "Open")) {
+                    try? FileManager.default.createDirectory(at: PopBarConfig.directoryURL, withIntermediateDirectories: true)
+                    NSWorkspace.shared.open(PopBarConfig.directoryURL)
+                }
             }
             DSDivider()
             DSSettingRow(L10n.t("配置文件", "Config File"),
@@ -61,9 +97,83 @@ struct GeneralSettings: View {
                 }
             }
         }
+        DSGroup(L10n.t("其他", "More")) {
+            DSSettingRow(L10n.t("欢迎与权限", "Welcome & Permissions"),
+                         subtitle: L10n.t("辅助功能、输入监控等；也可从 Deck 侧栏底部进入",
+                                          "Accessibility, Input Monitoring, and more; also in the Deck sidebar footer")) {
+                DSButton(L10n.t("打开", "Open")) { state.page = .welcome }
+            }
+        }
         if let err = ConfigStore.shared.loadError {
             DSChip(err, tone: .danger, icon: "triangle-alert")
         }
+        }
+        .confirmationDialog(
+            L10n.t("确认恢复备份？", "Restore this backup?"),
+            isPresented: Binding(
+                get: { pendingRestore != nil },
+                set: { if !$0 { pendingRestore = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: pendingRestore
+        ) { item in
+            Button(L10n.t("恢复备份", "Restore"), role: .destructive) {
+                e.cancelPendingSave()
+                Task { await backupManager.restore(from: item.url) }
+            }
+        } message: { item in
+            let dateText = formatBackupDate(item.info.manifest.createdAt)
+            let ver = item.info.manifest.appVersion
+            let count = item.info.manifest.fileCount
+            Text(L10n.t(
+                "备份时间：\(dateText)（EasyBar v\(ver)，共 \(count) 个文件）。当前数据会自动保留为 EasyBar.bak-<时间>，不会被直接删除。",
+                "Backed up on \(dateText) (EasyBar v\(ver), \(count) files). Current data will be preserved as EasyBar.bak-<time> before replacing."
+            ))
+        }
+    }
+
+    private func startBackup() {
+        e.saveNow()
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = AppBackupManager.defaultBackupFilename()
+        panel.allowedContentTypes = [UTType(filenameExtension: "gz") ?? .data]
+        NSApp.activateForUI()
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { await backupManager.backup(to: url) }
+    }
+
+    private func chooseRestore() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [UTType(filenameExtension: "gz") ?? .data]
+        NSApp.activateForUI()
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task {
+            let result = await backupManager.inspect(archiveURL: url)
+            switch result {
+            case .success(let info):
+                pendingRestore = PendingRestore(url: url, info: info)
+            case .failure(let error):
+                backupManager.lastBackupFileURL = nil
+                backupManager.statusTone = .danger
+                backupManager.statusMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func formatBackupDate(_ isoString: String) -> String {
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = parser.date(from: isoString) {
+            return date.formatted(date: .abbreviated, time: .shortened)
+        }
+        let fallback = ISO8601DateFormatter()
+        fallback.formatOptions = [.withInternetDateTime]
+        if let date = fallback.date(from: isoString) {
+            return date.formatted(date: .abbreviated, time: .shortened)
+        }
+        return isoString
     }
 }
 

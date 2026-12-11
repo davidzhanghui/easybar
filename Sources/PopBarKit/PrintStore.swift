@@ -445,7 +445,7 @@ enum PrintStats {
 // MARK: - 磁盘
 
 enum PrintStorage {
-    /// ~/Library/Application Support/PopBar/Print;POPBAR_CONFIG_DIR 覆盖时跟着走(测试用)
+    /// ~/Library/Application Support/EasyBar/Print;EASYBAR_CONFIG_DIR / POPBAR_CONFIG_DIR 覆盖时跟着走(测试用)
     static var directory: URL { PopBarConfig.directoryURL.appendingPathComponent("Print", isDirectory: true) }
     static var jsonURL: URL { directory.appendingPathComponent("print.json") }
     static var jobsDir: URL { directory.appendingPathComponent("jobs", isDirectory: true) }

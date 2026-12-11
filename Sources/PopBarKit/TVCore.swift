@@ -1009,17 +1009,27 @@ final class TVAdb: @unchecked Sendable {
 
 // MARK: - 设备注册表
 
-/// 登记的电视存成一个 JSON(Application Support/PopBar/tv-devices.json),设备不多,无需数据库
+/// 登记的电视存成一个 JSON(Application Support/EasyBar/tv-devices.json),设备不多,无需数据库
 @MainActor
 final class TVStore {
     static let shared = TVStore()
     private(set) var devices: [TVDevice] = []
-    private let url: URL
+    private let customDirectory: URL?
 
-    init(directory: URL = PopBarConfig.directoryURL) {
-        url = directory.appendingPathComponent("tv-devices.json")
+    private var url: URL {
+        (customDirectory ?? PopBarConfig.directoryURL).appendingPathComponent("tv-devices.json")
+    }
+
+    init(directory: URL? = nil) {
+        customDirectory = directory
+        reload()
+    }
+
+    func reload() {
         if let data = try? Data(contentsOf: url), let list = try? JSONDecoder().decode([TVDevice].self, from: data) {
             devices = list
+        } else {
+            devices = []
         }
     }
 

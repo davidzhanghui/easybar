@@ -32,14 +32,37 @@ final class ConfigStore {
     private var ownWriteStamp: FileStamp?
 
     func start() {
+        PopBarConfig.migrateLegacyDirectoryIfNeeded()
         PopBarConfig.ensureExists()
         reload()
         watchDirectory()
         watchFile()
     }
 
+    /// 暂停文件监听（全局恢复备份时避免替换目录瞬间触发并发重载）
+    func suspendWatching() {
+        pendingReload?.cancel()
+        pendingReload = nil
+        fileSource?.cancel()
+        fileSource = nil
+        dirSource?.cancel()
+        dirSource = nil
+    }
+
+    /// 恢复文件监听并从磁盘重新加载配置
+    func resumeWatchingAndReload(forceBroadcast: Bool = true) {
+        ownWriteStamp = nil
+        let broadcasted = reload()
+        watchDirectory()
+        watchFile()
+        if forceBroadcast && !broadcasted {
+            NotificationCenter.default.post(name: ConfigStore.didChange, object: self)
+        }
+    }
+
     /// 重新读盘;内容没变时不广播。JSON 损坏时保留上一次的有效配置
-    func reload() {
+    @discardableResult
+    func reload() -> Bool {
         let old = config
         let oldError = loadError
         if FileManager.default.fileExists(atPath: PopBarConfig.fileURL.path) {
@@ -56,7 +79,9 @@ final class ConfigStore {
         }
         if config != old || loadError != oldError {
             NotificationCenter.default.post(name: ConfigStore.didChange, object: self)
+            return true
         }
+        return false
     }
 
     func save(_ newConfig: PopBarConfig) throws {
