@@ -4,7 +4,7 @@ import XCTest
 final class AppBackupManagerTests: XCTestCase {
     @MainActor
     func testPreferencesWhitelistExportAndImport() throws {
-        let suiteName = "dev.popbar.app.backup-test-\(UUID().uuidString)"
+        let suiteName = "com.shulan.easybar.backup-test-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
 

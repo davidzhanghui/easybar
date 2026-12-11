@@ -287,7 +287,7 @@ final class UpdateManager: ObservableObject {
 
                 // 4. 解压并校验 .app 结构、Bundle ID 与代码签名，暂存到缓存目录（不污染 /Applications）
                 self.state = .preparing(rel, stage: L10n.t("正在解压并验证应用…", "Extracting and verifying app…"))
-                let expectedBundleID = Bundle.main.bundleIdentifier ?? "dev.popbar.app"
+                let expectedBundleID = Bundle.main.bundleIdentifier ?? "com.shulan.easybar"
                 let stagedAppURL = try await Self.extractAndVerifyApp(
                     archiveURL: archiveURL,
                     into: versionDir,
@@ -767,7 +767,7 @@ final class UpdateManager: ObservableObject {
     private nonisolated static func updatesCacheDirectory() -> URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        return caches.appendingPathComponent("dev.popbar.app/updates", isDirectory: true)
+        return caches.appendingPathComponent("com.shulan.easybar/updates", isDirectory: true)
     }
 
     private nonisolated static func versionDirectory(for version: String) -> URL {

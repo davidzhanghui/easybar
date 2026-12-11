@@ -66,7 +66,7 @@ fi
 codesign --verify --deep --strict "$APP"
 if [ "${REQUIRE_CODESIGN:-0}" = "1" ]; then
     req=$(codesign -d -r - "$APP" 2>&1)
-    if echo "$req" | grep -q "cdhash" || ! echo "$req" | grep -q 'identifier "dev.popbar.app"'; then
+    if echo "$req" | grep -q "cdhash" || ! echo "$req" | grep -q 'identifier "com.shulan.easybar"'; then
         echo "错误: 签名结果未绑定固定证书，拒绝发版: $req" >&2
         exit 1
     fi

@@ -277,9 +277,9 @@ final class StartupItemsTests: XCTestCase {
         XCTAssertTrue(StartupItems.isAutomationPermissionDenied("some error (-1743)"))
         XCTAssertFalse(StartupItems.isAutomationPermissionDenied("execution error: User canceled. (-128)"))
 
-        XCTAssertTrue(StartupItems.isSelfApp(label: "dev.popbar.app", path: "/Applications/Other.app", currentBundleID: "dev.popbar.app", currentBundlePath: "/Applications/PopBar.app"))
-        XCTAssertTrue(StartupItems.isSelfApp(label: "other.id", path: "/Applications/PopBar.app/", currentBundleID: "dev.popbar.app", currentBundlePath: "/Applications/PopBar.app"))
-        XCTAssertFalse(StartupItems.isSelfApp(label: "com.quark.clouddrive.desktop", path: "/Applications/QuarkCloudDrive.app", currentBundleID: "dev.popbar.app", currentBundlePath: "/Applications/PopBar.app"))
+        XCTAssertTrue(StartupItems.isSelfApp(label: "com.shulan.easybar", path: "/Applications/Other.app", currentBundleID: "com.shulan.easybar", currentBundlePath: "/Applications/PopBar.app"))
+        XCTAssertTrue(StartupItems.isSelfApp(label: "other.id", path: "/Applications/PopBar.app/", currentBundleID: "com.shulan.easybar", currentBundlePath: "/Applications/PopBar.app"))
+        XCTAssertFalse(StartupItems.isSelfApp(label: "com.quark.clouddrive.desktop", path: "/Applications/QuarkCloudDrive.app", currentBundleID: "com.shulan.easybar", currentBundlePath: "/Applications/PopBar.app"))
 
         // 提权 launchctl 的 label 安全校验
         XCTAssertTrue(StartupItems.isSafeLaunchdLabel("yanue.v2rayu.tun-helper"))
