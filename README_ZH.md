@@ -142,7 +142,6 @@ easybar/
 |---|---|---|---|
 | **EasyLib** | 轻阅 | 轻量级电子书与文档阅读器 | [davidzhanghui/easylib](https://github.com/davidzhanghui/easylib) |
 | **EasyGame** | 轻游 | 轻量级桌面小游戏合集 | [davidzhanghui/easygame](https://github.com/davidzhanghui/easygame) |
-| **EasyRSS** | 轻订 | 轻量级 RSS 订阅与日常阅读工具 | [davidzhanghui/easyrss](https://github.com/davidzhanghui/easyrss) |
 | **EasyMail** | 轻邮 | 轻量级原生桌面邮件客户端 | [davidzhanghui/easymail](https://github.com/davidzhanghui/easymail) |
 | **EasyBar** | **轻吧** | **macOS 划词工具条与十二合一桌面工作台（本仓库）** | **[davidzhanghui/easybar](https://github.com/davidzhanghui/easybar)** |
 | **EasyLark** | 轻雀 | 轻量级笔记与快速记录工具 | [davidzhanghui/easylark](https://github.com/davidzhanghui/easylark) |
