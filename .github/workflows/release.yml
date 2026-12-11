@@ -93,63 +93,19 @@ jobs:
             build/*.dmg
             build/*.app.zip
 
-  # 两个架构都成功后,把 dmg 一起挂到同一个 Release
+  # 两个架构都成功后,把产物上传到 Draft Release，由发版者总结中英双语变更说明后再正式发布
   release:
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write   # GITHUB_TOKEN 建 release 需要的权限
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
 
-      - name: Compose changelog release notes
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
-        run: |
-          AUTO=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
-            -f tag_name="$RELEASE_TAG" --jq .body 2>/dev/null || true)
-
-          if printf '%s\n' "$AUTO" | grep -q "^## What's Changed"; then
-            printf '%s\n' "$AUTO" > release-notes.md
-          else
-            PREV_TAG=$(git describe --tags --abbrev=0 "${RELEASE_TAG}^" 2>/dev/null || true)
-            if [ -n "$PREV_TAG" ]; then
-              COMMITS=$(git log --no-merges --pretty=format:'- %s (%h)' "${PREV_TAG}..${RELEASE_TAG}" \
-                | grep -vE '^- chore: release ' || true)
-            else
-              COMMITS=$(git log -n 20 --no-merges --pretty=format:'- %s (%h)' "$RELEASE_TAG" \
-                | grep -vE '^- chore: release ' || true)
-            fi
-
-            {
-              echo "## What's Changed"
-              echo ""
-              if [ -n "$COMMITS" ]; then
-                printf '%s\n' "$COMMITS"
-              else
-                echo "- Release $RELEASE_TAG"
-              fi
-              if [ -n "$PREV_TAG" ]; then
-                echo ""
-                echo "**Full Changelog**: https://github.com/$GITHUB_REPOSITORY/compare/${PREV_TAG}...${RELEASE_TAG}"
-              fi
-            } > release-notes.md
-          fi
-
-          if [ ! -s release-notes.md ]; then
-            echo "- Release $RELEASE_TAG" > release-notes.md
-          fi
-          cat release-notes.md
-
-      - name: Create release & upload signed artifacts
+      - name: Create draft release & upload signed artifacts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
@@ -170,5 +126,6 @@ jobs:
           ls -l dist/
           gh release create "$RELEASE_TAG" dist/*.dmg dist/*.app.zip dist/SHA256SUMS.txt dist/SHA256SUMS.txt.sig \
             -R "$GITHUB_REPOSITORY" \
+            --draft \
             --title "EasyBar · 轻吧 $RELEASE_TAG" \
-            --notes-file release-notes.md
+            --notes "Draft release for $RELEASE_TAG — pending bilingual changelog."
