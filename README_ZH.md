@@ -91,7 +91,7 @@ flowchart TD
 
 ### 方式一：下载 DMG 安装包（macOS 15+）
 
-1. 前往 [GitHub Releases](https://github.com/davidzhanghui/easybar/releases) 下载 **`EasyBar-3.8.7-arm64.dmg`**（或对应架构包）。
+1. 前往 [GitHub Releases](https://github.com/davidzhanghui/easybar/releases) 下载 **`EasyBar-3.8.8-arm64.dmg`**（或对应架构包）。
 2. 打开 DMG，将 `EasyBar.app` 拖入「应用程序」文件夹。
 3. 由于公开分发 DMG 未经 Apple 公证，首次启动如遇「已损坏」提示，在终端执行一次：
    ```bash
@@ -104,7 +104,7 @@ flowchart TD
 ```bash
 git clone https://github.com/davidzhanghui/easybar.git
 cd easybar
-./build.sh            # release 编译并打包 build.noindex/EasyBar.app 与 build/EasyBar-3.8.7-arm64.dmg
+./build.sh            # release 编译并打包 build.noindex/EasyBar.app 与 build/EasyBar-3.8.8-arm64.dmg
 ./build.sh --debug    # 调试构建（不打 dmg）
 ./tests/run.sh        # swift test + 静态检查（弹窗激活、Shell 隔离、中文全角标点）
 ```
