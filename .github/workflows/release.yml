@@ -100,50 +100,54 @@ jobs:
     permissions:
       contents: write   # GITHUB_TOKEN 建 release 需要的权限
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
 
-      - name: Compose bilingual release notes
+      - name: Compose changelog release notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          cat > release-notes.md <<'EOF'
-          ## 下载 | Downloads
-
-          | 芯片 | Chip | 文件 |
-          |---|---|---|
-          | Apple Silicon (M 系列) | Apple Silicon | `*-arm64.dmg` |
-          | Intel | Intel | `*-x86_64.dmg` |
-
-          ## 安装 | Install
-
-          **中文**：打开 dmg，把 `EasyBar.app` 拖入 `Applications`。
-          本应用未经 Apple 公证，首次打开若提示「已损坏，无法打开」，在终端执行一次：
-
-          ```bash
-          xattr -cr /Applications/EasyBar.app
-          ```
-
-          首次启动还需在「系统设置 → 隐私与安全性」中允许 EasyBar（轻吧）的「辅助功能」和「输入监控」（后者用于拖拽 / 双击划词）；截屏 / 截图翻译需另行允许「屏幕录制」。
-
-          **English**: Open the dmg and drag `EasyBar.app` into `Applications`.
-          The app is not notarized; if macOS reports it "damaged", run once in Terminal:
-
-          ```bash
-          xattr -cr /Applications/EasyBar.app
-          ```
-
-          Then allow EasyBar under System Settings → Privacy & Security → Accessibility and Input Monitoring (the latter is required for drag / double-click selection). Screenshot / Screenshot Translate additionally needs Screen Recording.
-          EOF
-          # 追加自动生成的变更列表(英文,来自 PR/commit 标题)
           AUTO=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
             -f tag_name="$RELEASE_TAG" --jq .body 2>/dev/null || true)
-          if [ -n "$AUTO" ]; then
-            printf '\n---\n\n%s\n' "$AUTO" >> release-notes.md
+
+          if printf '%s\n' "$AUTO" | grep -q "^## What's Changed"; then
+            printf '%s\n' "$AUTO" > release-notes.md
+          else
+            PREV_TAG=$(git describe --tags --abbrev=0 "${RELEASE_TAG}^" 2>/dev/null || true)
+            if [ -n "$PREV_TAG" ]; then
+              COMMITS=$(git log --no-merges --pretty=format:'- %s (%h)' "${PREV_TAG}..${RELEASE_TAG}" \
+                | grep -vE '^- chore: release ' || true)
+            else
+              COMMITS=$(git log -n 20 --no-merges --pretty=format:'- %s (%h)' "$RELEASE_TAG" \
+                | grep -vE '^- chore: release ' || true)
+            fi
+
+            {
+              echo "## What's Changed"
+              echo ""
+              if [ -n "$COMMITS" ]; then
+                printf '%s\n' "$COMMITS"
+              else
+                echo "- Release $RELEASE_TAG"
+              fi
+              if [ -n "$PREV_TAG" ]; then
+                echo ""
+                echo "**Full Changelog**: https://github.com/$GITHUB_REPOSITORY/compare/${PREV_TAG}...${RELEASE_TAG}"
+              fi
+            } > release-notes.md
           fi
+
+          if [ ! -s release-notes.md ]; then
+            echo "- Release $RELEASE_TAG" > release-notes.md
+          fi
+          cat release-notes.md
 
       - name: Create release & upload signed artifacts
         env:
