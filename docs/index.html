@@ -122,16 +122,6 @@
   .chip { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:16px 18px; font-size:15px; color:var(--muted); }
   .chip b { display:block; color:var(--text); font-size:16px; font-weight:600; margin-bottom:4px; }
 
-  .family-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:16px; }
-  .family-card { text-decoration:none; background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:20px; display:flex; flex-direction:column; gap:6px; transition:border-color .15s ease, transform .15s ease; }
-  .family-card:hover { border-color:var(--accent); transform:translateY(-2px); }
-  .family-card.current { border-color:var(--accent); background:color-mix(in srgb, var(--accent-soft) 55%, var(--surface)); }
-  .family-top { display:flex; align-items:center; justify-content:space-between; }
-  .family-name { font-size:18px; font-weight:700; color:var(--text); }
-  .family-tag { font-size:12px; font-weight:600; padding:2px 9px; border-radius:999px; background:var(--surface2); color:var(--muted); }
-  .family-card.current .family-tag { background:var(--accent); color:#fff; }
-  .family-desc { font-size:14px; color:var(--muted); margin:0; }
-
   .install { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
   .code { position:relative; background:var(--surface2); border:1px solid var(--border); border-radius:12px; padding:18px 20px; margin:6px 0; }
   .code code { font-family:var(--mono); font-size:14px; white-space:pre; display:block; overflow-x:auto; color:var(--text2); }
@@ -149,7 +139,7 @@
   .hero .wrap > *, .feat > *, .deck > *, .duo > *, .install > * { min-width:0; }
 
   @media (max-width: 960px) {
-    .hero .wrap, .feat, .duo, .install, .deck, .chips, .family-grid { grid-template-columns:1fr; }
+    .hero .wrap, .feat, .duo, .install, .deck, .chips { grid-template-columns:1fr; }
     .hero { padding-top:42px; }
     .hero h1 { font-size:40px; }
     .head h2 { font-size:30px; }
@@ -171,7 +161,7 @@
       <a href="#demo" data-i18n="navPromo">宣传片</a>
       <a href="#selection" data-i18n="navSelection">划词</a>
       <a href="#deck" data-i18n="navDeck">Deck</a>
-      <a href="#family" data-i18n="navFamily">轻系列</a>
+      <a href="https://davidzhanghui.github.io/easy-series/" target="_blank" rel="noopener" data-i18n="navFamily">轻系列</a>
       <a href="#install" data-i18n="navInstall">安装</a>
       <button class="lang-btn" id="lang-toggle" type="button">EN / 中文</button>
       <a class="gh" href="https://github.com/davidzhanghui/easybar" target="_blank" rel="noopener">
@@ -356,42 +346,6 @@
   </div>
 </section>
 
-<section id="family">
-  <div class="wrap">
-    <div class="head">
-      <div class="eyebrow en">Easy Series Family</div>
-      <h2 data-i18n="famTitle">「轻」系列效率家族</h2>
-      <p data-i18n="famDesc">同一套克制、原生、轻量无感的设计哲学，覆盖阅读、游戏、订阅、邮件、划词与笔记日常。</p>
-    </div>
-    <div class="family-grid">
-      <a class="family-card" href="https://github.com/davidzhanghui/easylib" target="_blank" rel="noopener">
-        <div class="family-top"><span class="family-name">EasyLib · 轻阅</span><span class="family-tag">Reader</span></div>
-        <p class="family-desc" data-i18n="fLib">轻量级电子书与长文深度阅读器</p>
-      </a>
-      <a class="family-card" href="https://github.com/davidzhanghui/easygame" target="_blank" rel="noopener">
-        <div class="family-top"><span class="family-name">EasyGame · 轻游</span><span class="family-tag">Games</span></div>
-        <p class="family-desc" data-i18n="fGame">桌面轻量小游戏与休闲合集</p>
-      </a>
-      <a class="family-card" href="https://github.com/davidzhanghui/easyrss" target="_blank" rel="noopener">
-        <div class="family-top"><span class="family-name">EasyRSS · 轻订</span><span class="family-tag">RSS</span></div>
-        <p class="family-desc" data-i18n="fRss">高信噪比 RSS 信息订阅阅读工具</p>
-      </a>
-      <a class="family-card" href="https://github.com/davidzhanghui/easymail" target="_blank" rel="noopener">
-        <div class="family-top"><span class="family-name">EasyMail · 轻邮</span><span class="family-tag">Mail</span></div>
-        <p class="family-desc" data-i18n="fMail">干净专注的原生桌面邮件客户端</p>
-      </a>
-      <a class="family-card current" href="https://github.com/davidzhanghui/easybar" target="_blank" rel="noopener">
-        <div class="family-top"><span class="family-name">EasyBar · 轻吧</span><span class="family-tag" data-i18n="fCurrent">当前项目</span></div>
-        <p class="family-desc" data-i18n="fBar">macOS 划词工具条与十二合一工作台</p>
-      </a>
-      <a class="family-card" href="https://github.com/davidzhanghui/easylark" target="_blank" rel="noopener">
-        <div class="family-top"><span class="family-name">EasyLark · 轻雀</span><span class="family-tag">Notes</span></div>
-        <p class="family-desc" data-i18n="fLark">轻量灵感速记与日常知识卡片</p>
-      </a>
-    </div>
-  </div>
-</section>
-
 <section id="install">
   <div class="wrap">
     <div class="head">
@@ -424,8 +378,9 @@ cd easybar
       <img src="assets/app-icon.png" alt="EasyBar">
       <span data-i18n="footText">EasyBar · 轻吧 — 选中文字，事就办了</span>
     </div>
-    <div>
+    <div style="display:flex;gap:18px;flex-wrap:wrap;">
       <a href="https://github.com/davidzhanghui/easybar" target="_blank" rel="noopener">github.com/davidzhanghui/easybar</a>
+      <a href="https://davidzhanghui.github.io/easy-series/" target="_blank" rel="noopener" data-i18n="footSeries">轻系列主页</a>
     </div>
   </div>
 </footer>
@@ -474,17 +429,13 @@ cd easybar
       m4t: 'Android TV 遥控', m4d: '局域网 ADB over TCP 控制、拖入安装 .apk，划词选中视频链接直接投屏播放',
       m5t: '硬件验机', m5d: '离线体检、NVMe SSD 寿命读取、MDM 管控风险排查与屏幕/键盘交互测试',
       m6t: '按应用规则与扩展', m6d: '1Password 等敏感应用自动屏蔽；支持 URL 模板、Shell（stdin 防注入）与快捷指令',
-      famTitle: '「轻」系列效率家族',
-      famDesc: '同一套克制、原生、轻量无感的设计哲学，覆盖阅读、游戏、订阅、邮件、划词与笔记日常。',
-      fLib: '轻量级电子书与长文深度阅读器', fGame: '桌面轻量小游戏与休闲合集', fRss: '高信噪比 RSS 信息订阅阅读工具',
-      fMail: '干净专注的原生桌面邮件客户端', fCurrent: '当前项目', fBar: 'macOS 划词工具条与十二合一工作台', fLark: '轻量灵感速记与日常知识卡片',
       instTitle: '两种方式，装上就用',
       i1Title: '下载 DMG（macOS 15+）', i1Desc: '从 GitHub Releases 下载 EasyBar-3.8.5-arm64.dmg，拖进「应用程序」。',
       i1Note: '未公证 DMG 首次打开若提示「已损坏」，在终端执行 xattr -cr /Applications/EasyBar.app 即可。',
       i2Title: 'SwiftPM 源码编译', i2Desc: '无需 Xcode 工程文件，一条命令完成编译、签名与 DMG 打包。',
       i2Note: '首次使用按引导授予「辅助功能」权限；截屏、OCR 与录屏还需「屏幕录制」权限。',
       copyBtn: '复制', copiedBtn: '已复制',
-      footText: 'EasyBar · 轻吧 — 选中文字，事就办了'
+      footText: 'EasyBar · 轻吧 — 选中文字，事就办了', footSeries: '轻系列主页'
     },
     en: {
       brandSub: '轻吧', navPromo: 'Promo', navSelection: 'Selection', navDeck: 'Deck', navFamily: 'Easy Series', navInstall: 'Install',
@@ -528,17 +479,13 @@ cd easybar
       m4t: 'Android TV Remote', m4d: 'LAN ADB-over-TCP D-pad, drag-to-install .apk, live screen grab and Open on TV for selected video URLs',
       m5t: 'Mac Check', m5d: 'Offline hardware check, NVMe SMART wear, MDM risk audit and interactive display/camera/mic tests',
       m6t: 'Per-App Rules & Extensions', m6d: 'Auto-disable in 1Password/Terminal; run URL templates, stdin-safe Shell scripts and Apple Shortcuts',
-      famTitle: 'Easy Series · 「轻」系列工具家族',
-      famDesc: 'One restrained, native, lightweight philosophy across reading, games, feeds, mail, selection utilities and notes.',
-      fLib: 'Lightweight e-book & long-form reader', fGame: 'Lightweight desktop mini-game suite', fRss: 'High-signal RSS feed reader',
-      fMail: 'Clean native desktop mail client', fCurrent: 'Current', fBar: 'macOS selection toolbar & 12-in-1 Deck', fLark: 'Quick capture & lightweight notes',
       instTitle: 'Two Ways to Install',
       i1Title: 'Download DMG (macOS 15+)', i1Desc: 'Grab EasyBar-3.8.5-arm64.dmg from GitHub Releases and drag into Applications.',
       i1Note: 'Unsigned release DMGs may warn on first open; run xattr -cr /Applications/EasyBar.app once in Terminal.',
       i2Title: 'Build from Source (SwiftPM)', i2Desc: 'No Xcode project required — build, sign and package a DMG in one command.',
       i2Note: 'Grant Accessibility on first launch; Screenshot, OCR & Recording also request Screen Recording permission.',
       copyBtn: 'Copy', copiedBtn: 'Copied',
-      footText: 'EasyBar · 轻吧 — Select text, action done.'
+      footText: 'EasyBar · 轻吧 — Select text, action done.', footSeries: 'Easy Series'
     }
   };
 
