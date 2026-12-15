@@ -1,5 +1,5 @@
 import XCTest
-import PopBarCore
+@testable import PopBarCore
 @testable import PopBarKit
 
 final class AgentManagerTests: XCTestCase {
@@ -471,5 +471,42 @@ final class AgentManagerTests: XCTestCase {
         XCTAssertNil(dshEnv["HTTPS_PROXY"])
         XCTAssertNil(dshEnv["HTTP_PROXY"])
         XCTAssertNil(dshEnv["ALL_PROXY"])
+    }
+
+    func testProxyStatusLineAndCommandResultOutput() {
+        let baseEnv = ["PATH": "/usr/bin"]
+        let proxiedEnv = AgentShellEnv.updateEnvironment(for: .claudeCode, base: baseEnv, proxyURL: "http://127.0.0.1:1087")
+        XCTAssertEqual(AgentShellEnv.proxyStatusLine(from: proxiedEnv), "Proxy: http://127.0.0.1:1087")
+
+        let directEnv = AgentShellEnv.updateEnvironment(for: .deepSeekHarness, base: baseEnv, proxyURL: "http://127.0.0.1:1087")
+        XCTAssertEqual(AgentShellEnv.proxyStatusLine(from: directEnv), "Proxy: direct (no proxy)")
+
+        let outWithBody = Shell.Output(
+            status: .exited(0),
+            stdout: Data("Updated to 2.1.347\n".utf8),
+            stderr: "",
+            truncated: false
+        )
+        let resWithBody = AgentRuntime.makeResult(
+            outWithBody,
+            display: "claude update",
+            prefixLines: [AgentShellEnv.proxyStatusLine(from: proxiedEnv)]
+        )
+        XCTAssertTrue(resWithBody.ok)
+        XCTAssertEqual(resWithBody.output, "Proxy: http://127.0.0.1:1087\nUpdated to 2.1.347")
+
+        let emptyTimedOut = Shell.Output(
+            status: .timedOut,
+            stdout: Data(),
+            stderr: "",
+            truncated: false
+        )
+        let resEmpty = AgentRuntime.makeResult(
+            emptyTimedOut,
+            display: "claude update",
+            prefixLines: [AgentShellEnv.proxyStatusLine(from: directEnv)]
+        )
+        XCTAssertFalse(resEmpty.ok)
+        XCTAssertEqual(resEmpty.output, "Proxy: direct (no proxy)")
     }
 }

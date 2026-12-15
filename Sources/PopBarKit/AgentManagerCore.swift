@@ -968,6 +968,14 @@ enum AgentShellEnv {
         return env
     }
 
+    /// 格式化更新日志首行显示的代理状态（与桌面端更新日志格式保持一致）
+    static func proxyStatusLine(from env: [String: String]) -> String {
+        if let proxy = env["HTTPS_PROXY"] ?? env["HTTP_PROXY"], !proxy.isEmpty {
+            return "Proxy: \(proxy)"
+        }
+        return "Proxy: direct (no proxy)"
+    }
+
     private static func isLocalPortOpen(host: String, port: UInt16) -> Bool {
         let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return false }
@@ -1419,7 +1427,7 @@ enum AgentRuntime {
                 case .bun:
                     return runBunGlobalInstall(package: kind.npmPackageName, env: env)
                 case .native, .appBundle, .unknown:
-                    return runCommand(exe, ["update"], display: "claude update", env: env, timeout: 240)
+                    return runCommand(exe, ["update"], display: "claude update", env: env, timeout: 600)
                 }
 
             case .codexCLI:
@@ -1438,13 +1446,13 @@ enum AgentRuntime {
             case .commandCode:
                 switch state.installMethod {
                 case .npm:
-                    let r = runCommand(exe, ["update"], display: "command-code update", env: env, timeout: 240)
+                    let r = runCommand(exe, ["update"], display: "command-code update", env: env, timeout: 300)
                     if r.ok { return r }
                     return runNpmGlobalInstall(package: kind.npmPackageName, nearExecutable: exe, env: env)
                 case .bun:
                     return runBunGlobalInstall(package: kind.npmPackageName, env: env)
                 default:
-                    return runCommand(exe, ["update"], display: "command-code update", env: env, timeout: 240)
+                    return runCommand(exe, ["update"], display: "command-code update", env: env, timeout: 300)
                 }
 
             case .openCode:
@@ -1459,7 +1467,7 @@ enum AgentRuntime {
                 case .bun:
                     return runBunGlobalInstall(package: kind.npmPackageName, env: env)
                 case .native, .appBundle, .unknown:
-                    return runCommand(exe, ["upgrade"], display: "opencode upgrade", env: env, timeout: 240)
+                    return runCommand(exe, ["upgrade"], display: "opencode upgrade", env: env, timeout: 300)
                 }
 
             case .pi:
@@ -1483,7 +1491,7 @@ enum AgentRuntime {
             case .claudeCode:
                 return runShellScript("curl -fsSL https://claude.ai/install.sh | bash",
                                       display: "curl -fsSL https://claude.ai/install.sh | bash",
-                                      env: env, timeout: 300)
+                                      env: env, timeout: 600)
             case .codexCLI:
                 return runNpmGlobalInstall(package: kind.npmPackageName, nearExecutable: nil, env: env)
             case .commandCode:
@@ -1550,11 +1558,7 @@ enum AgentRuntime {
         }
 
         var logs: [String] = []
-        if let proxy = env["HTTPS_PROXY"] ?? env["HTTP_PROXY"] {
-            logs.append("Proxy: \(proxy)")
-        } else {
-            logs.append("Proxy: direct (no proxy)")
-        }
+        logs.append(AgentShellEnv.proxyStatusLine(from: env))
         logs.append("Downloading \(downloadURL.lastPathComponent)…")
         let dl = Shell.run("/usr/bin/curl", ["-fL", "--retry", "2", "-o", zipFile.path, downloadURL.absoluteString], environment: env, timeout: 600)
         guard dl.ok else {
@@ -2102,22 +2106,24 @@ enum AgentRuntime {
         }
         let args = cask ? ["upgrade", "--cask", formula] : ["upgrade", formula]
         let display = cask ? "brew upgrade --cask \(formula)" : "brew upgrade \(formula)"
-        return runCommand(brew, args, display: display, env: env, timeout: 300)
+        return runCommand(brew, args, display: display, env: env, timeout: cask ? 600 : 300)
     }
 
     private static func runShellScript(_ script: String, display: String, env: [String: String], timeout: TimeInterval) -> AgentCommandResult {
         let out = Shell.run("/bin/bash", ["-lc", script], environment: env, timeout: timeout)
-        return makeResult(out, display: display)
+        return makeResult(out, display: display, prefixLines: [AgentShellEnv.proxyStatusLine(from: env)])
     }
 
     private static func runCommand(_ exe: String, _ args: [String], display: String, env: [String: String], timeout: TimeInterval) -> AgentCommandResult {
         let out = Shell.run(exe, args, environment: env, timeout: timeout)
-        return makeResult(out, display: display)
+        return makeResult(out, display: display, prefixLines: [AgentShellEnv.proxyStatusLine(from: env)])
     }
 
-    private static func makeResult(_ out: Shell.Output, display: String) -> AgentCommandResult {
-        let combined = [out.text.trimmingCharacters(in: .whitespacesAndNewlines),
-                        out.stderr.trimmingCharacters(in: .whitespacesAndNewlines)]
+    static func makeResult(_ out: Shell.Output, display: String, prefixLines: [String] = []) -> AgentCommandResult {
+        let parts = prefixLines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            + [out.text.trimmingCharacters(in: .whitespacesAndNewlines),
+               out.stderr.trimmingCharacters(in: .whitespacesAndNewlines)]
+        let combined = parts
             .filter { !$0.isEmpty }
             .joined(separator: "\n")
         return AgentCommandResult(
