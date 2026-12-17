@@ -31,13 +31,14 @@ final class MaintenanceViewModel: ObservableObject {
         isRefreshing = true
         let exec = executor
         loadTask = Task {
-            async let snaps = Task.detached(priority: .utility) {
+            let snapsTask = Task.detached(priority: .utility) {
                 Maintenance.localSnapshotState(executor: exec)
-            }.value
-            async let spot = Task.detached(priority: .utility) {
+            }
+            let spotTask = Task.detached(priority: .utility) {
                 Maintenance.spotlightState(executor: exec)
-            }.value
-            let (s, sp) = await (snaps, spot)
+            }
+            let s = await snapsTask.value
+            let sp = await spotTask.value
             guard !Task.isCancelled else { return }
             self.snapshotState = s
             self.spotlightState = sp

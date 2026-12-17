@@ -96,16 +96,15 @@ enum MacCheckEngine {
     static func runFullProbe(reusing fastInput: FastProbeResult? = nil) async -> FullProbeResult {
         let t0 = DispatchTime.now().uptimeNanoseconds
 
-        async let fastTask: FastProbeResult = {
-            if let fastInput { return fastInput }
-            return await Task.detached(priority: .userInitiated) { runFastProbe() }.value
-        }()
+        let fastTask: Task<FastProbeResult, Never>? = fastInput == nil
+            ? Task.detached(priority: .userInitiated) { runFastProbe() }
+            : nil
         // 关键性能点：将多类 system_profiler 合并为一次进程调用与一次 JSON 解析，较串行调用提速 3–5 倍
         // macOS 26+ 已弃用 SPUSBDataType 并改由 SPUSBHostDataType 输出 USB 总线与设备
         let usbDataType = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26
             ? "SPUSBHostDataType"
             : "SPUSBDataType"
-        async let spTask = Task.detached(priority: .userInitiated) {
+        let spTask = Task.detached(priority: .userInitiated) {
             Shell.run(
                 "/usr/sbin/system_profiler",
                 [
@@ -121,18 +120,25 @@ enum MacCheckEngine {
                 timeout: 12,
                 maxOutput: 8 << 20
             )
-        }.value
-        async let mdmTask = Task.detached(priority: .userInitiated) {
+        }
+        let mdmTask = Task.detached(priority: .userInitiated) {
             Shell.run("/usr/bin/profiles", ["status", "-type", "enrollment"], timeout: 5)
-        }.value
-        async let icloudTask = Task.detached(priority: .userInitiated) {
+        }
+        let icloudTask = Task.detached(priority: .userInitiated) {
             Shell.run("/usr/bin/defaults", ["read", "MobileMeAccounts", "Accounts"], timeout: 5)
-        }.value
+        }
 
-        let fast = await fastTask
-        let spOut = await spTask
-        let mdmOut = await mdmTask
-        let icloudOut = await icloudTask
+        let fast: FastProbeResult
+        if let fastInput {
+            fast = fastInput
+        } else if let fastTask {
+            fast = await fastTask.value
+        } else {
+            fast = runFastProbe()
+        }
+        let spOut = await spTask.value
+        let mdmOut = await mdmTask.value
+        let icloudOut = await icloudTask.value
 
         let spValid = spOut.ok && !spOut.truncated
         let spJSON: [String: Any] = spValid
