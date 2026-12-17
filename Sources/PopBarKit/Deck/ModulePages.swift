@@ -131,16 +131,68 @@ struct TodayPinView: View {
 
 // MARK: - 剪贴板
 
+struct ClipboardRecordingToggle: View {
+    @Binding var isOn: Bool
+    @State private var confirming = false
+
+    var body: some View {
+        DSToggle(isOn: Binding(get: { isOn }, set: { enabled in
+            if enabled { isOn = true } else { confirming = true }
+        }))
+        .accessibilityLabel(L10n.t("记录剪贴板", "Record Clipboard"))
+        .accessibilityValue(isOn ? L10n.t("开", "On") : L10n.t("关", "Off"))
+        .alert(L10n.t("关闭并删除所有剪贴板记录？", "Turn off and delete clipboard history?"), isPresented: $confirming) {
+            Button(L10n.t("取消", "Cancel"), role: .cancel) {}
+            Button(L10n.t("关闭并删除", "Turn Off and Delete"), role: .destructive) { isOn = false }
+        } message: {
+            Text(L10n.t("包括置顶记录和保存到本机的历史，删除后无法恢复。",
+                        "This also removes pinned items and saved history from this Mac. This cannot be undone."))
+        }
+    }
+}
+
+enum ClipboardScope: CaseIterable {
+    case all, pinned, text, link, image, files
+
+    var title: String {
+        switch self {
+        case .all: L10n.t("全部", "All")
+        case .pinned: L10n.t("置顶", "Pinned")
+        case .text: L10n.t("文字", "Text")
+        case .link: L10n.t("链接", "Links")
+        case .image: L10n.t("图片", "Images")
+        case .files: L10n.t("文件", "Files")
+        }
+    }
+
+    func matches(_ item: ClipboardHistory.Item, query: String) -> Bool {
+        switch (self, item.payload) {
+        case (.all, _), (.image, .image), (.files, .files): break
+        case (.pinned, _) where item.pinned: break
+        case (.text, .text(let s)) where !ClipboardItemText.isURL(s): break
+        case (.link, .text(let s)) where ClipboardItemText.isURL(s): break
+        default: return false
+        }
+        if query.isEmpty || ClipboardItemText.title(item).localizedCaseInsensitiveContains(query) { return true }
+        if case .files(let urls) = item.payload {
+            return urls.contains { $0.lastPathComponent.localizedCaseInsensitiveContains(query) }
+        }
+        return false
+    }
+}
+
 struct ClipboardPage: View {
     @State private var config = ConfigStore.shared.config.clipboardHistory
     @State private var items: [ClipboardHistory.Item] = ClipboardHistory.shared.items
     @State private var query = ""
+    @State private var scope = ClipboardScope.all
+    @State private var confirmClear = false
     private let changed = NotificationCenter.default.publisher(for: .init("PopBarClipboardHistoryChanged"))
     private let configChanged = NotificationCenter.default.publisher(for: ConfigStore.didChange)
 
     private var filtered: [ClipboardHistory.Item] {
-        guard !query.isEmpty else { return items }
-        return items.filter { ClipboardItemText.title($0).localizedCaseInsensitiveContains(query) }
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return items.filter { scope.matches($0, query: term) }
     }
 
     private var recording: Binding<Bool> {
@@ -152,24 +204,38 @@ struct ClipboardPage: View {
     }
 
     var body: some View {
+        let results = filtered
         DSPageShell(L10n.t("剪贴板", "Clipboard"),
                     subtitle: L10n.t("最近 \(config.limit) 条；⌥⌘V 打开速选面板", "Last \(config.limit) items; ⌥⌘V opens the picker")) {
-            if config.enabled && !items.isEmpty {
-                DSButton(L10n.t("清空", "Clear"), icon: "trash-2", kind: .ghost) { ClipboardHistory.shared.clear() }
+            if config.enabled && items.contains(where: { !$0.pinned }) {
+                DSButton(L10n.t("清空", "Clear"), icon: "trash-2", kind: .ghost) { confirmClear = true }
             }
             // 记录开关收进页头：列表才是这一页的主角
             HStack(spacing: 8) {
-                Text(config.enabled ? L10n.t("记录中", "Recording") : L10n.t("已暂停", "Paused"))
+                Text(config.enabled ? L10n.t("记录中", "Recording") : L10n.t("已关闭", "Off"))
                     .font(DS.font(12.5, .medium)).foregroundStyle(config.enabled ? DS.text2 : DS.muted)
-                DSToggle(isOn: recording)
+                ClipboardRecordingToggle(isOn: recording)
             }
             .padding(.leading, 12).padding(.trailing, 8).frame(height: 30)
             .background(RoundedRectangle(cornerRadius: Theme.Radius.button, style: .continuous).fill(DS.surface))
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.button, style: .continuous).strokeBorder(DS.borderStrong, lineWidth: 1))
             .help(L10n.t("密码管理器复制的内容和临时写入会自动跳过", "Password-manager copies and transient writes are skipped"))
+        } pinned: {
+            if config.enabled && !items.isEmpty {
+                DSSearchField(L10n.t("搜索内容或文件名", "Search contents or filenames"), text: $query)
+                    .help(L10n.t("搜索 (⌘F)", "Find (⌘F)"))
+                HStack {
+                    DSSegmented(selection: $scope, options: ClipboardScope.allCases.map { ($0, $0.title) })
+                        .fixedSize()
+                    Spacer(minLength: 2)
+                    Text("\(results.count) / \(items.count)")
+                        .font(DS.small.monospacedDigit()).foregroundStyle(DS.muted)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                }
+            }
         } content: {
             if !config.enabled {
-                DSEmptyState(icon: "clipboard", title: L10n.t("剪贴板记录已暂停", "Clipboard history is paused"),
+                DSEmptyState(icon: "clipboard", title: L10n.t("剪贴板记录已关闭", "Clipboard history is off"),
                              message: L10n.t("开启后，复制过的文字、图片和文件会出现在这里。密码管理器复制的内容和临时写入会自动跳过。",
                                              "When on, copied text, images and files show up here. Password-manager copies and transient writes are skipped."),
                              actionTitle: L10n.t("开始记录", "Start Recording")) { recording.wrappedValue = true }
@@ -179,15 +245,18 @@ struct ClipboardPage: View {
                              message: L10n.t("复制一段文字试试。", "Copy something to get started."))
                     .dsCardBackground()
             } else {
-                DSSearchField(L10n.t("搜索剪贴板", "Search clipboard"), text: $query)
-                if filtered.isEmpty {
+                if results.isEmpty {
                     DSEmptyState(icon: "search", title: L10n.t("没有匹配的记录", "No matches"),
-                                 message: L10n.t("换个关键词试试。", "Try a different keyword."))
+                                 message: L10n.t("换个关键词或查看全部类型。", "Try another keyword or view all types."),
+                                 actionTitle: L10n.t("显示全部", "Show All")) {
+                        scope = .all
+                        query = ""
+                    }
                 } else {
                     VStack(spacing: 0) {
-                        ForEach(Array(filtered.enumerated()), id: \.element.id) { i, item in
+                        ForEach(Array(results.enumerated()), id: \.element.id) { i, item in
                             if i > 0 { DSDivider(inset: 14) }
-                            ClipboardRow(item: item, index: i)
+                            ClipboardRow(item: item)
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
@@ -198,9 +267,23 @@ struct ClipboardPage: View {
                 }
             }
         }
+        .alert(L10n.t("清空所有未置顶记录？", "Clear all unpinned items?"), isPresented: $confirmClear) {
+            Button(L10n.t("取消", "Cancel"), role: .cancel) {}
+            Button(L10n.t("清空", "Clear"), role: .destructive) {
+                ClipboardHistory.shared.clear()
+                scope = .all
+                query = ""
+            }
+        } message: {
+            Text(L10n.t("包括当前筛选之外的记录。置顶记录会保留。", "This includes hidden results. Pinned items will be kept."))
+        }
         .onReceive(changed) { _ in items = ClipboardHistory.shared.items }
         .onReceive(configChanged) { _ in
             config = ConfigStore.shared.config.clipboardHistory
+            if !config.enabled {
+                query = ""
+                scope = .all
+            }
             items = ClipboardHistory.shared.items
         }
     }
@@ -264,7 +347,6 @@ enum ClipboardItemText {
 
 struct ClipboardRow: View {
     let item: ClipboardHistory.Item
-    let index: Int
     @State private var hovering = false
     @State private var copied = false
 
@@ -300,6 +382,16 @@ struct ClipboardRow: View {
         .animation(.easeOut(duration: 0.15), value: copied)
         .onHover { hovering = $0 }
         .onTapGesture { copy() }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { copy() }
+        .contextMenu {
+            Button(L10n.t("复制", "Copy")) { copy() }
+            Button(item.pinned ? L10n.t("取消置顶", "Unpin") : L10n.t("置顶", "Pin")) {
+                ClipboardHistory.shared.togglePin(item)
+            }
+            Divider()
+            Button(L10n.t("删除", "Delete"), role: .destructive) { ClipboardHistory.shared.remove(item) }
+        }
     }
 
     @ViewBuilder private var leading: some View {

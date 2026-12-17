@@ -1,36 +1,34 @@
 import Cocoa
 import SwiftUI
 
-/// 设计令牌（与 Decklet `crates/decklet/src/theme.rs` 数值一致）。
-///
-/// 视觉语言：暖纸色中性灰 + 一种强调色「朱砂」，单色线性图标，发丝线分隔，大圆角胶囊与卡片。
+/// EasyBar 统一色板，使用冷灰表面和与应用图标呼应的紫色强调色。
 /// 颜色都是 `NSColor(name:dynamicProvider:)`，自动跟随系统外观（或 NSApp.appearance 的手动设置），
 /// 深色模式不另外手调。界面代码只引用这里的语义名：AppKit 用 `Theme.*`，SwiftUI 用 `DS.*`。
 public enum Theme {
-    public static let bg            = dyn("bg", 0xF7F6F3, 0x161615)
+    public static let bg            = dyn("bg", 0xF7F8FC, 0x15161C)
     /// Deck 侧栏底色：比 bg 深一档，让内容区「浮」在侧栏旁边
-    public static let sidebar       = dyn("sidebar", 0xEEECE7, 0x0F0F0E)
-    public static let surface       = dyn("surface", 0xFFFFFF, 0x1F1E1C)
-    public static let surface2      = dyn("surface2", 0xF1EFEB, 0x282725)
-    public static let hover         = dyn("hover", 0x1C1B19, 0x0D, 0xEDEBE7, 0x12)
-    public static let active        = dyn("active", 0x1C1B19, 0x17, 0xEDEBE7, 0x1F)
-    public static let border        = dyn("border", 0xE7E5E0, 0x34322F)
-    public static let borderStrong  = dyn("borderStrong", 0xD6D3CC, 0x46433F)
-    public static let text          = dyn("text", 0x1C1B19, 0xEDEBE7)
-    public static let text2         = dyn("text2", 0x3D3B37, 0xD5D2CC)
-    public static let muted         = dyn("muted", 0x6B6862, 0xA19D96)
-    public static let faint         = dyn("faint", 0xA19D96, 0x6F6B65)
-    public static let accent        = dyn("accent", 0xD9480F, 0xF0652A)
-    public static let accentSoft    = dyn("accentSoft", 0xD9480F, 0x1A, 0xF0652A, 0x24)
-    public static let onAccent      = dyn("onAccent", 0xFFFFFF, 0xFFFFFF)
-    public static let danger        = dyn("danger", 0xE5484D, 0xFF6369)
+    public static let sidebar       = dyn("sidebar", 0xEEF0F7, 0x101117)
+    public static let surface       = dyn("surface", 0xFFFFFF, 0x20212B)
+    public static let surface2      = dyn("surface2", 0xEFF1F8, 0x2B2D39)
+    public static let hover         = dyn("hover", 0x191B2A, 0x0D, 0xF4F5FC, 0x12)
+    public static let active        = dyn("active", 0x191B2A, 0x17, 0xF4F5FC, 0x1F)
+    public static let border        = dyn("border", 0xE0E3EE, 0x353744)
+    public static let borderStrong  = dyn("borderStrong", 0xCFD4E3, 0x484C60)
+    public static let text          = dyn("text", 0x191B2A, 0xF4F5FC)
+    public static let text2         = dyn("text2", 0x35384D, 0xD8DBEB)
+    public static let muted         = dyn("muted", 0x5B6177, 0xB0B5CB)
+    public static let faint         = dyn("faint", 0x70778C, 0x939AB3)
+    public static let accent        = dyn("accent", 0x5545CF, 0xA99AFF)
+    public static let accentSoft    = dyn("accentSoft", 0x5545CF, 0x1A, 0xA99AFF, 0x24)
+    public static let onAccent      = dyn("onAccent", 0xFFFFFF, 0x17142B)
+    public static let danger        = dyn("danger", 0xBF3249, 0xFF8292)
     public static let dangerSoft    = dyn("dangerSoft", 0xE5484D, 0x1A, 0xFF6369, 0x24)
-    public static let success       = dyn("success", 0x2F9E6B, 0x4CC38A)
+    public static let success       = dyn("success", 0x147954, 0x54D5A3)
     public static let successSoft   = dyn("successSoft", 0x2F9E6B, 0x1A, 0x4CC38A, 0x24)
-    public static let warning       = dyn("warning", 0xC98A00, 0xF1B33A)
+    public static let warning       = dyn("warning", 0x915A08, 0xF8BE53)
     public static let warningSoft   = dyn("warningSoft", 0xC98A00, 0x1A, 0xF1B33A, 0x24)
-    public static let selection     = dyn("selection", 0xD9480F, 0x38, 0xF0652A, 0x4D)
-    public static let shadow        = dyn("shadow", 0x1C1B19, 0x24, 0x000000, 0x66)
+    public static let selection     = dyn("selection", 0x5545CF, 0x38, 0xA99AFF, 0x4D)
+    public static let shadow        = dyn("shadow", 0x191B2A, 0x24, 0x000000, 0x66)
     public static let scrim         = dyn("scrim", 0x000000, 0x66, 0x000000, 0x80)
 
     // MARK: 尺寸

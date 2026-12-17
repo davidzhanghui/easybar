@@ -6,7 +6,7 @@ import PopBarDesign
 /// 键盘操作浮动条:
 /// - 全局快捷键(默认 ⌃⌥B,由 HotkeyManager 注册)唤起浮动条,进入「键盘模式」
 /// - 键盘模式期间临时安装可拦截的 event tap:
-///   ←/→ 移动高亮、Enter 执行、Esc 关闭;超时或关闭后自动摘除,避免键盘失灵
+///   左右选择，向下展开更多，方向键切换，回车执行，Esc 逐层返回。
 /// 键盘模式的拦截 tap:存在时间短暂(工具条键盘模式期间),
 /// 回调只处理方向/回车/Esc,其余原样放行;挂掉或超时就摘除。
 final class KeyboardInterceptor {
@@ -73,9 +73,11 @@ final class KeyboardInterceptor {
         switch code {
         case 123: return bar.moveHighlight(-1)         // ←
         case 124: return bar.moveHighlight(1)          // →
+        case 125: return bar.moveHighlight(MoreGridView.columns)
+        case 126: return bar.moveHighlight(-MoreGridView.columns)
         case 36, 76: return bar.performHighlighted()   // Enter
         case 53:                                       // Esc
-            bar.hide()
+            bar.dismissLevel()
             return true
         default:
             return false

@@ -357,7 +357,7 @@ struct PrivacySettings: View {
         DSGroup(L10n.t("剪贴板记录", "Clipboard History")) {
             DSSettingRow(L10n.t("记录剪贴板", "Record Clipboard"),
                          subtitle: L10n.t("密码管理器复制的内容会自动跳过", "Password-manager copies are skipped")) {
-                DSToggle(isOn: e.bind(\.clipboardHistory.enabled))
+                ClipboardRecordingToggle(isOn: e.bind(\.clipboardHistory.enabled))
             }
             DSDivider()
             DSSettingRow(L10n.t("保留条数", "Keep"), subtitle: L10n.t("最多 10 条，含置顶", "Up to 10, including pinned")) {

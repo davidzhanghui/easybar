@@ -13,8 +13,8 @@ import PopBarDesign
 final class FloatingBarController: NSObject {
     static let shared = FloatingBarController()
 
-    static let barHeight: CGFloat = 38
-    static let buttonSize = CGSize(width: 32, height: 30)
+    static let barHeight: CGFloat = 42
+    static let buttonSize = CGSize(width: 34, height: 34)
 
     private var panel: NSPanel?
     private var morePanel: NSPanel?
@@ -68,9 +68,13 @@ final class FloatingBarController: NSObject {
         if keyboard { KeyboardInterceptor.shared.install() } else { KeyboardInterceptor.shared.uninstall() }
 
         layout = MainActor.assumeIsolated { ActionRegistry.resolve(for: ctx) }
-        guard !layout.all.isEmpty else { return }
+        guard !layout.all.isEmpty else { hide(); return }
 
         let content = buildBar()
+        if keyboard, let first = focusables.first {
+            highlightIndex = 0
+            first.isHighlightedByKeyboard = true
+        }
         // 必须在赋 contentView 之前取尺寸:赋值时 AppKit 会把视图缩成窗口当前内容尺寸
         // (首次创建的面板是 .zero),之后再读就是 0×0,面板会以零尺寸"弹出"而看不见
         let size = content.frame.size
@@ -237,11 +241,19 @@ final class FloatingBarController: NSObject {
         m.alphaValue = 1
         m.orderFront(nil)
         moreButton?.isActiveState = true
+        if keyboardMode {
+            highlightIndex = moreButton?.tag ?? highlightIndex
+            for button in focusables { button.isHighlightedByKeyboard = false }
+            grid.select(0)
+        }
     }
 
     private func closeMore() {
         morePanel?.orderOut(nil)
         moreButton?.isActiveState = false
+        if keyboardMode, focusables.indices.contains(highlightIndex) {
+            focusables[highlightIndex].isHighlightedByKeyboard = true
+        }
     }
 
     // MARK: - 动作执行
@@ -278,9 +290,25 @@ final class FloatingBarController: NSObject {
 
     // MARK: - 键盘模式
 
+    private var activeGrid: MoreGridView? {
+        guard morePanel?.isVisible == true else { return nil }
+        return morePanel?.contentView as? MoreGridView
+    }
+
+    func dismissLevel() {
+        if activeGrid != nil { closeMore() } else { hide() }
+    }
+
     /// ←/→ 移动高亮;返回是否已处理
     func moveHighlight(_ delta: Int) -> Bool {
         guard keyboardMode, !focusables.isEmpty else { return false }
+        if let grid = activeGrid { grid.move(delta); return true }
+        if abs(delta) == MoreGridView.columns {
+            guard delta > 0, let moreButton else { return false }
+            highlightIndex = moreButton.tag
+            openMore()
+            return true
+        }
         highlightIndex = (highlightIndex + delta + focusables.count) % focusables.count
         for (i, b) in focusables.enumerated() { b.isHighlightedByKeyboard = i == highlightIndex }
         return true
@@ -288,6 +316,7 @@ final class FloatingBarController: NSObject {
 
     func performHighlighted() -> Bool {
         guard keyboardMode, focusables.indices.contains(highlightIndex) else { return false }
+        if let grid = activeGrid { grid.choose(); return true }
         activate(index: highlightIndex, from: focusables[highlightIndex])
         return true
     }
@@ -515,6 +544,12 @@ class BarButton: NSButton {
             fill.setFill()
             NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: Theme.Radius.button, yRadius: Theme.Radius.button).fill()
         }
+        if isHighlightedByKeyboard {
+            Theme.accent.setStroke()
+            let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 8, yRadius: 8)
+            ring.lineWidth = 1.5
+            ring.stroke()
+        }
         super.draw(dirtyRect)
     }
 }
@@ -572,6 +607,34 @@ final class MoreGridView: ThemedBox {
     static let cell = CGSize(width: 76, height: 56)
     static let padding: CGFloat = 8
 
+    private var position = 0
+    private var cells: [BarButton] = []
+
+    func select(_ index: Int) {
+        guard cells.indices.contains(index) else { return }
+        position = index
+        for (i, cell) in cells.enumerated() { cell.isHighlightedByKeyboard = i == index }
+    }
+
+    static func nextCell(from position: Int, delta: Int, count: Int) -> Int? {
+        guard (0..<count).contains(position) else { return nil }
+        if abs(delta) == columns {
+            let next = position + delta
+            let column = position % columns
+            let last = column + ((count - 1 - column) / columns) * columns
+            return next < 0 ? last : (next >= count ? column : next)
+        }
+        return (position + delta + count) % count
+    }
+
+    func move(_ delta: Int) {
+        if let next = Self.nextCell(from: position, delta: delta, count: cells.count) { select(next) }
+    }
+
+    func choose() {
+        if actions.indices.contains(position) { onPick(actions[position]) }
+    }
+
     private let actions: [BarAction]
     private let onPick: (BarAction) -> Void
 
@@ -592,6 +655,7 @@ final class MoreGridView: ThemedBox {
         for (i, a) in actions.enumerated() {
             let row = i / Self.columns, col = i % Self.columns
             let b = MoreCell(action: a)
+            cells.append(b)
             b.tag = i
             b.target = self
             b.action = #selector(pick(_:))

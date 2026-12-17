@@ -19,8 +19,9 @@ final class ClipboardPicker {
         @Published var enabled = true
 
         var filtered: [ClipboardHistory.Item] {
-            guard !query.isEmpty else { return items }
-            return items.filter { ClipboardItemText.title($0).localizedCaseInsensitiveContains(query) }
+            let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !term.isEmpty else { return items }
+            return items.filter { ClipboardScope.all.matches($0, query: term) }
         }
     }
 
@@ -85,7 +86,10 @@ final class ClipboardPicker {
             choose(model.selected, copyOnly: ev.modifierFlags.contains(.shift))
             return true
         case 51:                                                         // ⌫ 删过滤字
-            if !model.query.isEmpty { model.query.removeLast(); model.selected = 0 }
+            if !model.query.isEmpty {
+                if cmd { model.query = "" } else { model.query.removeLast() }
+                model.selected = 0
+            }
             return true
         default: break
         }
@@ -93,7 +97,7 @@ final class ClipboardPicker {
             choose(n - 1, copyOnly: ev.modifierFlags.contains(.shift))
             return true
         }
-        if !cmd, let s = ev.characters, !s.isEmpty, s.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) {
+        if model.enabled, !model.items.isEmpty, !cmd, let s = ev.characters, !s.isEmpty, s.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) {
             model.query += s
             model.selected = 0
             return true
@@ -135,34 +139,48 @@ struct ClipboardPickerView: View {
     let onEnable: () -> Void
 
     var body: some View {
+        let results = model.filtered
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Icon("clipboard", size: 14, color: DS.accent)
+                Icon(model.query.isEmpty ? "clipboard" : "search", size: 14, color: DS.accent)
                 Text(model.query.isEmpty ? L10n.t("剪贴板", "Clipboard") : model.query)
                     .font(DS.font(13, .semibold)).foregroundStyle(model.query.isEmpty ? DS.text : DS.accent)
+                    .lineLimit(1).truncationMode(.head)
                 Spacer()
                 if model.enabled && !model.items.isEmpty {
-                    Text(L10n.t("打字过滤", "Type to filter")).font(DS.small).foregroundStyle(DS.faint)
+                    if model.query.isEmpty {
+                        Text(L10n.t("打字过滤", "Type to filter")).font(DS.small).foregroundStyle(DS.faint)
+                    } else {
+                        Text("\(results.count) / \(model.items.count)").font(DS.small.monospacedDigit()).foregroundStyle(DS.muted)
+                        DSIconButton("x", help: L10n.t("清空搜索（⌘⌫）", "Clear search (⌘⌫)"), size: 24) {
+                            model.query = ""
+                            model.selected = 0
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 14).frame(height: 40)
             DSDivider(inset: 0)
             if !model.enabled {
-                DSEmptyState(icon: "clipboard", title: L10n.t("剪贴板记录已暂停", "Clipboard history is paused"),
+                DSEmptyState(icon: "clipboard", title: L10n.t("剪贴板记录已关闭", "Clipboard history is off"),
                              message: L10n.t("开启后最近复制的内容会出现在这里。", "Turn it on to see recent copies here."),
                              actionTitle: L10n.t("开启记录", "Turn On"), action: onEnable)
                     .frame(maxHeight: .infinity)
-            } else if model.filtered.isEmpty {
+            } else if results.isEmpty {
                 DSEmptyState(icon: "clipboard", title: model.items.isEmpty ? L10n.t("还没有记录", "Nothing yet") : L10n.t("没有匹配的内容", "No matches"))
                     .frame(maxHeight: .infinity)
             } else {
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(Array(model.filtered.prefix(30).enumerated()), id: \.element.id) { i, item in
-                            row(item, index: i)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(Array(results.enumerated()), id: \.element.id) { i, item in
+                                row(item, index: i).id(i)
+                            }
                         }
+                        .padding(.vertical, 4)
                     }
-                    .padding(.vertical, 4)
+                    .onChange(of: model.selected) { _, index in proxy.scrollTo(index) }
+                    .onChange(of: model.query) { _, _ in proxy.scrollTo(0) }
                 }
             }
             if model.enabled && !model.items.isEmpty {

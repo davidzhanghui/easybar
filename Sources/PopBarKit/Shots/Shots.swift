@@ -168,6 +168,9 @@ public enum PopBarShots {
                 return host
             }
         }
+        list.append(Shot(name: "navigator", make: {
+            hosting(DeckNavigator(state: state, registry: ModuleRegistry.shared), width: 550, height: 440)
+        }))
         list.append(Shot(name: "deck-welcome", make: deck(.welcome)))
         list.append(Shot(name: "deck-today", make: deck(.module("today"))))
         list.append(Shot(name: "deck-clipboard", make: deck(.module("clipboard"))))

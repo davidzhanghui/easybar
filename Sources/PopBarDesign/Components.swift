@@ -392,6 +392,7 @@ public struct DSSegmented<T: Hashable>: View {
                 }
                 .buttonStyle(.plain)
                 .onHover { hovered = $0 ? i : (hovered == i ? nil : hovered) }
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.82), value: selection)
@@ -706,6 +707,11 @@ public struct DSSearchField: View {
         .padding(.horizontal, 10)
         .frame(height: 32)
         .dsFieldChrome(focused: focused)
+        .background {
+            Button(placeholder) { focused = true }
+                .keyboardShortcut("f", modifiers: .command)
+                .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+        }
         .animation(.easeOut(duration: 0.12), value: text.isEmpty)
     }
 }
@@ -823,7 +829,7 @@ public struct DSStat: View {
 
 // MARK: - 页面外壳
 
-/// Deck 每一页的统一页头：标题 + 副标题 + 右侧操作；可选 `pinned` 吸顶区固定在滚动列表上方；内容区可滚动，左右边距 36
+/// Deck 每一页的统一页头：标题 + 副标题 + 右侧操作；可选 `pinned` 吸顶区固定在滚动列表上方；内容区可滚动，边距按可用宽度调整
 public struct DSPageShell<Actions: View, Pinned: View, Content: View>: View {
     let title: String
     let subtitle: String?
@@ -847,12 +853,13 @@ public struct DSPageShell<Actions: View, Pinned: View, Content: View>: View {
     }
 
     @State private var scrolled = false
+    @State private var inset: CGFloat = 28
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 16) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(title).font(DS.font(Theme.FontSize.title + 2, .bold)).foregroundStyle(DS.text).kerning(-0.2)
+                    Text(title).font(DS.font(Theme.FontSize.title + 3, .semibold)).foregroundStyle(DS.text).kerning(-0.2)
                     if let subtitle {
                         Text(subtitle).font(DS.caption).foregroundStyle(DS.muted)
                             .lineLimit(2).fixedSize(horizontal: false, vertical: true)
@@ -861,13 +868,13 @@ public struct DSPageShell<Actions: View, Pinned: View, Content: View>: View {
                 Spacer(minLength: 8)
                 HStack(spacing: 8) { actions }.fixedSize()
             }
-            .padding(.horizontal, 36)
-            .padding(.top, 30)
+            .padding(.horizontal, inset)
+            .padding(.top, 32)
             .padding(.bottom, hasPinned ? 14 : 16)
 
             if hasPinned {
                 VStack(alignment: .leading, spacing: 12) { pinned }
-                    .padding(.horizontal, 36)
+                    .padding(.horizontal, inset)
                     .padding(.bottom, 14)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -879,7 +886,7 @@ public struct DSPageShell<Actions: View, Pinned: View, Content: View>: View {
                     .animation(.easeOut(duration: 0.15), value: scrolled)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) { content }
-                        .padding(.horizontal, 36)
+                        .padding(.horizontal, inset)
                         .padding(.top, hasPinned ? 10 : 4)
                         .padding(.bottom, 28)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -889,7 +896,7 @@ public struct DSPageShell<Actions: View, Pinned: View, Content: View>: View {
                 }
             } else {
                 VStack(alignment: .leading, spacing: 16) { content }
-                    .padding(.horizontal, 36)
+                    .padding(.horizontal, inset)
                     .padding(.top, 5)
                     .padding(.bottom, 24)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -897,6 +904,7 @@ public struct DSPageShell<Actions: View, Pinned: View, Content: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(DS.bg)
+        .onGeometryChange(for: CGFloat.self) { min(40, max(18, ($0.size.width * 0.04).rounded())) } action: { inset = $0 }
     }
 }
 

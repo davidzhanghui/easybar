@@ -43,7 +43,12 @@ final class DeckState: ObservableObject {
     /// 设置模式下侧栏「返回」回到的页面（最近一次停留的非设置页）
     var returnPage: DeckPage = .module("today")
     /// 从设置返回时去的页面
-    var backPage: DeckPage { returnPage == .settings ? .module("today") : returnPage }
+    var backPage: DeckPage {
+        if case .module(let id) = returnPage, !ModuleRegistry.shared.isEnabled(id) {
+            return ModuleRegistry.shared.enabled.first.map { .module($0.id) } ?? .welcome
+        }
+        return returnPage
+    }
     @Published var settings: SettingsSection = .general
     /// 仅在语言、彩色图标或配置错误变化时递增，驱动右侧页面即时重绘（不随高频角标波动）
     @Published private(set) var uiRevision = 0
@@ -288,6 +293,10 @@ struct DeckRootView: View {
     let badges: DeckBadges
     @AppStorage("deck.sidebarWidth") private var sidebarWidthStorage = 220.0
 
+    @AppStorage("deck.collapsed") private var collapsed = false
+    @State private var searching = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var sidebarWidth: Binding<CGFloat> {
         Binding(get: { CGFloat(sidebarWidthStorage) },
                 set: { sidebarWidthStorage = Double($0.rounded()) })
@@ -296,11 +305,15 @@ struct DeckRootView: View {
     var body: some View {
         let _ = state.uiRevision
         HStack(spacing: 0) {
-            DeckSidebar(state: state, registry: registry, badges: badges)
-                .frame(width: sidebarWidth.wrappedValue)
+            DeckSidebar(state: state, registry: registry, badges: badges, collapsed: $collapsed, searching: $searching)
+                .frame(width: collapsed ? 86 : sidebarWidth.wrappedValue)
                 // 分隔条骑在侧栏和内容的交界上（命中区 7pt，不占布局宽度）
                 .overlay(alignment: .trailing) {
-                    DSColumnResize(width: sidebarWidth, range: 180...300, defaultWidth: 220).offset(x: 3)
+                    if collapsed {
+                        Rectangle().fill(DS.border).frame(width: 1)
+                    } else {
+                        DSColumnResize(width: sidebarWidth, range: 180...300, defaultWidth: 220).offset(x: 3)
+                    }
                 }
                 .zIndex(1)
             ZStack {
@@ -309,10 +322,13 @@ struct DeckRootView: View {
                     .id(state.page)
                     .transition(.opacity)
             }
-            .animation(.easeOut(duration: 0.14), value: state.page)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: state.page)
         }
         .background(DS.bg)
         .background { shortcuts }
+        .sheet(isPresented: $searching) {
+            DeckNavigator(state: state, registry: registry)
+        }
         .tint(DS.accent)
         .ignoresSafeArea()
     }
@@ -320,6 +336,8 @@ struct DeckRootView: View {
     /// 键盘导航：⌘1…⌘9 切到第 N 个模块，⌘, 打开设置（设置里再按一次返回）
     private var shortcuts: some View {
         Group {
+            Button("") { searching = true }.keyboardShortcut("k", modifiers: .command)
+            Button("") { collapsed.toggle() }.keyboardShortcut("s", modifiers: [.command, .control])
             ForEach(Array(registry.enabled.prefix(9).enumerated()), id: \.offset) { i, m in
                 Button("") { state.page = .module(m.id) }
                     .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
@@ -358,23 +376,65 @@ struct DeckSidebar: View {
     /// 两栏布局：进入设置后，侧栏整体切换成设置的分组导航，「返回」回到之前的页面
     private var inSettings: Bool { state.page == .settings }
 
+    @State private var compact = true
+    @Binding var collapsed: Bool
+    @Binding var searching: Bool
+
     var body: some View {
         let _ = badges.revision
         VStack(alignment: .leading, spacing: 0) {
-            Color.clear.frame(height: 44)   // 红绿灯
-            Group {
-                if inSettings { settingsHeader } else { brand }
-            }
-            .frame(height: 36, alignment: .leading)
-            .padding(.horizontal, 16).padding(.bottom, 16)
-            ScrollView {
-                Group {
-                    if inSettings { settingsNav } else { moduleNav }
+            Color.clear.frame(height: compact ? 30 : 44)   // 红绿灯
+            HStack(spacing: 4) {
+                if !collapsed {
+                    if inSettings { settingsHeader } else { brand }
+                    Spacer(minLength: 0)
+                } else if inSettings {
+                    DSIconButton("chevron-left", help: L10n.t("返回", "Back")) { state.page = state.backPage }
                 }
-                .padding(.horizontal, 10)
-                .padding(.bottom, 8)
+                Button { collapsed.toggle() } label: {
+                    Image(systemName: "sidebar.left")
+                        .font(.system(size: 15, weight: .medium)).foregroundStyle(DS.muted)
+                        .frame(width: 28, height: 28).contentShape(Rectangle())
+                }
+                .buttonStyle(DSPressStyle())
+                .help(L10n.t("切换侧栏（⌃⌘S）", "Toggle sidebar (⌃⌘S)"))
+                .accessibilityLabel(L10n.t("切换侧栏", "Toggle sidebar"))
             }
-            .scrollIndicators(.never)
+            .frame(maxWidth: .infinity, minHeight: 36)
+            .padding(.horizontal, collapsed ? 6 : 12)
+            Button { searching = true } label: {
+                HStack(spacing: 8) {
+                    Icon("search", size: 14, color: DS.muted)
+                    if !collapsed {
+                        Text(L10n.t("快速跳转", "Quick Find")).font(DS.caption).foregroundStyle(DS.muted)
+                        Spacer(minLength: 0)
+                        DSKbd("⌘K")
+                    }
+                }
+                .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 31)
+                .background(DS.surface, in: RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(DS.border))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(DSPressStyle())
+            .accessibilityLabel(L10n.t("快速跳转", "Quick Find"))
+            .help(L10n.t("搜索模块和设置（⌘K）", "Find modules and settings (⌘K)"))
+            .padding(.horizontal, 10).padding(.vertical, compact ? 9 : 14)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    Group {
+                        if inSettings { settingsNav } else { moduleNav }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 6)
+                }
+                .onChange(of: state.page, initial: true) { _, page in
+                    if case .module(let id) = page { proxy.scrollTo(id) }
+                }
+                .onChange(of: state.settings, initial: true) { _, section in
+                    if inSettings { proxy.scrollTo(section) }
+                }
+            }
             .id(inSettings)
             .transition(.opacity)
             Spacer(minLength: 0)
@@ -405,13 +465,16 @@ struct DeckSidebar: View {
             .padding(10)
         }
         .background(DS.sidebar)
+        .environment(\.deckCollapsed, collapsed)
+        .environment(\.controlSize, compact ? .small : .regular)
+        .onGeometryChange(for: Bool.self) { $0.size.height < 765 } action: { compact = $0 }
         .animation(.easeOut(duration: 0.16), value: inSettings)
     }
 
     private var moduleNav: some View {
         // 快捷键序号按「已开启模块」的顺序数，和 DeckRootView.shortcuts 一致
         let order = Dictionary(uniqueKeysWithValues: registry.enabled.prefix(9).enumerated().map { ($1.id, $0 + 1) })
-        return VStack(alignment: .leading, spacing: 18) {
+        return VStack(alignment: .leading, spacing: compact ? 6 : 18) {
             ForEach(DeckGroup.allCases, id: \.self) { g in
                 let mods = registry.enabled.filter { $0.group == g }
                 if !mods.isEmpty {
@@ -422,6 +485,7 @@ struct DeckSidebar: View {
                                        selected: state.page == .module(m.id)) {
                                 state.page = .module(m.id)
                             }
+                            .id(m.id)
                         }
                     }
                 }
@@ -430,7 +494,7 @@ struct DeckSidebar: View {
     }
 
     private var settingsNav: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: compact ? 9 : 18) {
             ForEach(SettingsGroup.allCases, id: \.self) { g in
                 SidebarSection(title: g.title) {
                     ForEach(g.sections) { s in
@@ -438,6 +502,7 @@ struct DeckSidebar: View {
                                    selected: state.settings == s) {
                             state.settings = s
                         }
+                        .id(s)
                     }
                 }
             }
@@ -462,25 +527,34 @@ struct DeckSidebar: View {
                 .resizable().frame(width: 34, height: 34)
                 .shadow(color: DS.shadow.opacity(0.5), radius: 2, y: 1)
             VStack(alignment: .leading, spacing: 1) {
-                Text("轻吧 · EasyBar").font(DS.font(15, .bold)).foregroundStyle(DS.text)
-                Text(L10n.t("划词 · 工具箱", "Selection · Toolbox")).font(DS.small).foregroundStyle(DS.muted)
+                Text("EasyBar").font(DS.font(15, .bold)).foregroundStyle(DS.text)
+                Text(L10n.t("轻吧工具箱", "Toolbox")).font(DS.small).foregroundStyle(DS.muted)
             }
         }
     }
 }
 
 /// 侧栏里的一组：小标题 + 若干行
+private extension EnvironmentValues {
+    @Entry var deckCollapsed = false
+}
+
 struct SidebarSection<Content: View>: View {
+    @Environment(\.deckCollapsed) private var collapsed
     let title: String
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title)
+            if collapsed {
+                Rectangle().fill(DS.borderStrong).frame(height: 1).padding(.horizontal, 10)
+            } else {
+                Text(title)
                 .font(DS.font(11, .semibold))
                 .foregroundStyle(DS.faint)
                 .kerning(0.4)
-                .padding(.horizontal, 10).padding(.bottom, 4)
+                .padding(.horizontal, 10).padding(.bottom, 2)
+            }
             content
         }
     }
@@ -510,6 +584,8 @@ struct SidebarBackButton: View {
 }
 
 struct SidebarRow: View {
+    @Environment(\.deckCollapsed) private var collapsed
+    @Environment(\.controlSize) private var controlSize
     let icon: String
     let title: String
     /// 有语义色时画成实色图标块，否则是单色线性图标
@@ -527,34 +603,46 @@ struct SidebarRow: View {
         Button(action: action) {
             HStack(spacing: 9) {
                 if let tint {
-                    DSIconTile(icon, color: tint, size: 22, filled: true)
+                    DSIconTile(icon, color: tint, size: 22, filled: selected || collapsed)
                 } else {
                     Icon(icon, size: 15, color: selected ? DS.accent : DS.muted).frame(width: 22, height: 22)
                 }
-                Text(title).font(DS.font(13, selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? DS.text : DS.text2).lineLimit(1)
-                Spacer(minLength: 4)
-                if hovering, let hint {
-                    Text(hint).font(DS.font(11, .medium)).foregroundStyle(DS.faint)
-                        .transition(.opacity)
-                } else if let badge {
-                    Text("\(badge)").font(DS.font(11, .medium)).monospacedDigit()
-                        .foregroundStyle(badgeAlert ? DS.onAccent : DS.muted)
-                        .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 18)
-                        .background(Capsule().fill(badgeAlert ? DS.accent : DS.hover))
+                if !collapsed {
+                    Text(title).font(DS.font(13, selected ? .semibold : .regular))
+                        .foregroundStyle(selected ? DS.text : DS.text2).lineLimit(1)
+                    Spacer(minLength: 4)
+                    if hovering, let hint {
+                        Text(hint).font(DS.font(11, .medium)).foregroundStyle(DS.faint)
+                            .transition(.opacity)
+                    } else if let badge {
+                        Text("\(badge)").font(DS.font(11, .medium)).monospacedDigit()
+                            .foregroundStyle(badgeAlert ? DS.onAccent : DS.muted)
+                            .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 18)
+                            .background(Capsule().fill(badgeAlert ? DS.accent : DS.hover))
+                    }
                 }
             }
-            .padding(.leading, 8).padding(.trailing, 8)
-            .frame(height: 34)
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .topTrailing) {
+                if collapsed, let badge, badge > 0 {
+                    Text("\(badge)").font(DS.font(10, .bold)).foregroundStyle(DS.onAccent)
+                        .padding(.horizontal, 4).background(DS.accent, in: Capsule()).offset(x: 6, y: -3)
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(height: collapsed ? 36 : (controlSize == .small ? 28 : 34))
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(selected ? DS.surface : (hovering ? DS.hover : .clear))
+                .fill(selected ? DS.accentSoft : (hovering ? DS.hover : .clear))
                 .shadow(color: selected ? DS.shadow.opacity(0.55) : .clear, radius: 2, y: 1))
             .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(selected ? DS.border : .clear, lineWidth: 1))
+                .strokeBorder(selected ? DS.accent.opacity(0.23) : .clear, lineWidth: 1))
             .contentShape(Rectangle())
             .animation(.easeOut(duration: 0.1), value: hovering)
         }
         .buttonStyle(DSPressStyle(scale: 0.98))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityLabel(title)
+        .help([title, hint].compactMap { $0 }.joined(separator: "  "))
         .onHover { hovering = $0 }
     }
 }
