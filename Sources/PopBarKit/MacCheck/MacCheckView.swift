@@ -742,6 +742,9 @@ struct MacCheckPage: View {
                                 DSButton("PDF", icon: "file-text", kind: .ghost) {
                                     MCReportExporter.export(snap.report, format: .pdf)
                                 }
+                                DSButton("MD", icon: "code", kind: .ghost) {
+                                    MCReportExporter.export(snap.report, format: .markdown)
+                                }
                                 DSIconButton("trash-2", tint: DS.danger, help: L10n.t("删除快照", "Delete")) {
                                     model.deleteSnapshot(snap.id)
                                 }
@@ -872,6 +875,9 @@ private struct MCExportMenuButton: View {
             },
             ContextMenu.Item(L10n.t("导出矢量 PDF", "Export Vector PDF"), "file-text") {
                 onSelect(.pdf)
+            },
+            ContextMenu.Item(L10n.t("导出 Markdown 文档", "Export Markdown (.md)"), "code") {
+                onSelect(.markdown)
             },
         ])
         if let anchorView {

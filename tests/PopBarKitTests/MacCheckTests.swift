@@ -143,4 +143,102 @@ final class MacCheckTests: XCTestCase {
             XCTAssertNotNil(ModuleRegistry.shared.module("maccheck"))
         }
     }
+
+    func testMarkdownReportIncludesAllDetailsAndAIFit() {
+        let prevPref = L10n.preference
+        L10n.preference = "zh"
+        defer { L10n.preference = prevPref }
+
+        let profile = MCDeviceProfile(
+            marketingName: "MacBook Air（13 英寸，M5）",
+            modelIdentifier: "Mac17,3",
+            chip: "Apple M5",
+            architecture: "Apple Silicon (arm64)",
+            physicalCores: 10,
+            pCores: 4,
+            eCores: 6,
+            memoryBytes: 16 * 1_073_741_824,
+            macOSVersion: "macOS Version 26.5.2 (Build 25F84)",
+            serialNumber: "G7M09YWJNH",
+            modelYear: "2025",
+            hardwareUUID: "EA73F8D1-DBFA-5072-B1BC-7F4BEC01B058",
+            scanElapsedMs: 333
+        )
+
+        let items: [MCCheckItem] = [
+            MCCheckItem(
+                id: "specs.overview",
+                category: .specs,
+                title: "硬件基础规格",
+                status: .pass,
+                summary: "Apple M5 · 16 GB · Mac17,3",
+                details: [
+                    MCDetailPair("型号编号", "MDH74CH/A", mono: true),
+                    MCDetailPair("硬件 UUID", "EA73F8D1-DBFA-5072-B1BC-7F4BEC01B058", mono: true),
+                ]
+            ),
+            MCCheckItem(
+                id: "security.mdm",
+                category: .security,
+                title: "MDM 设备监管",
+                status: .critical,
+                summary: "此机处于企业监管之下",
+                details: [
+                    MCDetailPair("原始输出 | 检测", "Enrolled via DEP\nProfile A", mono: false),
+                ],
+                riskNotice: "此机存在 MDM 远程管理风险，请谨慎购买"
+            ),
+            MCCheckItem(
+                id: MCInteractiveKind.diskSpeed.resultID,
+                category: .interactive,
+                title: MCInteractiveKind.diskSpeed.title,
+                status: .pass,
+                summary: "顺序读取 3200 MB/s · 顺序写入 2800 MB/s",
+                details: [
+                    MCDetailPair("顺序读取", "3200 MB/s", mono: true),
+                    MCDetailPair("顺序写入", "2800 MB/s", mono: true),
+                ]
+            ),
+        ]
+
+        let report = MCReport(
+            generatedAt: Date(timeIntervalSince1970: 1_766_000_000),
+            appVersion: "3.9.0",
+            profile: profile,
+            items: items
+        )
+
+        let md = MCReportMarkdown.render(report)
+
+        // 设备基础档案全字段
+        XCTAssertTrue(md.contains("## 设备基础档案"))
+        XCTAssertTrue(md.contains("`Mac17,3`"))
+        XCTAssertTrue(md.contains("10 核（4 性能 + 6 能效）"))
+        XCTAssertTrue(md.contains("`G7M09YWJNH`"))
+        XCTAssertTrue(md.contains("`EA73F8D1-DBFA-5072-B1BC-7F4BEC01B058`"))
+        XCTAssertTrue(md.contains("`333 ms`"))
+
+        // 高风险提醒
+        XCTAssertTrue(md.contains("## 高风险项提示"))
+        XCTAssertTrue(md.contains("此机存在 MDM 远程管理风险，请谨慎购买"))
+
+        // 系统检测分类与完整键值（含管道符与换行转义）
+        XCTAssertTrue(md.contains("## 系统检测明细"))
+        XCTAssertTrue(md.contains("### 硬件规格"))
+        XCTAssertTrue(md.contains("`MDH74CH/A`"))
+        XCTAssertTrue(md.contains("原始输出 \\| 检测"))
+        XCTAssertTrue(md.contains("Enrolled via DEP<br>Profile A"))
+
+        // 交互测试全列表（含已测详情与未测试项）
+        XCTAssertTrue(md.contains("## 硬件交互测试"))
+        XCTAssertTrue(md.contains("已完成 1 / 10 项交互测试"))
+        XCTAssertTrue(md.contains("`3200 MB/s`"))
+        XCTAssertTrue(md.contains("未测试"))
+
+        // AI 本地大模型算力评估
+        XCTAssertTrue(md.contains("## AI 本地大模型算力评估"))
+        XCTAssertTrue(md.contains("安全可用模型内存约 12 GB"))
+        XCTAssertTrue(md.contains("推荐甜点档"))
+        XCTAssertTrue(md.contains("Qwen3-8B"))
+    }
 }
