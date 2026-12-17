@@ -46,9 +46,32 @@ enum SystemMonitorActions {
         return false
     }
 
-    /// 弹确认框 → 校验 PID 没被复用 → 发信号。expectedStart 为打开详情时记录的启动时刻(没有则不校验)
+    enum VerifyOutcome: Equatable {
+        case ok([Int])
+        case notFound
+        case changed
+    }
+
+    /// 纯函数校验待终止 PID 集合：必须全量匹配预期启动时间，若新增未记录成员或启动时刻不符立即返回 `.changed`。
+    nonisolated static func verifyTargets(
+        pids: [Int],
+        expectedStart: [Int: UInt64],
+        currentStartKey: (Int) -> UInt64?
+    ) -> VerifyOutcome {
+        var targets: [Int] = []
+        for pid in pids {
+            guard let now = currentStartKey(pid) else { continue }
+            guard let exp = expectedStart[pid], exp == now else { return .changed }
+            targets.append(pid)
+        }
+        return targets.isEmpty ? .notFound : .ok(targets)
+    }
+
+    /// 弹确认框 → 校验 PID 没被复用 → 发信号。
     static func terminate(_ g: ProcessGroup, force: Bool, expectedStart: [Int: UInt64]?) -> Result {
         if isProtected(g) { return .protected }
+
+        let expected = expectedStart ?? g.memberStartKeys
 
         let a = NSAlert()
         a.alertStyle = force ? .critical : .warning
@@ -57,7 +80,7 @@ enum SystemMonitorActions {
             ? L10n.t("强制退出「\(g.name)」？", "Force quit “\(g.name)”?")
             : L10n.t("终止「\(g.name)」？", "Terminate “\(g.name)”?")
         a.informativeText = force
-            ? L10n.t("将立即结束该进程\(extra),未保存的数据会丢失。",
+            ? L10n.t("将立即结束该进程\(extra)，未保存的数据会丢失。",
                      "Ends the process\(extra) immediately; unsaved data is lost.")
             : L10n.t("将请求该进程\(extra)退出，允许它先保存数据。",
                      "Asks the process\(extra) to quit so it can save its data.")
@@ -66,15 +89,15 @@ enum SystemMonitorActions {
         NSApp.activateForUI()
         guard a.runModal() == .alertFirstButtonReturn else { return .cancelled }
 
-        // PID 复用校验:启动时刻对不上说明这个 PID 已是另一个进程
-        var targets: [Int] = []
-        var gone = 0
-        for pid in g.pids {
-            guard let now = LibProc.startKey(pid) else { gone += 1; continue }
-            if let exp = expectedStart?[pid], exp != now { return .changed }
-            targets.append(pid)
+        let targets: [Int]
+        switch verifyTargets(pids: g.pids, expectedStart: expected, currentStartKey: LibProc.startKey) {
+        case .ok(let list):
+            targets = list
+        case .notFound:
+            return .notFound
+        case .changed:
+            return .changed
         }
-        if targets.isEmpty { return .notFound }
 
         // 正常终止:App 走 NSRunningApplication(等同 ⌘Q,允许保存);其余发 SIGTERM。
         // 强制:对全部成员 SIGKILL,Helper 不会遗留
@@ -93,7 +116,7 @@ enum SystemMonitorActions {
 
     /// 右键菜单用:失败时弹框说明原因(详情窗里则是行内提示)
     static func terminateAndReport(_ g: ProcessGroup, force: Bool) {
-        let r = terminate(g, force: force, expectedStart: nil)
+        let r = terminate(g, force: force, expectedStart: g.memberStartKeys)
         guard r != .done, r != .cancelled else { return }
         let e = NSAlert()
         e.alertStyle = .warning

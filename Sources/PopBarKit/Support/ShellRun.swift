@@ -5,6 +5,7 @@ import PopBarCore
 enum AdminRunResult: Equatable {
     case success(output: String)
     case cancelled
+    case timedOut(String)
     case failure(String)
 }
 
@@ -69,6 +70,12 @@ enum ShellRun {
         }
         let r = run("/usr/bin/osascript", ["-e", script], timeout: timeout)
         if r.status == 0 { return .success(output: r.out) }
+        if r.status == -2 {
+            return .timedOut(L10n.t(
+                "等待授权执行超时，后台管理员进程可能仍在运行，结果未知；请先刷新状态确认后再决定是否重试",
+                "Timed out waiting for administrator execution; the privileged task may still be running. Refresh status before retrying"
+            ))
+        }
         if isAdminCancelled(r.err) { return .cancelled }
         let cleaned = cleanAdminError(r.err)
         return .failure(cleaned.isEmpty ? L10n.t("执行失败", "Failed") : cleaned)
@@ -81,6 +88,8 @@ enum ShellRun {
             return nil
         case .cancelled:
             return L10n.t("已取消授权", "Authorization cancelled")
+        case .timedOut(let msg):
+            return msg
         case .failure(let msg):
             return msg
         }

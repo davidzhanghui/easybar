@@ -19,6 +19,8 @@ typedef struct {
     int pcores;           // 性能核(hw.perflevel0);Intel 没有大小核,为 0
     int ecores;           // 能效核(hw.perflevel1)
     int is_arm;
+    char pcore_name[32];  // hw.perflevel0.name, 如 "Performance" / "Super"
+    char ecore_name[32];  // hw.perflevel1.name, 如 "Efficiency"
 } CMSystemInfo;
 
 typedef struct {
@@ -103,6 +105,10 @@ typedef struct {
 typedef struct {
     uint64_t rx_bytes;
     uint64_t tx_bytes;
+    uint64_t rx_delta;
+    uint64_t tx_delta;
+    int has_delta;
+    int active_iface_count;
     int is_wifi;
     char iface[32];
 } CMNetCounters;
@@ -172,6 +178,9 @@ typedef struct {
     uint64_t error_log_entries;
     char model[48];
     char firmware[16];
+    char serial[32];
+    char bsd_name[32];
+    int is_internal;
 } CMNVMeSmart;
 
 /// 读取首块支持 SMART 的内建 NVMe SSD 健康数据；成功返回 1，不可用返回 0

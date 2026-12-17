@@ -140,6 +140,7 @@ final class MCMicTestModel: ObservableObject {
     @Published var isPlayingBack = false
     @Published var hasRecording = false
     @Published var permissionDenied = false
+    @Published var hasCapturedInput = false
 
     private var engine: AVAudioEngine?
     private var player: AVAudioPlayerNode?
@@ -192,6 +193,9 @@ final class MCMicTestModel: ObservableObject {
             let now = ProcessInfo.processInfo.systemUptime
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                if self.isMonitoring {
+                    self.hasCapturedInput = true
+                }
                 if self.isRecording, let copyBuf {
                     self.recordedChunks.append(copyBuf)
                 }
@@ -337,6 +341,8 @@ struct MCMicTestView: View {
                         summary: L10n.t("麦克风电平响应与回放清晰正常", "Microphone input and playback verified")
                     ))
                 }
+                .disabled(model.permissionDenied || !model.isMonitoring || !model.hasCapturedInput)
+
                 DSButton(L10n.t("收音异常或无声", "Mic Issue"), kind: .danger) {
                     model.stop()
                     onComplete(MCCheckItem(
@@ -345,6 +351,19 @@ struct MCMicTestView: View {
                         title: MCInteractiveKind.microphone.title,
                         status: .warning,
                         summary: L10n.t("用户反馈麦克风无声或存在明显底噪", "User reported silent or noisy microphone")
+                    ))
+                }
+
+                DSButton(L10n.t("无法验证 / 跳过", "Skip"), kind: .ghost) {
+                    model.stop()
+                    onComplete(MCCheckItem(
+                        id: MCInteractiveKind.microphone.resultID,
+                        category: .interactive,
+                        title: MCInteractiveKind.microphone.title,
+                        status: .skipped,
+                        summary: model.permissionDenied
+                            ? L10n.t("未授权麦克风权限，无法实测已跳过", "Microphone permission denied; skipped")
+                            : L10n.t("用户跳过麦克风检测", "Microphone test skipped")
                     ))
                 }
             }
@@ -360,6 +379,7 @@ struct MCMicTestView: View {
 final class MCCameraTestModel: ObservableObject {
     @Published var permissionDenied = false
     @Published var running = false
+    @Published var hasVideoInput = false
     let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "popbar.maccheck.camera", qos: .userInitiated)
     private var configured = false
@@ -370,6 +390,8 @@ final class MCCameraTestModel: ObservableObject {
                 guard let self else { return }
                 guard granted else {
                     self.permissionDenied = true
+                    self.hasVideoInput = false
+                    self.running = false
                     return
                 }
                 self.permissionDenied = false
@@ -387,9 +409,13 @@ final class MCCameraTestModel: ObservableObject {
                         }
                         s.commitConfiguration()
                     }
-                    if !s.isRunning { s.startRunning() }
-                    let active = s.isRunning
-                    Task { @MainActor [weak self] in self?.running = active }
+                    let hasInput = !s.inputs.isEmpty
+                    if hasInput && !s.isRunning { s.startRunning() }
+                    let active = hasInput && s.isRunning
+                    Task { @MainActor [weak self] in
+                        self?.hasVideoInput = hasInput
+                        self?.running = active
+                    }
                 }
             }
         }
@@ -464,6 +490,8 @@ struct MCCameraTestView: View {
                         summary: L10n.t("摄像头成像清晰，无坏点或色斑", "Camera preview clear and normal")
                     ))
                 }
+                .disabled(model.permissionDenied || !model.running || !model.hasVideoInput)
+
                 DSButton(L10n.t("画面异常", "Camera Issue"), kind: .danger) {
                     model.stop()
                     onComplete(MCCheckItem(
@@ -472,6 +500,19 @@ struct MCCameraTestView: View {
                         title: MCInteractiveKind.camera.title,
                         status: .warning,
                         summary: L10n.t("用户反馈摄像头画面异常或无法开启", "User reported camera preview issue")
+                    ))
+                }
+
+                DSButton(L10n.t("无法验证 / 跳过", "Skip"), kind: .ghost) {
+                    model.stop()
+                    onComplete(MCCheckItem(
+                        id: MCInteractiveKind.camera.resultID,
+                        category: .interactive,
+                        title: MCInteractiveKind.camera.title,
+                        status: .skipped,
+                        summary: model.permissionDenied
+                            ? L10n.t("未授权摄像头权限，无法实测已跳过", "Camera permission denied; skipped")
+                            : L10n.t("用户跳过摄像头检测", "Camera test skipped")
                     ))
                 }
             }
@@ -834,6 +875,21 @@ struct MCTrackpadTestView: View {
 
 // MARK: - 6. CPU 性能压测（复用 CMetrics 实时温度 / 静置基线 / 算力吞吐 / 风扇）
 
+enum MCStressKernel {
+    /// 防止 Release (-O) 下循环被死代码消除：输出依赖输入 seed 与每步计算结果，且返回不可预测校验值。
+    @inline(never)
+    static func runBatch(seed: Double, count: UInt64) -> (result: Double, ops: UInt64) {
+        var x = 1.000_000_1 + (seed.truncatingRemainder(dividingBy: 0.01))
+        var y = 0.999_999_9 - (seed.truncatingRemainder(dividingBy: 0.005))
+        for _ in 0..<count {
+            x = x * 1.000_000_3 + x.squareRoot()
+            y = y * 0.999_999_7 + 0.000_001
+            if x > 1e6 || x < -1e6 { x = 1.000_000_1 + y * 1e-4 }
+        }
+        return (x + y, count)
+    }
+}
+
 @MainActor
 final class MCStressTestModel: ObservableObject {
     @Published var running = false
@@ -849,9 +905,11 @@ final class MCStressTestModel: ObservableObject {
     @Published var finished = false
 
     let durationSec = 30
+    @Published var payloadVerified = false
     private var stopFlag = AtomicFlag()
     private var opsCounter = AtomicCounter()
     private var monitorTask: Task<Void, Never>?
+    private var totalVerifiedOps: UInt64 = 0
 
     deinit {
         stopFlag.set()
@@ -869,12 +927,19 @@ final class MCStressTestModel: ObservableObject {
     private final class AtomicCounter: @unchecked Sendable {
         private let lock = NSLock()
         private var _ops: UInt64 = 0
-        func add(_ n: UInt64) { lock.withLock { _ops &+= n } }
-        func takeAndReset() -> UInt64 {
+        private var _checksum: UInt64 = 0
+        func add(ops: UInt64, checksum: UInt64) {
             lock.withLock {
-                let v = _ops
+                _ops &+= ops
+                _checksum ^= checksum
+            }
+        }
+        func takeAndReset() -> (ops: UInt64, checksum: UInt64) {
+            lock.withLock {
+                let res = (_ops, _checksum)
                 _ops = 0
-                return v
+                _checksum = 0
+                return res
             }
         }
     }
@@ -883,6 +948,8 @@ final class MCStressTestModel: ObservableObject {
         guard !running else { return }
         stopFlag.reset()
         _ = opsCounter.takeAndReset()
+        totalVerifiedOps = 0
+        payloadVerified = false
         running = true
         finished = false
         elapsedSec = 0
@@ -913,20 +980,15 @@ final class MCStressTestModel: ObservableObject {
                 }
             }
 
-            for _ in 0..<cores {
+            for coreIdx in 0..<cores {
                 DispatchQueue.global(qos: .userInitiated).async {
-                    var x = 1.000_000_1
-                    var y = 0.999_999_9
+                    var seed = Double(coreIdx + 1) * 1e-4
                     let batch: UInt64 = 100_000
                     while !flag.stopped {
-                        for _ in 0..<batch {
-                            x = x * 1.000_000_3 + x.squareRoot()
-                            y = y * 0.999_999_7 + 0.000_001
-                            if x > 1e6 || x < -1e6 { x = 1.000_000_1 }
-                        }
-                        counter.add(batch)
+                        let out = MCStressKernel.runBatch(seed: seed, count: batch)
+                        seed = out.result
+                        counter.add(ops: out.ops, checksum: out.result.bitPattern)
                     }
-                    _ = x + y
                 }
             }
 
@@ -938,8 +1000,14 @@ final class MCStressTestModel: ObservableObject {
                 let now = ProcessInfo.processInfo.systemUptime
                 let dt = max(0.1, now - lastTick)
                 lastTick = now
-                let deltaOps = counter.takeAndReset()
-                self.opsPerSecM = (Double(deltaOps) / dt) / 1_000_000.0
+                let sample = counter.takeAndReset()
+                if sample.ops > 0 && sample.checksum != 0 {
+                    self.totalVerifiedOps &+= sample.ops
+                    self.payloadVerified = true
+                    self.opsPerSecM = (Double(sample.ops) / dt) / 1_000_000.0
+                } else {
+                    self.opsPerSecM = 0
+                }
 
                 if let sampler, cm_sampler_poll_ex(sampler, snapBuf, CM_POLL_SLOW) == 0 {
                     let cpuPct = snapBuf.pointer(to: \.cpu.package_percent)!.pointee
@@ -980,12 +1048,15 @@ final class MCStressTestModel: ObservableObject {
 
     func buildResult() -> MCCheckItem {
         let hot = (peakTemp ?? 0) >= 98 || peakThermal == .critical
+        let validLoad = payloadVerified && totalVerifiedOps > 0 && elapsedSec >= 5 && opsPerSecM > 0
         var details: [MCDetailPair] = [
             .init(L10n.t("压测时长", "Duration"), "\(elapsedSec) s"),
             .init(L10n.t("逻辑线程", "Threads"), "\(ProcessInfo.processInfo.activeProcessorCount)"),
-            .init(L10n.t("浮点吞吐", "Throughput"), String(format: "%.0f M ops/s", opsPerSecM), mono: true),
             .init(L10n.t("最高热状态", "Peak Thermal"), thermalText(peakThermal)),
         ]
+        if validLoad {
+            details.insert(.init(L10n.t("浮点吞吐", "Throughput"), String(format: "%.0f M ops/s", opsPerSecM), mono: true), at: 2)
+        }
         if let idleTemp {
             details.append(.init(L10n.t("静置基线温度", "Idle Baseline Temp"), String(format: "%.1f °C", idleTemp)))
         }
@@ -996,16 +1067,24 @@ final class MCStressTestModel: ObservableObject {
             details.append(.init(L10n.t("风扇转速", "Fan RPM"), fanRPMs.map { "\(Int($0.rounded())) RPM" }.joined(separator: " / ")))
         }
         let tempDesc = peakTemp.map { String(format: "%.1f °C", $0) } ?? thermalText(peakThermal)
+        let status: MCStatus = (!validLoad || hot) ? .warning : .pass
+        let summary: String = {
+            if !validLoad {
+                return L10n.t("有效算力负载校验未通过，未计入吞吐成绩", "Compute payload verification failed; throughput omitted")
+            }
+            if hot {
+                return L10n.t("满载峰值 \(tempDesc)（\(Int(opsPerSecM)) M ops/s），出现明显高温或降频，建议关注散热与清灰",
+                              "Peak \(tempDesc) (\(Int(opsPerSecM)) M ops/s) with heavy thermal throttling")
+            }
+            return L10n.t("\(elapsedSec) 秒多核满载稳定，峰值 \(tempDesc)，吞吐约 \(Int(opsPerSecM)) M ops/s",
+                          "Stable for \(elapsedSec)s; peak \(tempDesc), ~\(Int(opsPerSecM)) M ops/s")
+        }()
         return MCCheckItem(
             id: MCInteractiveKind.stress.resultID,
             category: .interactive,
             title: MCInteractiveKind.stress.title,
-            status: hot ? .warning : .pass,
-            summary: hot
-                ? L10n.t("满载峰值 \(tempDesc)（\(Int(opsPerSecM)) M ops/s），出现明显高温或降频，建议关注散热与清灰",
-                         "Peak \(tempDesc) (\(Int(opsPerSecM)) M ops/s) with heavy thermal throttling")
-                : L10n.t("\(elapsedSec) 秒多核满载稳定，峰值 \(tempDesc)，吞吐约 \(Int(opsPerSecM)) M ops/s",
-                         "Stable for \(elapsedSec)s; peak \(tempDesc), ~\(Int(opsPerSecM)) M ops/s"),
+            status: status,
+            summary: summary,
             details: details
         )
     }
@@ -1033,7 +1112,7 @@ struct MCStressTestView: View {
 
             HStack(spacing: 16) {
                 DSStat(L10n.t("CPU 占用", "CPU Load"), value: String(format: "%.0f%%", model.cpuPercent))
-                DSStat(L10n.t("算力吞吐", "Throughput"), value: model.opsPerSecM > 0 ? String(format: "%.0f M/s", model.opsPerSecM) : "—")
+                DSStat(L10n.t("算力吞吐", "Throughput"), value: (model.payloadVerified && model.opsPerSecM > 0) ? String(format: "%.0f M/s", model.opsPerSecM) : "—")
                 DSStat(L10n.t("实时 / 峰值温度", "Temp / Peak"),
                        value: model.cpuTemp.map { String(format: "%.1f°C", $0) } ?? "—",
                        detail: {
@@ -1086,37 +1165,62 @@ final class MCDiskSpeedModel: ObservableObject {
     @Published var readMBps: Double?
     @Published var errorMessage: String?
     @Published var finished = false
+    @Published var directIOApplied = true
 
     private var task: Task<Void, Never>?
+    private var workerTask: Task<Result<BenchOutput, BenchError>, Never>?
+    private var runGeneration = 0
+    var tempDirectoryURL: URL = FileManager.default.temporaryDirectory
+
+    struct BenchOutput: Sendable {
+        let writeMBps: Double
+        let readMBps: Double
+        let directIO: Bool
+    }
 
     func start() {
         guard !running else { return }
+        workerTask?.cancel()
+        task?.cancel()
+        runGeneration += 1
+        let gen = runGeneration
         running = true
         finished = false
         writeMBps = nil
         readMBps = nil
         errorMessage = nil
         progress = 0
+        phase = ""
+        directIOApplied = true
         let totalBytes = sizeMB * 1024 * 1024
-        task = Task { await runBenchmark(totalBytes: totalBytes) }
+        let dir = tempDirectoryURL
+        task = Task { [weak self] in
+            await self?.runBenchmark(totalBytes: totalBytes, directory: dir, generation: gen)
+        }
     }
 
     func cancel() {
+        runGeneration += 1
+        workerTask?.cancel()
+        workerTask = nil
         task?.cancel()
         task = nil
         running = false
+        finished = false
+        progress = 0
+        phase = ""
     }
 
     private struct BenchError: Error, Sendable {
         let message: String
     }
 
-    private func runBenchmark(totalBytes: Int) async {
-        let tempPath = NSTemporaryDirectory() + "popbar_mc_bench_\(UUID().uuidString).tmp"
-        let chunkBytes = 16 * 1024 * 1024
+    private func runBenchmark(totalBytes: Int, directory: URL, generation: Int) async {
+        let tempPath = directory.appendingPathComponent("popbar_mc_bench_\(UUID().uuidString).tmp").path
+        let chunkBytes = min(16 * 1024 * 1024, max(4096, totalBytes))
         let (stream, cont) = AsyncStream.makeStream(of: (String, Double).self)
 
-        let worker = Task.detached(priority: .userInitiated) { () -> Result<(Double, Double), BenchError> in
+        let worker = Task.detached(priority: .userInitiated) { () -> Result<BenchOutput, BenchError> in
             defer {
                 try? FileManager.default.removeItem(atPath: tempPath)
                 cont.finish()
@@ -1129,23 +1233,35 @@ final class MCDiskSpeedModel: ObservableObject {
                 let r = try Self.runDirectIO(path: tempPath, total: totalBytes, chunk: chunkBytes, writing: false) {
                     cont.yield((L10n.t("顺序读取中", "Sequential Read"), $0))
                 }
-                return .success((w, r))
+                try Task.checkCancellation()
+                return .success(BenchOutput(writeMBps: w.mbps, readMBps: r.mbps, directIO: w.directIO && r.directIO))
             } catch is CancellationError {
                 return .failure(BenchError(message: ""))
             } catch {
                 return .failure(BenchError(message: L10n.t("测速失败，请确认磁盘有足够可用空间", "Benchmark failed; check available disk space")))
             }
         }
+        workerTask = worker
 
-        for await (ph, p) in stream {
-            phase = ph
-            progress = p
+        let result: Result<BenchOutput, BenchError> = await withTaskCancellationHandler {
+            for await (ph, p) in stream {
+                guard !Task.isCancelled, runGeneration == generation else { break }
+                phase = ph
+                progress = p
+            }
+            return await worker.value
+        } onCancel: {
+            worker.cancel()
+            cont.finish()
         }
 
-        switch await worker.value {
-        case .success(let (w, r)):
-            writeMBps = w
-            readMBps = r
+        guard !Task.isCancelled, runGeneration == generation else { return }
+        workerTask = nil
+        switch result {
+        case .success(let out):
+            writeMBps = out.writeMBps
+            readMBps = out.readMBps
+            directIOApplied = out.directIO
             finished = true
         case .failure(let err):
             if !err.message.isEmpty { errorMessage = err.message }
@@ -1153,10 +1269,10 @@ final class MCDiskSpeedModel: ObservableObject {
         running = false
     }
 
-    nonisolated private static func runDirectIO(
+    nonisolated static func runDirectIO(
         path: String, total: Int, chunk: Int, writing: Bool,
         onProgress: (Double) -> Void
-    ) throws -> Double {
+    ) throws -> (mbps: Double, directIO: Bool) {
         let buf = UnsafeMutableRawPointer.allocate(byteCount: chunk, alignment: 4096)
         defer { buf.deallocate() }
         if writing { memset(buf, 0x5A, chunk) }
@@ -1165,7 +1281,7 @@ final class MCDiskSpeedModel: ObservableObject {
         let fd = open(path, flags, 0o600)
         guard fd >= 0 else { throw NSError(domain: "MCDiskBench", code: Int(errno)) }
         defer { close(fd) }
-        _ = fcntl(fd, F_NOCACHE, 1)
+        let noCacheOK = (fcntl(fd, F_NOCACHE, 1) == 0)
 
         let t0 = DispatchTime.now().uptimeNanoseconds
         var transferred = 0
@@ -1177,15 +1293,22 @@ final class MCDiskSpeedModel: ObservableObject {
             transferred += moved
             onProgress(Double(transferred) / Double(total))
         }
-        if writing { _ = fsync(fd) }
+        if writing {
+            try Task.checkCancellation()
+            if fsync(fd) != 0 {
+                throw NSError(domain: "MCDiskBench", code: Int(errno))
+            }
+        }
         let sec = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1_000_000_000.0
-        return sec > 0 ? (Double(transferred) / 1_048_576.0) / sec : 0
+        let mbps = sec > 0 ? (Double(transferred) / 1_048_576.0) / sec : 0
+        return (mbps, noCacheOK)
     }
 
     func buildResult() -> MCCheckItem {
         let w = writeMBps ?? 0
         let r = readMBps ?? 0
         let slow = (w > 0 && w < 250) || (r > 0 && r < 250)
+        let cacheTag = directIOApplied ? "F_NOCACHE + fsync" : L10n.t("绕过页缓存失败（含缓存影响）", "F_NOCACHE unavailable")
         return MCCheckItem(
             id: MCInteractiveKind.diskSpeed.resultID,
             category: .interactive,
@@ -1195,7 +1318,7 @@ final class MCDiskSpeedModel: ObservableObject {
             details: [
                 .init(L10n.t("顺序写入", "Sequential Write"), String(format: "%.0f MB/s", w), mono: true),
                 .init(L10n.t("顺序读取", "Sequential Read"), String(format: "%.0f MB/s", r), mono: true),
-                .init(L10n.t("测试体量", "Payload"), "\(sizeMB) MB (F_NOCACHE + fsync)"),
+                .init(L10n.t("测试体量", "Payload"), "\(sizeMB) MB (\(cacheTag))"),
             ]
         )
     }

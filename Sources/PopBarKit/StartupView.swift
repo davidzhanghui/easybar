@@ -28,9 +28,10 @@ final class StartupViewModel: ObservableObject {
     @Published var loaded = false
     @Published var isLoading = false
     @Published var isSyncingBTM = false
+    @Published var btmSyncFailed = false
     @Published var filter: StartupFilter = .all
     @Published var query = ""
-    @Published var pendingLabels: Set<String> = []
+    @Published var pendingIDs: Set<String> = []
     @Published var expandedGroupIDs: Set<String> = []
     @Published var message: (text: String, tone: DSTone)?
 
@@ -53,7 +54,7 @@ final class StartupViewModel: ObservableObject {
                 case .all: return true
                 case .loginItems: return group.isLoginItem
                 case .services: return group.isService
-                case .disabled: return !group.effectiveEnabled
+                case .disabled: return group.anyDisabled
                 case .broken: return group.anyBroken
                 }
             }()
@@ -96,6 +97,7 @@ final class StartupViewModel: ObservableObject {
         guard group.isExpandable else { return false }
         if expandedGroupIDs.contains(group.id) { return true }
         if filter == .broken && group.anyBroken { return true }
+        if filter == .disabled && group.anyDisabled { return true }
         let q = query.trimmingCharacters(in: .whitespaces)
         if !q.isEmpty && !group.title.localizedCaseInsensitiveContains(q) { return true }
         return false
@@ -119,6 +121,7 @@ final class StartupViewModel: ObservableObject {
         loadGeneration += 1
         let gen = loadGeneration
         isLoading = true
+        btmSyncFailed = false
         message = nil
 
         let cached = (!forceBTM) ? cachedBTM.flatMap { Date().timeIntervalSince($0.at) < 60 ? $0.snapshot : nil } : nil
@@ -134,6 +137,7 @@ final class StartupViewModel: ObservableObject {
                 self.loaded = true
                 self.isLoading = false
                 self.isSyncingBTM = false
+                self.btmSyncFailed = false
                 return
             }
 
@@ -151,24 +155,32 @@ final class StartupViewModel: ObservableObject {
                 guard !Task.isCancelled, self.loadGeneration == gen else { return }
                 self.isSyncingBTM = false
                 if let (snap, pids) = result {
+                    self.btmSyncFailed = false
                     self.cachedBTM = (Date(), snap)
                     self.items = StartupItems.mergeBTM(self.items, snap, runningPIDs: pids)
+                } else {
+                    self.btmSyncFailed = true
+                    self.message = (
+                        L10n.t("系统后台服务状态同步超时或失败，当前仅展示局部扫描结果，可点击重试",
+                               "System background status sync failed or timed out; showing partial results. Click Retry"),
+                        .warning
+                    )
                 }
             }
         }
     }
 
     func set(_ item: StartupItem, enabled: Bool) {
-        guard item.canToggle, !pendingLabels.contains(item.label) else { return }
-        pendingLabels.insert(item.label)
+        guard item.canToggle, !pendingIDs.contains(item.id) else { return }
+        pendingIDs.insert(item.id)
         Task {
             let result = await Task.detached(priority: .userInitiated) {
                 StartupItems.setEnabledResult(item, enabled)
             }.value
-            self.pendingLabels.remove(item.label)
+            self.pendingIDs.remove(item.id)
             switch result {
             case .success(let immediate):
-                self.applyEnabled(enabled, forLabel: item.label)
+                self.applyEnabled(enabled, matching: item)
                 if item.kind == .loginItem {
                     self.cachedBTM = nil
                     if StartupItems.isSelfApp(label: item.label, path: item.path) {
@@ -183,12 +195,15 @@ final class StartupViewModel: ObservableObject {
                         .success
                     )
                 } else {
+                    let effectNote = immediate
+                        ? ""
+                        : (item.requiresAdminToggle
+                            ? L10n.t("（重启生效）", " (takes effect after restart)")
+                            : L10n.t("（重新登录生效）", " (takes effect after re-login)"))
                     self.message = (
                         enabled
-                            ? L10n.t("已启用 \(item.label)\(immediate ? "" : "（重新登录生效）")",
-                                     "Enabled \(item.label)\(immediate ? "" : " (takes effect after re-login)")")
-                            : L10n.t("已停用 \(item.label)\(immediate ? "" : "（重新登录生效）")",
-                                     "Disabled \(item.label)\(immediate ? "" : " (takes effect after re-login)")"),
+                            ? L10n.t("已启用 \(item.label)\(effectNote)", "Enabled \(item.label)\(effectNote)")
+                            : L10n.t("已停用 \(item.label)\(effectNote)", "Disabled \(item.label)\(effectNote)"),
                         .success
                     )
                 }
@@ -217,6 +232,10 @@ final class StartupViewModel: ObservableObject {
                     .neutral
                 )
 
+            case .timedOut(let msg):
+                self.message = (msg, .warning)
+                self.load(forceBTM: true)
+
             case .failure(let reason):
                 self.message = (
                     L10n.t("修改失败（\(item.displayName)）：\(reason)",
@@ -233,50 +252,121 @@ final class StartupViewModel: ObservableObject {
             return
         }
         guard group.canToggleGroup else { return }
-        let targets = group.items.filter { !pendingLabels.contains($0.label) }
+        let targets = group.items.filter { !pendingIDs.contains($0.id) }
         guard !targets.isEmpty else { return }
-        for t in targets { pendingLabels.insert(t.label) }
+        for t in targets { pendingIDs.insert(t.id) }
         Task {
-            var failedReason: String?
-            var cancelled = false
-            var changedCount = 0
-            for t in targets {
-                let result = await Task.detached(priority: .userInitiated) {
-                    StartupItems.setEnabledResult(t, enabled)
+            let outcome = await Self.executeGroupToggle(targets: targets, enabled: enabled) { item, en in
+                await Task.detached(priority: .userInitiated) {
+                    StartupItems.setEnabledResult(item, en)
                 }.value
-                self.pendingLabels.remove(t.label)
-                switch result {
+            } onProgress: { item, res in
+                self.pendingIDs.remove(item.id)
+                switch res {
                 case .success:
-                    self.applyEnabled(enabled, forLabel: t.label)
-                    changedCount += 1
-                case .cancelled:
-                    cancelled = true
+                    self.applyEnabled(enabled, matching: item)
                 case .managedBySystemSettings:
-                    for idx in self.items.indices where self.items[idx].id == t.id {
+                    for idx in self.items.indices where self.items[idx].id == item.id {
                         self.items[idx].managedBySystemSettings = true
                     }
-                    failedReason = L10n.t("部分项目受系统设置管辖", "Some items are managed by System Settings")
-                case .permissionDenied:
-                    failedReason = L10n.t("未授权控制「系统事件」", "System Events permission denied")
-                case .failure(let r):
-                    failedReason = r
+                default:
+                    break
                 }
             }
-            if let reason = failedReason {
-                self.message = (L10n.t("\(group.title) 修改未完全生效：\(reason)", "\(group.title): \(reason)"), .warning)
-            } else if cancelled && changedCount == 0 {
-                self.message = (L10n.t("已取消管理员授权", "Administrator authorization cancelled"), .neutral)
-            } else if changedCount > 0 {
-                self.message = (
-                    enabled
-                        ? L10n.t("已启用 \(group.title) 的 \(changedCount) 个项目（重新登录生效）",
-                                 "Enabled \(changedCount) items for \(group.title) (after re-login)")
-                        : L10n.t("已停用 \(group.title) 的 \(changedCount) 个项目（重新登录生效）",
-                                 "Disabled \(changedCount) items for \(group.title) (after re-login)"),
+            for t in targets { self.pendingIDs.remove(t.id) }
+            self.message = outcome.message(groupTitle: group.title, enabled: enabled, includesSystemService: targets.contains(where: \.requiresAdminToggle))
+            if outcome.timedOut {
+                self.load(forceBTM: true)
+            }
+        }
+    }
+
+    struct GroupToggleOutcome: Equatable {
+        var changedCount = 0
+        var cancelled = false
+        var timedOut = false
+        var failedReasons: [String] = []
+        var skippedAfterCancel = 0
+
+        func message(groupTitle: String, enabled: Bool, includesSystemService: Bool) -> (String, DSTone)? {
+            let action = enabled ? L10n.t("启用", "Enable") : L10n.t("停用", "Disable")
+            if timedOut {
+                return (
+                    L10n.t("\(groupTitle) 管理员操作等待超时，部分任务结果未知（已变更 \(changedCount) 项，未执行 \(skippedAfterCancel) 项），请刷新确认",
+                           "\(groupTitle) admin request timed out (\(changedCount) changed, \(skippedAfterCancel) skipped); refresh to verify"),
+                    .warning
+                )
+            }
+            if cancelled {
+                if changedCount == 0 {
+                    return (
+                        L10n.t("已取消管理员授权，未修改 \(groupTitle)（其余 \(skippedAfterCancel) 项未执行）",
+                               "Administrator authorization cancelled; \(groupTitle) unchanged (\(skippedAfterCancel) skipped)"),
+                        .neutral
+                    )
+                }
+                return (
+                    L10n.t("已取消后续授权：\(groupTitle) 已\(action) \(changedCount) 项，未执行 \(skippedAfterCancel) 项",
+                           "Authorization cancelled: \(changedCount) changed for \(groupTitle), \(skippedAfterCancel) skipped"),
+                    .warning
+                )
+            }
+            if !failedReasons.isEmpty {
+                let reason = failedReasons.first ?? L10n.t("部分项目失败", "Some items failed")
+                if changedCount > 0 {
+                    return (
+                        L10n.t("\(groupTitle) 部分\(action)成功（\(changedCount) 项已改，\(failedReasons.count) 项失败：\(reason)）",
+                               "\(groupTitle) partially updated (\(changedCount) changed, \(failedReasons.count) failed: \(reason))"),
+                        .warning
+                    )
+                }
+                return (L10n.t("\(groupTitle) 修改失败：\(reason)", "\(groupTitle) failed: \(reason)"), .danger)
+            }
+            if changedCount > 0 {
+                let effectNote = includesSystemService
+                    ? L10n.t("重启生效", "takes effect after restart")
+                    : L10n.t("重新登录生效", "takes effect after re-login")
+                return (
+                    L10n.t("已\(action) \(groupTitle) 的 \(changedCount) 个项目（\(effectNote)）",
+                           "\(enabled ? "Enabled" : "Disabled") \(changedCount) items for \(groupTitle) (\(effectNote))"),
                     .success
                 )
             }
+            return nil
         }
+    }
+
+    static func executeGroupToggle(
+        targets: [StartupItem],
+        enabled: Bool,
+        runOne: (StartupItem, Bool) async -> StartupToggleResult,
+        onProgress: (StartupItem, StartupToggleResult) -> Void = { _, _ in }
+    ) async -> GroupToggleOutcome {
+        var outcome = GroupToggleOutcome()
+        for (idx, t) in targets.enumerated() {
+            let result = await runOne(t, enabled)
+            onProgress(t, result)
+            switch result {
+            case .success:
+                outcome.changedCount += 1
+            case .cancelled:
+                outcome.cancelled = true
+                outcome.skippedAfterCancel = targets.count - idx - 1
+                return outcome
+            case .timedOut(let msg):
+                outcome.timedOut = true
+                outcome.failedReasons.append(msg)
+                outcome.skippedAfterCancel = targets.count - idx - 1
+                return outcome
+            case .managedBySystemSettings:
+                outcome.failedReasons.append(L10n.t("部分项目受系统设置管辖", "Some items are managed by System Settings"))
+            case .permissionDenied:
+                outcome.failedReasons.append(L10n.t("未授权控制「系统事件」", "System Events permission denied"))
+            case .failure(let r):
+                outcome.failedReasons.append(r)
+            }
+        }
+        return outcome
     }
 
     func pickAndAddLoginItem() {
@@ -295,13 +385,13 @@ final class StartupViewModel: ObservableObject {
 
     func addLoginItem(url: URL) {
         let candidate = StartupItems.makeLoginItem(from: url)
-        guard !pendingLabels.contains(candidate.label) else { return }
-        pendingLabels.insert(candidate.label)
+        guard !pendingIDs.contains(candidate.id) else { return }
+        pendingIDs.insert(candidate.id)
         Task {
             let result = await Task.detached(priority: .userInitiated) {
                 StartupItems.addLoginItem(at: candidate.path)
             }.value
-            self.pendingLabels.remove(candidate.label)
+            self.pendingIDs.remove(candidate.id)
             switch result {
             case .success:
                 self.cachedBTM = nil
@@ -335,6 +425,8 @@ final class StartupViewModel: ObservableObject {
                 )
             case .cancelled:
                 self.message = (L10n.t("已取消授权", "Authorization cancelled"), .neutral)
+            case .timedOut(let msg):
+                self.message = (msg, .warning)
             case .failure(let reason):
                 self.message = (
                     L10n.t("添加失败：\(reason)", "Failed to add: \(reason)"),
@@ -351,29 +443,53 @@ final class StartupViewModel: ObservableObject {
         try? ConfigStore.shared.save(cfg)
     }
 
-    /// 同步更新所有同 `Label` 的启动项状态（防止同 Label 多 plist 状态不一致）。
+    /// 精确更新目标项及其同域同类型副本的状态，避免跨 Agent/Daemon 域串写同名 Label。
+    func applyEnabled(_ enabled: Bool, matching target: StartupItem) {
+        for idx in items.indices {
+            let cur = items[idx]
+            if cur.id == target.id ||
+                (cur.label == target.label
+                 && cur.kind == target.kind
+                 && cur.systemLevel == target.systemLevel
+                 && cur.targetsBackgroundSession == target.targetsBackgroundSession) {
+                items[idx].enabled = enabled
+            }
+        }
+    }
+
+    /// 兼容同 Label 更新（供已有单元测试直接调用）。
     func applyEnabled(_ enabled: Bool, forLabel label: String) {
         for idx in items.indices where items[idx].label == label {
             items[idx].enabled = enabled
         }
     }
 
-    /// 损坏的用户级启动代理：先从 launchd 会话卸载，再移入废纸篓（可恢复）。
+    /// 损坏的用户级启动代理：二次核验身份与当前损坏状态后卸载（仅同源）并移入废纸篓。
     func removeBroken(_ item: StartupItem) {
-        guard item.canRemoveBroken, !pendingLabels.contains(item.label) else { return }
-        pendingLabels.insert(item.label)
+        guard item.canRemoveBroken, !pendingIDs.contains(item.id) else { return }
+        pendingIDs.insert(item.id)
         Task {
-            let r = await Task.detached(priority: .userInitiated) { () -> Result<URL?, Error> in
-                StartupItems.bootout(item)
-                return StartupItems.trashFile(URL(fileURLWithPath: item.path))
+            let res = await Task.detached(priority: .userInitiated) {
+                StartupItems.removeBrokenWithVerification(item)
             }.value
-            self.pendingLabels.remove(item.label)
-            switch r {
-            case .success:
+            self.pendingIDs.remove(item.id)
+            switch res {
+            case .removed(let bootoutWarning):
                 self.items.removeAll { $0.id == item.id }
-                self.message = (L10n.t("已移除损坏的启动代理 \(item.label)", "Removed broken launch agent \(item.label)"), .success)
-            case .failure(let e):
-                self.message = (L10n.t("移除失败：", "Remove failed: ") + StartupItems.trashErrorReason(for: e), .danger)
+                if let bootoutWarning {
+                    self.message = (
+                        L10n.t("已将 \(item.label) 移入废纸篓，但卸载提示：\(bootoutWarning)",
+                               "Moved \(item.label) to Trash (bootout note: \(bootoutWarning))"),
+                        .warning
+                    )
+                } else {
+                    self.message = (L10n.t("已移除损坏的启动代理 \(item.label)", "Removed broken launch agent \(item.label)"), .success)
+                }
+            case .repairedOrChanged(let reason):
+                self.message = (reason, .warning)
+                self.load(forceBTM: true)
+            case .invalidTarget(let reason), .failed(let reason):
+                self.message = (L10n.t("移除失败：\(reason)", "Remove failed: \(reason)"), .danger)
             }
         }
     }
@@ -413,6 +529,11 @@ struct StartupView: View {
                         ProgressView().controlSize(.mini)
                         Text(L10n.t("正在同步系统登录项…", "Syncing system items…"))
                             .font(DS.small).foregroundStyle(DS.muted)
+                    } else if vm.btmSyncFailed {
+                        DSChip(L10n.t("状态同步失败", "Sync Failed"), tone: .warning)
+                        DSButton(L10n.t("重试", "Retry"), icon: "refresh-cw", kind: .ghost) {
+                            vm.load(forceBTM: true)
+                        }
                     } else if vm.loaded {
                         let shown = vm.filteredGroups.count
                         let total = vm.groupedAll.count
@@ -478,7 +599,7 @@ struct StartupView: View {
                         StartupGroupRow(
                             group: group,
                             expanded: expanded,
-                            isPending: group.items.contains { vm.pendingLabels.contains($0.label) },
+                            isPending: group.items.contains { vm.pendingIDs.contains($0.id) },
                             onToggleExpand: { vm.toggleExpanded(group.id) },
                             onToggleGroup: { vm.setGroup(group, enabled: $0) },
                             onRemoveBroken: { vm.removeBroken(group.primaryItem) },
@@ -491,7 +612,7 @@ struct StartupView: View {
                                 DSDivider(inset: 54)
                                 StartupChildRow(
                                     item: child,
-                                    isPending: vm.pendingLabels.contains(child.label),
+                                    isPending: vm.pendingIDs.contains(child.id),
                                     onToggle: { vm.set(child, enabled: $0) },
                                     onRemoveBroken: { vm.removeBroken(child) },
                                     onReveal: { vm.revealInFinder(child) },
@@ -560,6 +681,8 @@ private struct StartupGroupRow: View {
                     }
                     if group.anyBroken {
                         DSChip(L10n.t("程序不存在", "Missing"), tone: .danger)
+                    } else if group.anyBTMUnverified {
+                        DSChip(L10n.t("待核验", "Unverified"), tone: .neutral)
                     } else if group.allBtmDisallowed {
                         DSChip(L10n.t("系统设置已禁用", "Disabled in Settings"), tone: .warning)
                     } else if group.anyBtmDisallowed {
@@ -602,7 +725,7 @@ private struct StartupGroupRow: View {
                     set: { onToggleGroup($0) }
                 ))
                 .help(toggleHelpText)
-            } else if !group.anyBroken {
+            } else if !group.anyBroken && !group.anyBTMUnverified {
                 HStack(spacing: 6) {
                     if group.effectiveEnabled {
                         DSChip(L10n.t("已启用", "Enabled"), tone: .success)
@@ -743,6 +866,8 @@ private struct StartupChildRow: View {
                     }
                     if item.broken {
                         DSChip(L10n.t("程序不存在", "Missing"), tone: .danger)
+                    } else if item.isBTMUnverified {
+                        DSChip(L10n.t("待核验", "Unverified"), tone: .neutral)
                     } else if item.btmDisallowed {
                         DSChip(L10n.t("系统设置已禁用", "Disabled in Settings"), tone: .warning)
                     }
@@ -776,7 +901,7 @@ private struct StartupChildRow: View {
                     get: { item.effectiveEnabled },
                     set: { onToggle($0) }
                 ))
-            } else if !item.broken {
+            } else if !item.broken && !item.isBTMUnverified {
                 DSChip(
                     item.effectiveEnabled ? L10n.t("已启用", "Enabled") : L10n.t("已停用", "Disabled"),
                     tone: item.effectiveEnabled ? .success : .neutral

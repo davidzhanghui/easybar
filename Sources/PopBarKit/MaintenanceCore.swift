@@ -58,6 +58,7 @@ enum SpotlightState: Equatable {
 enum MaintenanceRunResult: Equatable {
     case success(detail: String?)
     case cancelled
+    case unknown(String)
     case failure(String)
 }
 
@@ -203,6 +204,7 @@ enum Maintenance {
     static func run(_ id: MaintenanceTask.ID,
                     enableSpotlightIfDisabled: Bool = false,
                     beforeSnapshotCount: Int? = nil,
+                    allowUnknownSnapshotCount: Bool = true,
                     executor: MaintenanceExecutor = .live) -> MaintenanceRunResult {
         switch id {
         case .flushDNS:
@@ -213,13 +215,19 @@ enum Maintenance {
             }
 
         case .thinSnapshots:
-            let before: Int
+            let before: Int?
             if let beforeSnapshotCount {
                 before = beforeSnapshotCount
             } else if case .loaded(let c, _) = localSnapshotState(executor: executor) {
                 before = c
             } else {
-                before = 0
+                before = nil
+            }
+            if before == nil && !allowUnknownSnapshotCount {
+                return .failure(L10n.t(
+                    "读取本地快照列表失败，已暂停清理；请重试读取或在确认后执行",
+                    "Failed to list local snapshots; thinning paused. Retry or confirm to proceed"
+                ))
             }
             let cmd = "/usr/bin/tmutil thinlocalsnapshots / 999999999999999 4"
             return mapAdmin(executor.runAsAdmin(cmd, adminPrompt(for: id), 900)) { output in
@@ -229,7 +237,16 @@ enum Maintenance {
                     if case .loaded(let c, _) = afterState { return c }
                     return nil
                 }()
-                let diffRemoved = afterCount.map { max(0, before - $0) }
+                let diffRemoved: Int? = {
+                    guard let before, let afterCount else { return nil }
+                    return max(0, before - afterCount)
+                }()
+                if parsedRemoved == 0 && diffRemoved == nil {
+                    return L10n.t(
+                        "已执行本地快照精简，但无法读取快照数量（清理数量未知）",
+                        "Snapshot thinning finished, but the removed count is unknown (snapshot list unreadable)"
+                    )
+                }
                 let removed = parsedRemoved > 0 ? parsedRemoved : (diffRemoved ?? 0)
                 if let afterCount {
                     if removed == 0 {
@@ -269,6 +286,8 @@ enum Maintenance {
             switch res {
             case .cancelled:
                 return .cancelled
+            case .timedOut(let msg):
+                return .unknown(msg)
             case .failure(let msg):
                 return .failure(msg)
             case .success(let output):
@@ -291,7 +310,13 @@ enum Maintenance {
                         "Spotlight indexing is disabled on /; rebuild was not triggered."
                     ))
                 }
-                if finalState != true, let errorLine = firstSpotlightErrorLine(in: output) {
+                if let errorLine = firstSpotlightErrorLine(in: output) {
+                    if enableSpotlightIfDisabled && finalState == true {
+                        return .failure(L10n.t(
+                            "已开启 Spotlight 索引，但触发重建失败：\(errorLine)",
+                            "Spotlight indexing enabled, but rebuild failed: \(errorLine)"
+                        ))
+                    }
                     return .failure(errorLine)
                 }
                 return .success(detail: L10n.t(
@@ -369,6 +394,8 @@ enum Maintenance {
             return .success(detail: detail(output))
         case .cancelled:
             return .cancelled
+        case .timedOut(let msg):
+            return .unknown(msg)
         case .failure(let msg):
             return .failure(msg)
         }

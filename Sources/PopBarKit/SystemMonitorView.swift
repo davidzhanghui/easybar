@@ -161,18 +161,25 @@ private struct CPUTile: View {
     }
 
     private var coreText: String {
-        if s.pCores > 0 { return "\(s.pCores)P+\(s.eCores)E" }
-        return L10n.t("\(s.perCore.count) 核", "\(s.perCore.count) cores")
+        CoreTopologyText.compact(
+            pCores: s.pCores,
+            eCores: s.eCores,
+            logicalFallback: s.perCore.count,
+            pCoreLabel: s.pCoreLabel,
+            eCoreLabel: s.eCoreLabel
+        )
     }
 
     private var tip: String {
         var lines: [String] = []
         if !s.cpuBrand.isEmpty { lines.append(s.cpuBrand) }
-        if s.pCores > 0 {
-            lines.append(L10n.t("\(s.pCores) 性能核 + \(s.eCores) 能效核", "\(s.pCores) performance + \(s.eCores) efficiency cores"))
-        } else {
-            lines.append(L10n.t("\(s.perCore.count) 个逻辑核", "\(s.perCore.count) logical cores"))
-        }
+        lines.append(CoreTopologyText.detailLine(
+            pCores: s.pCores,
+            eCores: s.eCores,
+            logicalFallback: s.perCore.count,
+            pCoreLabel: s.pCoreLabel,
+            eCoreLabel: s.eCoreLabel
+        ))
         let idle = max(0, 100 - s.cpuUser - s.cpuSystem)
         lines.append(L10n.t("用户 \(pct1(s.cpuUser)) · 系统 \(pct1(s.cpuSystem)) · 空闲 \(pct1(idle))",
                             "User \(pct1(s.cpuUser)) · System \(pct1(s.cpuSystem)) · Idle \(pct1(idle))"))
@@ -233,7 +240,7 @@ private struct MemoryTile: View {
         HUDTile(title: L10n.t("内存", "Memory"), accent: SysTheme.mem, help: tip) {
             BigNumber(text: pct(s.memPercent),
                       extra: PressureLabel.from(s.pressure),
-                      extraColor: s.pressure == 0 ? SysTheme.secondary : .orange)
+                      extraColor: s.pressure == 4 ? .red : (s.pressure == 2 ? .orange : SysTheme.secondary))
             Sparkline(values: s.memHistory, color: SysTheme.mem, fill: true)
                 .frame(height: 24)
                 .padding(.top, 4)
@@ -291,16 +298,18 @@ private struct BatteryTile: View {
                     .font(.system(size: 11))
                     .foregroundStyle(SysTheme.secondary)
                     .padding(.top, 2)
-                Text(L10n.t("\(s.topPowerName) 最耗电", "\(s.topPowerName) uses the most"))
-                    .font(.system(size: 11))
-                    .foregroundStyle(SysTheme.secondary)
-                    .lineLimit(1)
-                    .padding(.top, 8)
+                if s.topPowerName != "—" {
+                    Text(L10n.t("\(s.topPowerName) CPU 最高", "\(s.topPowerName) highest CPU"))
+                        .font(.system(size: 11))
+                        .foregroundStyle(SysTheme.secondary)
+                        .lineLimit(1)
+                        .padding(.top, 8)
+                }
             }
         }
     }
 
-    /// 第三行:充放电功率与剩余时间;拿不到时退回「最耗电」应用
+    /// 第三行:充放电功率与剩余时间;拿不到时退回 CPU 最高进程
     private var flowLine: String {
         let w = abs(s.batteryWatts)
         if s.isCharging, w >= 0.1 {
@@ -312,10 +321,16 @@ private struct BatteryTile: View {
             return L10n.t("放电 ", "Draining ") + watts(w) + t
         }
         if s.isAC, s.adapterWatts > 0 {
-            return L10n.t("适配器 \(s.adapterWatts)W · \(s.topPowerName) 最耗电",
-                          "\(s.adapterWatts)W adapter · \(s.topPowerName) top")
+            if s.topPowerName != "—" {
+                return L10n.t("适配器 \(s.adapterWatts)W · \(s.topPowerName) CPU 最高",
+                              "\(s.adapterWatts)W adapter · \(s.topPowerName) top CPU")
+            }
+            return L10n.t("适配器 \(s.adapterWatts)W", "\(s.adapterWatts)W adapter")
         }
-        return L10n.t("\(s.topPowerName) 最耗电", "\(s.topPowerName) uses the most")
+        if s.topPowerName != "—" {
+            return L10n.t("\(s.topPowerName) CPU 最高", "\(s.topPowerName) highest CPU")
+        }
+        return L10n.t("正在统计进程 CPU…", "Sampling process CPU…")
     }
 
     private var tip: String {
@@ -335,7 +350,9 @@ private struct BatteryTile: View {
         if s.timeToEmpty > 0 { lines.append(L10n.t("预计剩余 \(hm(s.timeToEmpty))", "Time remaining \(hm(s.timeToEmpty))")) }
         if s.timeToFull > 0 { lines.append(L10n.t("预计 \(hm(s.timeToFull)) 充满", "Full in \(hm(s.timeToFull))")) }
         if s.adapterWatts > 0 { lines.append(L10n.t("电源适配器 \(s.adapterWatts)W", "Power adapter \(s.adapterWatts)W")) }
-        lines.append(L10n.t("\(s.topPowerName) 最耗电", "\(s.topPowerName) uses the most"))
+        if s.topPowerName != "—" {
+            lines.append(L10n.t("\(s.topPowerName) CPU 最高", "\(s.topPowerName) highest CPU"))
+        }
         return lines.joined(separator: "\n")
     }
 
@@ -385,7 +402,7 @@ private struct NetworkTile: View {
     var body: some View {
         HUDTile(title: L10n.t("网络", "Network"), accent: SysTheme.net,
                 help: [
-                    L10n.t("接口 ", "Interface ") + (s.netIface.isEmpty ? "—" : s.netIface),
+                    ifaceHelpLine,
                     L10n.t("下载 \(rate(s.netDown)) · 上传 \(rate(s.netUp))", "Down \(rate(s.netDown)) · Up \(rate(s.netUp))"),
                     L10n.t("开机以来 ↓\(bytes(s.netRxTotal)) ↑\(bytes(s.netTxTotal))",
                            "Since boot ↓\(bytes(s.netRxTotal)) ↑\(bytes(s.netTxTotal))"),
@@ -396,9 +413,26 @@ private struct NetworkTile: View {
             DualSparkline(down: s.netDownHistory, up: s.netUpHistory)
                 .frame(height: 24)
                 .padding(.top, 4)
-            FootRow(left: s.isWifi ? "Wi-Fi" : (s.netIface.isEmpty ? L10n.t("有线", "Wired") : s.netIface),
+            FootRow(left: ifaceLabel,
                     right: "↓\(rate(s.netDown)) ↑\(rate(s.netUp))")
         }
+    }
+
+    private var ifaceHelpLine: String {
+        let base = s.netIface.isEmpty ? "—" : (s.isWifi ? "Wi-Fi (\(s.netIface))" : s.netIface)
+        if s.netActiveCount > 1 {
+            return L10n.t("主接口 \(base)（汇总 \(s.netActiveCount) 个活动接口总流量）",
+                          "Primary \(base) (total across \(s.netActiveCount) active interfaces)")
+        }
+        return L10n.t("接口 ", "Interface ") + base
+    }
+
+    private var ifaceLabel: String {
+        if s.netActiveCount > 1 {
+            return s.isWifi ? L10n.t("总流量 · Wi-Fi", "Total · Wi-Fi") : L10n.t("总流量", "Total")
+        }
+        if s.isWifi { return "Wi-Fi" }
+        return s.netIface.isEmpty ? L10n.t("网络", "Network") : s.netIface
     }
 }
 
@@ -537,7 +571,7 @@ private struct ProcessSection: View {
             .padding(.bottom, 8)
 
             columns(nil, L10n.t("名称", "Name"), L10n.t("内存", "Memory"), "%CPU",
-                    L10n.t("能耗", "Energy"), "PID", trailing: false)
+                    "PID", trailing: false)
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(SysTheme.secondary)
                 .padding(.horizontal, 14)
@@ -562,7 +596,7 @@ private struct ProcessSection: View {
                             GroupRow(group: g, pinned: pinned.contains(g.id), onOpen: onOpen) {
                                 columns(g, g.name, ProcessText.bytes(g.memoryBytes),
                                         String(format: "%.1f%%", g.cpuPercent),
-                                        String(format: "%.1f", g.powerScore), String(g.mainPID),
+                                        String(g.mainPID),
                                         pin: pinned.contains(g.id), menu: { menuItems(g) })
                             }
                             .contextMenu { menuItems(g) }
@@ -632,7 +666,7 @@ private struct ProcessSection: View {
     }
 
     /// group 为 nil 表示表头(只占位,保证列对齐)
-    private func columns(_ g: ProcessGroup?, _ name: String, _ mem: String, _ cpu: String, _ power: String,
+    private func columns(_ g: ProcessGroup?, _ name: String, _ mem: String, _ cpu: String,
                          _ pid: String, trailing: Bool = true, pin: Bool = false,
                          @ViewBuilder menu: () -> some View = { EmptyView() }) -> some View {
         HStack(spacing: 8) {
@@ -661,8 +695,7 @@ private struct ProcessSection: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             Text(mem).frame(width: 80, alignment: .trailing)
             Text(cpu).frame(width: 56, alignment: .trailing)
-            Text(power).frame(width: 50, alignment: .trailing)
-            Text(pid).frame(width: 50, alignment: .trailing).foregroundStyle(SysTheme.secondary)
+            Text(pid).frame(width: 54, alignment: .trailing).foregroundStyle(SysTheme.secondary)
             Group {
                 if trailing {
                     Menu { menu() } label: {

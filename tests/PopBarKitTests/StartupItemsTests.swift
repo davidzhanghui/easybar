@@ -551,4 +551,230 @@ final class StartupItemsTests: XCTestCase {
         vm.query = "MyApp"
         XCTAssertEqual(vm.filtered.count, 2)
     }
+
+    func testInlineShellAndInterpreterArgsNotMarkedBroken() throws {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("popbar-startup-inline-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let cases: [(name: String, args: [String], expectedScript: String?)] = [
+            ("sh_c", ["/bin/sh", "-c", "/bin/echo ok"], nil),
+            ("bash_lc", ["/bin/bash", "-lc", "sleep 1"], nil),
+            ("python_m", ["/usr/bin/python3", "-m", "http.server"], nil),
+            ("osascript_e", ["/usr/bin/osascript", "-e", "beep"], nil),
+            ("node_eval", ["/usr/local/bin/node", "--eval", "console.log(1)"], nil),
+            ("sh_double_dash", ["/bin/sh", "--", "/missing/run.sh"], "/missing/run.sh"),
+            ("python_script", ["/usr/bin/python3", "/missing/app.py"], "/missing/app.py"),
+        ]
+
+        for c in cases {
+            let plistURL = dir.appendingPathComponent("\(c.name).plist")
+            try ([
+                "Label": "com.test.\(c.name)",
+                "ProgramArguments": c.args,
+                "RunAtLoad": true,
+            ] as NSDictionary).write(to: plistURL)
+            let parsed = try XCTUnwrap(StartupItems.parse(plistURL.path))
+            XCTAssertEqual(parsed.scriptPath, c.expectedScript, "用例 \(c.name) scriptPath 不符")
+            if c.expectedScript == nil {
+                XCTAssertFalse(StartupItems.isBroken(parsed, fileExists: { $0 == c.args[0] }, isInstalled: { _ in false }))
+            } else {
+                XCTAssertTrue(StartupItems.isBroken(parsed, fileExists: { $0 == c.args[0] }, isInstalled: { _ in false }))
+            }
+        }
+    }
+
+    func testRemoveBrokenWithVerificationGuardsAgainstRepairedAndOtherDomain() throws {
+        let fakeHome = "/tmp/fakehome-\(UUID().uuidString)"
+        let plistPath = "\(fakeHome)/Library/LaunchAgents/com.test.broken.plist"
+        let item = StartupItem(
+            id: plistPath,
+            label: "com.test.broken",
+            displayName: "com.test.broken",
+            kind: .launchAgent,
+            path: plistPath,
+            enabled: true,
+            btmDisallowed: false,
+            btmStatus: .allowed,
+            systemLevel: false,
+            managedBySystemSettings: false,
+            targetsBackgroundSession: false,
+            program: "/missing/bin",
+            sourceAppName: nil,
+            sourceAppPath: nil,
+            developerName: nil,
+            trigger: .atLogin,
+            runningPID: nil,
+            broken: true
+        )
+        let parsedBroken = StartupItems.Plist(
+            label: "com.test.broken",
+            program: "/missing/bin",
+            scriptPath: nil,
+            associatedBundleIDs: [],
+            disabledInPlist: false,
+            trigger: .atLogin,
+            targetsBackgroundSession: false
+        )
+
+        // 1) 若文件已修复（program 现在存在），必须中止移除
+        let repaired = StartupItems.removeBrokenWithVerification(
+            item,
+            userHome: fakeHome,
+            parsePlist: { _ in parsedBroken },
+            fileExists: { _ in true },
+            isInstalled: { _ in false },
+            runCommand: { _, _, _ in (0, "", "") },
+            trash: { _ in XCTFail("已修复项不应该移入废纸篓"); return .success(nil) }
+        )
+        if case .repairedOrChanged = repaired {
+            // expected
+        } else {
+            XCTFail("已修复项必须返回 .repairedOrChanged")
+        }
+
+        // 2) 若 launchctl print 返回另一个 plist 路径，不得 bootout 同名服务
+        var ranCommands: [[String]] = []
+        var trashed = false
+        let mismatchRes = StartupItems.removeBrokenWithVerification(
+            item,
+            userHome: fakeHome,
+            parsePlist: { _ in parsedBroken },
+            fileExists: { $0 == plistPath },
+            isInstalled: { _ in false },
+            runCommand: { path, args, _ in
+                ranCommands.append([path] + args)
+                if args.first == "print" {
+                    return (0, "\tpath = /Library/LaunchAgents/com.test.broken.plist\n", "")
+                }
+                return (0, "", "")
+            },
+            trash: { _ in trashed = true; return .success(nil) }
+        )
+        XCTAssertTrue(trashed)
+        XCTAssertFalse(ranCommands.contains { $0.contains("bootout") }, "来源路径不同时不应 bootout")
+        if case .removed(let warn) = mismatchRes {
+            XCTAssertNotNil(warn)
+        } else {
+            XCTFail("应成功移除并附带卸载跳过说明")
+        }
+
+        // 3) 路径一致时先 bootout 再进废纸篓
+        ranCommands.removeAll()
+        let okRes = StartupItems.removeBrokenWithVerification(
+            item,
+            userHome: fakeHome,
+            parsePlist: { _ in parsedBroken },
+            fileExists: { $0 == plistPath },
+            isInstalled: { _ in false },
+            runCommand: { path, args, _ in
+                ranCommands.append([path] + args)
+                if args.first == "print" {
+                    return (0, "\tpath = \(plistPath)\n", "")
+                }
+                return (0, "", "")
+            },
+            trash: { _ in .success(nil) }
+        )
+        XCTAssertTrue(ranCommands.contains { $0.contains("bootout") })
+        XCTAssertEqual(okRes, .removed(bootoutWarning: nil))
+    }
+
+    func testMergeBTMMatchesPathBeforeLabelAndTracksUnverifiedState() {
+        let btmText = """
+        ========================
+         Records for UID -2 : 0000
+        ========================
+         Items:
+         #1:
+                         Name: com.shared.service
+                         Type: legacy daemon (0x10010)
+                  Disposition: [enabled, disallowed, notified] (0x9)
+                   Identifier: 16.com.shared.service
+                          URL: file:///Library/LaunchDaemons/com.shared.service.plist
+        ========================
+         Records for UID 501 : 0000
+        ========================
+         Items:
+         #1:
+                         Name: com.shared.service
+                         Type: legacy agent (0x10008)
+                  Disposition: [enabled, allowed, notified] (0xb)
+                   Identifier: 8.com.shared.service
+                          URL: file:///Library/LaunchAgents/com.shared.service.plist
+        """
+        let snap = StartupItems.parseBTM(btmText, uid: 501)
+        let agent = StartupItem(
+            id: "/Library/LaunchAgents/com.shared.service.plist",
+            label: "com.shared.service", displayName: "Agent", kind: .launchAgent,
+            path: "/Library/LaunchAgents/com.shared.service.plist", enabled: true,
+            btmDisallowed: false, btmStatus: .unverified, systemLevel: true,
+            managedBySystemSettings: false, targetsBackgroundSession: false,
+            program: "/bin/true", sourceAppName: nil, sourceAppPath: nil,
+            developerName: nil, trigger: .atLogin, runningPID: nil, broken: false
+        )
+        let daemon = StartupItem(
+            id: "/Library/LaunchDaemons/com.shared.service.plist",
+            label: "com.shared.service", displayName: "Daemon", kind: .launchDaemon,
+            path: "/Library/LaunchDaemons/com.shared.service.plist", enabled: true,
+            btmDisallowed: false, btmStatus: .unverified, systemLevel: true,
+            managedBySystemSettings: false, targetsBackgroundSession: false,
+            program: "/bin/true", sourceAppName: nil, sourceAppPath: nil,
+            developerName: nil, trigger: .atLogin, runningPID: nil, broken: false
+        )
+        XCTAssertFalse(agent.canToggle, "未核验 BTM 状态的项不允许切换")
+
+        let merged = StartupItems.mergeBTM([agent, daemon], snap, fileExists: { _ in true }, isInstalled: { _ in true })
+        let mAgent = merged.first { $0.kind == .launchAgent }!
+        let mDaemon = merged.first { $0.kind == .launchDaemon }!
+        XCTAssertFalse(mAgent.btmDisallowed)
+        XCTAssertEqual(mAgent.btmStatus, .allowed)
+        XCTAssertTrue(mDaemon.btmDisallowed)
+        XCTAssertEqual(mDaemon.btmStatus, .disallowed)
+    }
+
+    @MainActor
+    func testViewModelDisabledFilterFindsMixedGroupAndSetGroupStopsOnCancel() async {
+        let vm = StartupViewModel()
+        let onItem = StartupItem(
+            id: "a", label: "com.mix.one", displayName: "One", kind: .launchAgent,
+            path: "/Users/test/Library/LaunchAgents/a.plist", enabled: true, btmDisallowed: false,
+            systemLevel: false, managedBySystemSettings: false, targetsBackgroundSession: false,
+            program: "/bin/true", sourceAppName: "MixApp", sourceAppPath: "/Applications/MixApp.app",
+            developerName: nil, trigger: .atLogin, runningPID: nil, broken: false,
+            btmParentID: "2.com.mix", btmParentName: "MixApp"
+        )
+        let offItem = StartupItem(
+            id: "b", label: "com.mix.two", displayName: "Two", kind: .launchDaemon,
+            path: "/Library/LaunchDaemons/b.plist", enabled: false, btmDisallowed: false,
+            systemLevel: true, managedBySystemSettings: false, targetsBackgroundSession: false,
+            program: "/bin/true", sourceAppName: "MixApp", sourceAppPath: "/Applications/MixApp.app",
+            developerName: nil, trigger: .atLogin, runningPID: nil, broken: false,
+            btmParentID: "2.com.mix", btmParentName: "MixApp"
+        )
+        vm.items = [onItem, offItem]
+        vm.filter = .disabled
+        XCTAssertEqual(vm.filteredGroups.count, 1, "混合状态组在已停用筛选下也应可见")
+        XCTAssertTrue(vm.isExpanded(vm.filteredGroups[0]))
+
+        // 组操作在第一个成功、第二个取消时，第三个不得继续执行
+        var executed: [String] = []
+        let third = StartupItem(
+            id: "c", label: "com.mix.three", displayName: "Three", kind: .launchDaemon,
+            path: "/Library/LaunchDaemons/c.plist", enabled: true, btmDisallowed: false,
+            systemLevel: true, managedBySystemSettings: false, targetsBackgroundSession: false,
+            program: "/bin/true", sourceAppName: nil, sourceAppPath: nil,
+            developerName: nil, trigger: .atLogin, runningPID: nil, broken: false
+        )
+        let outcome = await StartupViewModel.executeGroupToggle(targets: [onItem, offItem, third], enabled: false) { item, _ in
+            executed.append(item.id)
+            return item.id == "b" ? .cancelled : .success(immediate: false)
+        }
+        XCTAssertEqual(executed, ["a", "b"])
+        XCTAssertTrue(outcome.cancelled)
+        XCTAssertEqual(outcome.changedCount, 1)
+        XCTAssertEqual(outcome.skippedAfterCancel, 1)
+        let msg = outcome.message(groupTitle: "MixApp", enabled: false, includesSystemService: true)
+        XCTAssertEqual(msg?.1, .warning)
+    }
 }

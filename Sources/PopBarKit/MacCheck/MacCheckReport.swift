@@ -27,6 +27,23 @@ enum MCReportContent {
         let item: MCCheckItem?
     }
 
+    struct InteractiveSummary: Equatable {
+        let tested: Int
+        let skipped: Int
+        let unsupported: Int
+        let pending: Int
+        var total: Int { tested + skipped + unsupported + pending }
+        var remainingUnverified: Int { skipped + pending }
+
+        func compactText() -> String {
+            var parts = [L10n.t("已实测 \(tested) / \(total)", "\(tested) / \(total) tested")]
+            if skipped > 0 { parts.append(L10n.t("跳过 \(skipped)", "\(skipped) skipped")) }
+            if unsupported > 0 { parts.append(L10n.t("不适用 \(unsupported)", "\(unsupported) unsupported")) }
+            if pending > 0 { parts.append(L10n.t("待测 \(pending)", "\(pending) pending")) }
+            return parts.joined(separator: " · ")
+        }
+    }
+
     struct AIEvaluation {
         let memoryGB: Int
         let isAppleSilicon: Bool
@@ -78,6 +95,29 @@ enum MCReportContent {
         return entries
     }
 
+    static func interactiveSummary(for report: MCReport) -> InteractiveSummary {
+        let entries = interactiveEntries(for: report)
+        var tested = 0
+        var skipped = 0
+        var unsupported = 0
+        var pending = 0
+        for entry in entries {
+            guard let item = entry.item else {
+                pending += 1
+                continue
+            }
+            switch item.status {
+            case .pass, .warning, .critical:
+                tested += 1
+            case .skipped:
+                skipped += 1
+            case .unsupported:
+                unsupported += 1
+            }
+        }
+        return InteractiveSummary(tested: tested, skipped: skipped, unsupported: unsupported, pending: pending)
+    }
+
     static func profileRows(for profile: MCDeviceProfile) -> [MCDetailPair] {
         var rows: [MCDetailPair] = [
             MCDetailPair(L10n.t("机型名称", "Model Name"), profile.marketingName),
@@ -86,14 +126,10 @@ enum MCReportContent {
             MCDetailPair(L10n.t("架构", "Architecture"), profile.architecture),
         ]
 
-        let coreText: String
-        if profile.pCores > 0 {
-            coreText = L10n.t("\(profile.physicalCores) 核（\(profile.pCores) 性能 + \(profile.eCores) 能效）",
-                              "\(profile.physicalCores) cores (\(profile.pCores)P + \(profile.eCores)E)")
-        } else {
-            coreText = L10n.t("\(profile.physicalCores) 核", "\(profile.physicalCores) cores")
+        let coreText = profile.coreTopologyDisplay
+        if !coreText.isEmpty {
+            rows.append(MCDetailPair(L10n.t("处理器核心", "CPU Cores"), coreText))
         }
-        rows.append(MCDetailPair(L10n.t("处理器核心", "CPU Cores"), coreText))
         rows.append(MCDetailPair(L10n.t("物理内存", "Memory"), profile.memoryDisplay))
         rows.append(MCDetailPair(L10n.t("系统版本", "macOS"), profile.macOSVersion))
         rows.append(MCDetailPair(
@@ -164,15 +200,24 @@ enum MCReportMarkdown {
         var lines: [String] = []
         let counts = MCReportContent.statusCounts(for: report)
         let interactive = MCReportContent.interactiveEntries(for: report)
-        let completedTests = interactive.filter { $0.item != nil }.count
+        let interactiveSum = MCReportContent.interactiveSummary(for: report)
         let generatedText = report.generatedAt.formatted(date: .abbreviated, time: .shortened)
 
         lines.append("# " + L10n.t("EasyBar 硬件验机报告", "EasyBar Hardware Inspection Report"))
         lines.append("")
-        lines.append("> **" + L10n.t("综合评分", "Score") + "**：\(report.score) / 100（\(report.gradeLabel)）")
+        let scoreScopeNote: String = {
+            if interactiveSum.pending > 0 || interactiveSum.skipped > 0 {
+                return L10n.t(
+                    " · 仅基于已实测项目（交互测试待测 \(interactiveSum.pending) 项，跳过 \(interactiveSum.skipped) 项）",
+                    " · Based on verified checks (\(interactiveSum.pending) pending, \(interactiveSum.skipped) skipped)"
+                )
+            }
+            return ""
+        }()
+        lines.append("> **" + L10n.t("综合评分", "Score") + "**：\(report.score) / 100（\(report.gradeLabel)\(scoreScopeNote)）")
         lines.append("> **" + L10n.t("检测概览", "Summary") + "**：" + L10n.t(
-            "正常 \(counts.pass) · 注意 \(counts.warning) · 严重 \(counts.critical) · 其他 \(counts.other)（共 \(counts.total) 项；交互测试 \(completedTests) / \(interactive.count) 项）",
-            "\(counts.pass) Passed · \(counts.warning) Warning · \(counts.critical) Critical · \(counts.other) Other (\(counts.total) items total; \(completedTests) / \(interactive.count) interactive tests)"
+            "正常 \(counts.pass) · 注意 \(counts.warning) · 严重 \(counts.critical) · 其他 \(counts.other)（共 \(counts.total) 项；\(interactiveSum.compactText())）",
+            "\(counts.pass) Passed · \(counts.warning) Warning · \(counts.critical) Critical · \(counts.other) Other (\(counts.total) items total; \(interactiveSum.compactText()))"
         ))
         lines.append("> **" + L10n.t("生成时间", "Generated") + "**：\(generatedText) · EasyBar v\(report.appVersion) · " + L10n.t("纯本地离线检测", "Offline Local Inspection"))
 
@@ -188,8 +233,12 @@ enum MCReportMarkdown {
         }
 
         if !report.criticalRisks.isEmpty {
+            let hasCritical = report.criticalRisks.contains(where: { $0.status == .critical })
+            let riskHeading = hasCritical
+                ? L10n.t("高风险项提示", "Critical Warnings")
+                : L10n.t("过户与风险提示", "Transfer & Risk Notices")
             lines.append("")
-            lines.append("## " + L10n.t("高风险项提示", "Critical Warnings"))
+            lines.append("## " + riskHeading)
             lines.append("")
             for item in report.criticalRisks {
                 let reason = (item.riskNotice ?? item.summary).replacingOccurrences(of: "\n", with: " ")
@@ -230,8 +279,7 @@ enum MCReportMarkdown {
         lines.append("")
         lines.append("## " + L10n.t("硬件交互测试", "Interactive Hardware Tests"))
         lines.append("")
-        lines.append(L10n.t("已完成 \(completedTests) / \(interactive.count) 项交互测试：",
-                            "Completed \(completedTests) of \(interactive.count) interactive tests:"))
+        lines.append(interactiveSum.compactText() + "：")
         lines.append("")
         lines.append("| " + L10n.t("测试项目", "Test") + " | " + L10n.t("状态", "Status") + " | " + L10n.t("结果摘要", "Summary") + " |")
         lines.append("| --- | --- | --- |")
@@ -337,7 +385,7 @@ struct MCReportDocumentView: View {
         let counts = MCReportContent.statusCounts(for: report)
         let sections = MCReportContent.autoSections(for: report)
         let interactive = MCReportContent.interactiveEntries(for: report)
-        let completedTests = interactive.filter { $0.item != nil }.count
+        let interactiveSum = MCReportContent.interactiveSummary(for: report)
 
         VStack(alignment: .leading, spacing: 18) {
             // 顶部标题与评分
@@ -372,7 +420,7 @@ struct MCReportDocumentView: View {
                     statBadge(L10n.t("正常 \(counts.pass)", "\(counts.pass) Passed"), color: Color(red: 0.18, green: 0.62, blue: 0.42))
                     statBadge(L10n.t("注意 \(counts.warning)", "\(counts.warning) Warning"), color: counts.warning > 0 ? .orange : .secondary)
                     statBadge(L10n.t("严重 \(counts.critical)", "\(counts.critical) Critical"), color: counts.critical > 0 ? .red : .secondary)
-                    statBadge(L10n.t("交互测试 \(completedTests)/\(interactive.count)", "Tests \(completedTests)/\(interactive.count)"), color: .secondary)
+                    statBadge(interactiveSum.compactText(), color: .secondary)
                     Spacer()
                 }
             }
@@ -386,13 +434,17 @@ struct MCReportDocumentView: View {
                 }
             }
 
-            // 重大风险提醒
+            // 重大风险与过户提醒
             if !report.criticalRisks.isEmpty {
+                let hasCritical = report.criticalRisks.contains(where: { $0.status == .critical })
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(L10n.t("高风险项提示", "Critical Warnings"))
+                    Text(hasCritical
+                        ? L10n.t("高风险项提示", "Critical Warnings")
+                        : L10n.t("过户与风险提示", "Transfer & Risk Notices"))
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Color.red)
+                        .foregroundStyle(hasCritical ? Color.red : Color.orange)
                     ForEach(report.criticalRisks) { item in
+                        let isCrit = item.status == .critical
                         VStack(alignment: .leading, spacing: 3) {
                             Text(item.title).font(.system(size: 12.5, weight: .semibold))
                             Text(item.riskNotice ?? item.summary)
@@ -402,7 +454,7 @@ struct MCReportDocumentView: View {
                         }
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.red.opacity(0.08)))
+                        .background(RoundedRectangle(cornerRadius: 8).fill((isCrit ? Color.red : Color.orange).opacity(0.08)))
                     }
                 }
             }
@@ -432,8 +484,8 @@ struct MCReportDocumentView: View {
             }
 
             // 硬件交互测试（全部 10 项）
-            sectionBox(title: L10n.t("硬件交互测试（已完成 \(completedTests)/\(interactive.count) 项）",
-                                     "Interactive Hardware Tests (\(completedTests)/\(interactive.count))")) {
+            sectionBox(title: L10n.t("硬件交互测试（\(interactiveSum.compactText())）",
+                                     "Interactive Hardware Tests (\(interactiveSum.compactText()))")) {
                 VStack(spacing: 0) {
                     ForEach(Array(interactive.enumerated()), id: \.element.id) { idx, entry in
                         if idx > 0 {
@@ -659,11 +711,22 @@ struct MCReportDocumentView: View {
 enum MCReportExporter {
     enum Format { case png, pdf, markdown }
 
+    enum ExportError: LocalizedError {
+        case renderFailed
+
+        var errorDescription: String? {
+            switch self {
+            case .renderFailed:
+                return L10n.t("生成报告图像或 PDF 数据失败", "Failed to render report image or PDF")
+            }
+        }
+    }
+
     static func renderMarkdown(_ report: MCReport) -> String {
         MCReportMarkdown.render(report)
     }
 
-    static func export(_ report: MCReport, format: Format) {
+    static func export(_ report: MCReport, format: Format, onResult: ((Result<URL, Error>) -> Void)? = nil) {
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyyMMdd-HHmm"
         let stamp = fmt.string(from: report.generatedAt)
@@ -674,19 +737,23 @@ enum MCReportExporter {
             let md = MCReportMarkdown.render(report)
             let data = Data(md.utf8)
             let mdType = UTType(filenameExtension: "md") ?? .plainText
-            saveData(data, suggestedName: baseName + ".md", contentType: mdType)
+            saveData(data, suggestedName: baseName + ".md", contentType: mdType, onResult: onResult)
         case .png:
             let renderer = ImageRenderer(content: MCReportDocumentView(report: report))
             renderer.scale = 2.0
             guard let img = renderer.nsImage,
                   let tiff = img.tiffRepresentation,
                   let rep = NSBitmapImageRep(data: tiff),
-                  let data = rep.representation(using: .png, properties: [:]) else { return }
-            saveData(data, suggestedName: baseName + ".png", contentType: .png)
+                  let data = rep.representation(using: .png, properties: [:]) else {
+                onResult?(.failure(ExportError.renderFailed))
+                return
+            }
+            saveData(data, suggestedName: baseName + ".png", contentType: .png, onResult: onResult)
         case .pdf:
             let renderer = ImageRenderer(content: MCReportDocumentView(report: report))
             renderer.scale = 2.0
             let pdfData = NSMutableData()
+            var rendered = false
             renderer.render { size, draw in
                 var box = CGRect(origin: .zero, size: size)
                 guard let consumer = CGDataConsumer(data: pdfData),
@@ -695,12 +762,17 @@ enum MCReportExporter {
                 draw(ctx)
                 ctx.endPDFPage()
                 ctx.closePDF()
+                rendered = true
             }
-            saveData(pdfData as Data, suggestedName: baseName + ".pdf", contentType: .pdf)
+            guard rendered, pdfData.length > 0 else {
+                onResult?(.failure(ExportError.renderFailed))
+                return
+            }
+            saveData(pdfData as Data, suggestedName: baseName + ".pdf", contentType: .pdf, onResult: onResult)
         }
     }
 
-    private static func saveData(_ data: Data, suggestedName: String, contentType: UTType) {
+    private static func saveData(_ data: Data, suggestedName: String, contentType: UTType, onResult: ((Result<URL, Error>) -> Void)?) {
         NSApp.activateForUI()
         let panel = NSSavePanel()
         panel.nameFieldStringValue = suggestedName
@@ -708,7 +780,12 @@ enum MCReportExporter {
         panel.canCreateDirectories = true
         panel.begin { resp in
             guard resp == .OK, let url = panel.url else { return }
-            try? data.write(to: url, options: .atomic)
+            do {
+                try data.write(to: url, options: .atomic)
+                onResult?(.success(url))
+            } catch {
+                onResult?(.failure(error))
+            }
         }
     }
 }

@@ -156,6 +156,13 @@ struct ProcessGroup: Identifiable, Equatable {
 
     var count: Int { members.count }
     var pids: [Int] { members.map(\.pid) }
+    var memberStartKeys: [Int: UInt64] {
+        var map: [Int: UInt64] = [:]
+        for m in members {
+            if let k = m.startKey { map[m.pid] = k }
+        }
+        return map
+    }
 }
 
 enum ProcessGrouping {

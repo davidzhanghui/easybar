@@ -15,6 +15,8 @@
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <net/if_dl.h>
+#include <net/route.h>
+#include <sys/socket.h>
 #include <dlfcn.h>
 #include <math.h>
 #include <pthread.h>
@@ -103,6 +105,13 @@ struct CMSampler {
 
     uint64_t prev_rx, prev_tx;
     int have_prev_net;
+    struct {
+        char name[IF_NAMESIZE];
+        uint64_t rx;
+        uint64_t tx;
+    } net_prev[32];
+    int net_prev_count;
+    int have_net_baseline;
 
     uint64_t prev_diskio;
     int have_prev_diskio;
@@ -465,13 +474,16 @@ static void poll_memory(CMMemorySample *out) {
     out->cached_bytes = ((uint64_t)vm.external_page_count + (uint64_t)vm.purgeable_count) * (uint64_t)pagesize;
     out->free_bytes = (uint64_t)vm.free_count * (uint64_t)pagesize;
 
-    int pressure = 3;
+    // XNU kern.memorystatus_vm_pressure_level 返回 kVMPressureNormal(1)/Warning(2)/Critical(4)；
+    // 读取失败或未知值统一置 0，避免把正常(1)误扣分或失败置 3 当严重。
+    int pressure = 0;
     len = sizeof pressure;
     if (sysctlbyname("kern.memorystatus_vm_pressure_level", &pressure, &len, NULL, 0) != 0) {
-        pressure = 3;
+        pressure = 0;
     }
-    if (pressure > 4) pressure = 3;
-    if (pressure < 0) pressure = 3;
+    if (pressure != 1 && pressure != 2 && pressure != 4) {
+        pressure = 0;
+    }
     out->pressure_level = pressure;
 
     struct xsw_usage swap;
@@ -695,43 +707,104 @@ static void poll_disk(CMDiskSample *out) {
     cm_disk_io(&out->read_bytes, &out->write_bytes);
 }
 
+static int is_ignored_net_iface(const char *nm) {
+    if (!nm || !nm[0]) return 1;
+    return strncmp(nm, "lo", 2) == 0 || strncmp(nm, "utun", 4) == 0 ||
+           strncmp(nm, "awdl", 4) == 0 || strncmp(nm, "llw", 3) == 0 ||
+           strncmp(nm, "bridge", 6) == 0 || strncmp(nm, "ap", 2) == 0;
+}
+
 static void poll_net(CMSampler *s, CMNetCounters *out) {
     memset(out, 0, sizeof(*out));
-    struct ifaddrs *list = NULL;
-    if (getifaddrs(&list) != 0) return;
-    uint64_t rx = 0, tx = 0;
-    const char *chosen = NULL;
-    int wifi = 0;
-    for (struct ifaddrs *ifa = list; ifa; ifa = ifa->ifa_next) {
-        if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_LINK) continue;
-        if (!(ifa->ifa_flags & IFF_UP) || (ifa->ifa_flags & IFF_LOOPBACK)) continue;
-        const char *nm = ifa->ifa_name;
-        if (!nm) continue;
-        if (strncmp(nm, "lo", 2) == 0 || strncmp(nm, "utun", 4) == 0 ||
-            strncmp(nm, "awdl", 4) == 0 || strncmp(nm, "llw", 3) == 0 ||
-            strncmp(nm, "bridge", 6) == 0 || strncmp(nm, "ap", 2) == 0) {
-            continue;
-        }
-        struct if_data *data = (struct if_data *)ifa->ifa_data;
-        if (!data) continue;
-        rx += data->ifi_ibytes;
-        tx += data->ifi_obytes;
-        if (strncmp(nm, "en", 2) == 0) {
-            if (!chosen || !wifi) {
-                chosen = nm;
-                wifi = 1;
+    int mib[6] = { CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0 };
+    size_t len = 0;
+    if (sysctl(mib, 6, NULL, &len, NULL, 0) != 0 || len == 0) return;
+    char *buf = malloc(len);
+    if (!buf) return;
+    if (sysctl(mib, 6, buf, &len, NULL, 0) != 0) {
+        free(buf);
+        return;
+    }
+
+    typedef struct {
+        char name[IF_NAMESIZE];
+        uint64_t rx;
+        uint64_t tx;
+    } NetEntry;
+    NetEntry cur[32];
+    int cur_count = 0;
+
+    uint64_t total_rx = 0, total_tx = 0;
+    uint64_t rx_delta = 0, tx_delta = 0;
+    char chosen[IF_NAMESIZE] = {0};
+    uint64_t best_delta = 0;
+    int had_baseline = s ? s->have_net_baseline : 0;
+
+    char *lim = buf + len;
+    for (char *next = buf; next + sizeof(struct if_msghdr) <= lim; ) {
+        struct if_msghdr *ifm = (struct if_msghdr *)next;
+        if (ifm->ifm_msglen == 0 || next + ifm->ifm_msglen > lim) break;
+        next += ifm->ifm_msglen;
+        if (ifm->ifm_type != RTM_IFINFO2) continue;
+        if (ifm->ifm_msglen < sizeof(struct if_msghdr2)) continue;
+        struct if_msghdr2 *if2 = (struct if_msghdr2 *)ifm;
+        if (!(if2->ifm_flags & IFF_UP) || (if2->ifm_flags & IFF_LOOPBACK)) continue;
+
+        char nm[IF_NAMESIZE] = {0};
+        if (!if_indextoname(if2->ifm_index, nm)) continue;
+        if (is_ignored_net_iface(nm)) continue;
+
+        uint64_t ib = (uint64_t)if2->ifm_data.ifi_ibytes;
+        uint64_t ob = (uint64_t)if2->ifm_data.ifi_obytes;
+        total_rx += ib;
+        total_tx += ob;
+
+        uint64_t d_rx = 0, d_tx = 0;
+        if (s && had_baseline) {
+            for (int i = 0; i < s->net_prev_count; i++) {
+                if (strncmp(s->net_prev[i].name, nm, IF_NAMESIZE) == 0) {
+                    if (ib >= s->net_prev[i].rx) d_rx = ib - s->net_prev[i].rx;
+                    if (ob >= s->net_prev[i].tx) d_tx = ob - s->net_prev[i].tx;
+                    break;
+                }
             }
-        } else if (!chosen) {
-            chosen = nm;
-            wifi = 0;
+            rx_delta += d_rx;
+            tx_delta += d_tx;
+        }
+
+        uint64_t d_sum = d_rx + d_tx;
+        if (chosen[0] == '\0' || d_sum > best_delta) {
+            snprintf(chosen, sizeof chosen, "%s", nm);
+            best_delta = d_sum;
+        }
+
+        if (cur_count < 32) {
+            snprintf(cur[cur_count].name, sizeof cur[cur_count].name, "%s", nm);
+            cur[cur_count].rx = ib;
+            cur[cur_count].tx = ob;
+            cur_count++;
         }
     }
-    out->rx_bytes = rx;
-    out->tx_bytes = tx;
-    out->is_wifi = wifi;
-    if (chosen) snprintf(out->iface, sizeof out->iface, "%s", chosen);
-    (void)s;
-    freeifaddrs(list);
+    free(buf);
+
+    if (s) {
+        s->net_prev_count = cur_count;
+        for (int i = 0; i < cur_count; i++) {
+            snprintf(s->net_prev[i].name, sizeof s->net_prev[i].name, "%s", cur[i].name);
+            s->net_prev[i].rx = cur[i].rx;
+            s->net_prev[i].tx = cur[i].tx;
+        }
+        s->have_net_baseline = 1;
+    }
+
+    out->rx_bytes = total_rx;
+    out->tx_bytes = total_tx;
+    out->rx_delta = rx_delta;
+    out->tx_delta = tx_delta;
+    out->has_delta = had_baseline ? 1 : 0;
+    out->active_iface_count = cur_count;
+    out->is_wifi = 0;
+    if (chosen[0] != '\0') snprintf(out->iface, sizeof out->iface, "%s", chosen);
 }
 
 static int proc_sort_mem(const void *a, const void *b) {

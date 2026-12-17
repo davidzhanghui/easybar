@@ -190,6 +190,84 @@ enum MCTab: String, CaseIterable, Hashable {
     }
 }
 
+/// 核心拓扑格式化工具（供硬件验机与系统监控复用）
+enum CoreTopologyText {
+    static func labels(pCoreLabel: String?, eCoreLabel: String?) -> (zhP: String, enP: String, compactEnP: String, zhE: String, enE: String, compactEnE: String) {
+        let rawP = (pCoreLabel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawE = (eCoreLabel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let zhP: String
+        let enP: String
+        let compactEnP: String
+        if rawP == "Super" {
+            zhP = "超级"
+            enP = "Super"
+            compactEnP = "S"
+        } else if rawP.isEmpty || rawP == "Performance" {
+            zhP = "性能"
+            enP = "P"
+            compactEnP = "P"
+        } else {
+            zhP = rawP
+            enP = rawP
+            compactEnP = String(rawP.prefix(1)).uppercased()
+        }
+
+        let zhE: String
+        let enE: String
+        let compactEnE: String
+        if rawE.isEmpty || rawE == "Efficiency" {
+            zhE = "能效"
+            enE = (rawP.isEmpty || rawP == "Performance") ? "E" : "Efficiency"
+            compactEnE = "E"
+        } else {
+            zhE = rawE
+            enE = rawE
+            compactEnE = String(rawE.prefix(1)).uppercased()
+        }
+
+        return (zhP, enP, compactEnP, zhE, enE, compactEnE)
+    }
+
+    static func full(physicalCores: Int, pCores: Int, eCores: Int, pCoreLabel: String?, eCoreLabel: String?) -> String {
+        if pCores > 0 || eCores > 0 {
+            let l = labels(pCoreLabel: pCoreLabel, eCoreLabel: eCoreLabel)
+            if L10n.isEnglish {
+                if l.zhP == "性能" && l.zhE == "能效" {
+                    return "\(physicalCores) cores (\(pCores)P + \(eCores)E)"
+                }
+                return "\(physicalCores) cores (\(pCores) \(l.enP) + \(eCores) \(l.enE))"
+            }
+            return "\(physicalCores) 核（\(pCores) \(l.zhP) + \(eCores) \(l.zhE)）"
+        }
+        if physicalCores > 0 {
+            return L10n.t("\(physicalCores) 核", "\(physicalCores) cores")
+        }
+        return ""
+    }
+
+    static func compact(pCores: Int, eCores: Int, logicalFallback: Int, pCoreLabel: String?, eCoreLabel: String?) -> String {
+        if pCores > 0 || eCores > 0 {
+            let l = labels(pCoreLabel: pCoreLabel, eCoreLabel: eCoreLabel)
+            return "\(pCores)\(l.compactEnP)+\(eCores)\(l.compactEnE)"
+        }
+        return L10n.t("\(logicalFallback) 核", "\(logicalFallback) cores")
+    }
+
+    static func detailLine(pCores: Int, eCores: Int, logicalFallback: Int, pCoreLabel: String?, eCoreLabel: String?) -> String {
+        if pCores > 0 || eCores > 0 {
+            let l = labels(pCoreLabel: pCoreLabel, eCoreLabel: eCoreLabel)
+            let enPFull = l.enP == "P" ? "performance" : l.enP.lowercased()
+            let enEFull = l.enE == "E" ? "efficiency" : l.enE.lowercased()
+            return L10n.t(
+                "\(pCores) \(l.zhP)核 + \(eCores) \(l.zhE)核",
+                "\(pCores) \(enPFull) + \(eCores) \(enEFull) cores"
+            )
+        }
+        return L10n.t("\(logicalFallback) 个逻辑核", "\(logicalFallback) logical cores")
+    }
+}
+
 /// 机器基础档案（Phase 1 亚毫秒级组装，Phase 2 补充完整信息）
 struct MCDeviceProfile: Codable, Sendable, Equatable {
     var marketingName: String
@@ -205,6 +283,8 @@ struct MCDeviceProfile: Codable, Sendable, Equatable {
     var modelYear: String
     var hardwareUUID: String
     var scanElapsedMs: Int
+    var pCoreLabel: String? = nil
+    var eCoreLabel: String? = nil
 
     var memoryGB: Int {
         Int((Double(memoryBytes) / 1_073_741_824.0).rounded())
@@ -212,6 +292,16 @@ struct MCDeviceProfile: Codable, Sendable, Equatable {
 
     var memoryDisplay: String {
         "\(memoryGB) GB"
+    }
+
+    var coreTopologyDisplay: String {
+        CoreTopologyText.full(
+            physicalCores: physicalCores,
+            pCores: pCores,
+            eCores: eCores,
+            pCoreLabel: pCoreLabel,
+            eCoreLabel: eCoreLabel
+        )
     }
 }
 
@@ -280,17 +370,52 @@ struct MCSavedSnapshot: Codable, Sendable, Identifiable, Equatable {
 // MARK: - 历史记录存储（存入 PopBar 统一数据目录）
 
 enum MCHistoryStore {
+    enum LoadResult: Equatable {
+        case loaded([MCSavedSnapshot])
+        case notFound
+        case failed(String)
+    }
+
     static var fileURL: URL {
         PopBarConfig.directoryURL.appendingPathComponent("maccheck-history.json")
     }
 
-    static func load(from url: URL? = nil) -> [MCSavedSnapshot] {
+    static func loadResult(from url: URL? = nil) -> LoadResult {
         let target = url ?? fileURL
-        guard let data = try? Data(contentsOf: target),
-              let list = try? JSONDecoder().decode([MCSavedSnapshot].self, from: data) else {
+        guard FileManager.default.fileExists(atPath: target.path) else {
+            return .notFound
+        }
+        let data: Data
+        do {
+            data = try Data(contentsOf: target)
+        } catch {
+            let nsErr = error as NSError
+            if nsErr.domain == NSCocoaErrorDomain && nsErr.code == NSFileReadNoSuchFileError {
+                return .notFound
+            }
+            if nsErr.domain == NSPOSIXErrorDomain && nsErr.code == Int(ENOENT) {
+                return .notFound
+            }
+            return .failed(error.localizedDescription)
+        }
+        do {
+            let list = try JSONDecoder().decode([MCSavedSnapshot].self, from: data)
+            return .loaded(list.sorted { $0.savedAt > $1.savedAt })
+        } catch {
+            return .failed(L10n.t(
+                "历史快照文件损坏或格式不兼容（\(error.localizedDescription)）",
+                "Snapshot history file is corrupted or incompatible (\(error.localizedDescription))"
+            ))
+        }
+    }
+
+    static func load(from url: URL? = nil) -> [MCSavedSnapshot] {
+        switch loadResult(from: url) {
+        case .loaded(let list):
+            return list
+        case .notFound, .failed:
             return []
         }
-        return list.sorted { $0.savedAt > $1.savedAt }
     }
 
     @discardableResult
@@ -382,6 +507,27 @@ enum MCSerialDecoder {
         if age <= 0 { return L10n.t("当年款（约 1 年内）", "Current year (<1 yr)") }
         return L10n.t("约 \(age) 年", age == 1 ? "~1 year" : "~\(age) years")
     }
+
+    /// 解析 Apple 型号编号后缀对应的销售地区（如 `MDH74CH/A` -> 中国大陆（国行））
+    static func regionLabel(forPartNumber raw: String) -> String? {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !s.isEmpty else { return nil }
+        let suffixes: [(suffix: String, zh: String, en: String)] = [
+            ("CH/A", "中国大陆（国行）", "China Mainland"),
+            ("ZP/A", "中国香港 / 澳门", "Hong Kong / Macao"),
+            ("TA/A", "中国台湾", "Taiwan"),
+            ("LL/A", "美国", "United States"),
+            ("KH/A", "韩国", "South Korea"),
+            ("J/A", "日本", "Japan"),
+            ("B/A", "英国", "United Kingdom"),
+            ("C/A", "加拿大", "Canada"),
+            ("X/A", "澳大利亚 / 新西兰", "Australia / New Zealand"),
+        ]
+        for entry in suffixes where s.hasSuffix(entry.suffix) {
+            return L10n.t(entry.zh, entry.en)
+        }
+        return nil
+    }
 }
 
 // MARK: - AI 大模型本地可跑性评估（纯函数）
@@ -427,26 +573,38 @@ enum MCAIAdvisor {
 
     static func evaluate(totalMemoryGB: Int, isAppleSilicon: Bool) -> [MCAIModelTier] {
         let budget = usableBudgetGB(totalMemoryGB: totalMemoryGB, isAppleSilicon: isAppleSilicon)
+        // req 为 4-bit 权重 + 基础上下文（约 4K-8K KV Cache）+ 运行时内存开销的保守装载门槛
         let specs: [(id: String, name: String, params: String, quant: String, req: Int, ex: String)] = [
             ("3b", L10n.t("端侧轻量级", "Ultra-Light"), "3B – 4B", "Q4_K_M", 4, "Qwen3-4B / Llama-3.2-3B / Gemma-3-4B"),
             ("7b", L10n.t("日常主力级", "Everyday"), "7B – 9B", "Q4_K_M", 7, "Qwen3-8B / Llama-3.1-8B / DeepSeek-R1-8B"),
             ("14b", L10n.t("高智商甜点级", "Sweet Spot"), "14B – 16B", "Q4_K_M", 12, "Qwen3-14B / DeepSeek-R1-14B / Phi-4-14B"),
             ("32b", L10n.t("专业编码推理级", "Pro Coding"), "27B – 32B", "Q4_K_M", 22, "Qwen3-32B / Qwen2.5-Coder-32B / Gemma-3-27B"),
-            ("70b", L10n.t("旗舰大模型", "Flagship"), "70B – 72B", "Q4_K_M", 46, "Llama-3.3-70B / Qwen3-72B / DeepSeek-R1-70B"),
-            ("moe", L10n.t("超大 MoE / 120B+", "Large MoE"), "120B – 235B", "Q4_K_M", 88, "Qwen3-235B-A22B / Command-A / Mistral-Large"),
+            ("70b", L10n.t("旗舰大模型", "Flagship"), "70B – 72B", "Q4_K_M", 46, "Llama-3.3-70B / Qwen2.5-72B / DeepSeek-R1-70B"),
+            ("120b", L10n.t("大型百亿旗舰", "Large 100B+"), "80B – 123B", "Q4_K_M", 84, "Mistral-Large-123B / Command-A-111B / Qwen3-Coder-Next-80B"),
+            ("235b", L10n.t("超大 MoE（235B）", "Ultra MoE 235B"), "235B (A22B)", "Q4_K_M", 156, "Qwen3-235B-A22B（权重约 142 GB）"),
+            ("671b", L10n.t("满血超大 MoE", "Flagship MoE 671B"), "671B", "Q4_K_M", 420, "DeepSeek-V3 / DeepSeek-R1-671B（权重约 400 GB）"),
         ]
         return specs.map { sp in
             let fit: MCAIFitLevel
             let note: String
-            if budget >= sp.req + 4 {
+            if budget >= sp.req + 8 {
                 fit = .smooth
-                note = L10n.t("留有充足上下文与系统余量，适合长期挂后台使用", "Plenty of headroom for long context and multitasking")
+                note = L10n.t(
+                    "可完整装载且留有上下文余量；实际生成速度取决于内存带宽与活跃参数",
+                    "Fits in memory with context headroom; actual token speed depends on memory bandwidth and active parameters"
+                )
             } else if budget >= sp.req {
                 fit = .tight
-                note = L10n.t("建议关闭大型应用并限制上下文长度（4K–8K）", "Close heavy apps and keep context length modest (4K–8K)")
+                note = L10n.t(
+                    "接近可用内存上限，仅够装载权重与短上下文（4K–8K），建议关闭大型应用",
+                    "Near memory budget limit; fits weights with short context (4K–8K) if heavy apps are closed"
+                )
             } else {
                 fit = .insufficient
-                note = L10n.t("需要约 \(sp.req) GB 可用显存/统一内存（本机可用约 \(budget) GB）", "Needs ~\(sp.req) GB available memory (~\(budget) GB usable here)")
+                note = L10n.t(
+                    "权重与上下文至少需约 \(sp.req) GB 可用内存（本机可用约 \(budget) GB）",
+                    "Needs ~\(sp.req) GB usable memory for weights + context (~\(budget) GB usable here)"
+                )
             }
             return MCAIModelTier(
                 id: sp.id,

@@ -16,16 +16,25 @@ final class MacCheckModel: ObservableObject {
     @Published private(set) var testItems: [String: MCCheckItem] = [:]
     @Published var generatedAt = Date()
     @Published private(set) var history: [MCSavedSnapshot] = []
+    @Published private(set) var hasCompletedFullScan = false
+    @Published var historyLoadError: String?
     @Published var toastMessage: String?
+    @Published var toastTone: DSTone = .success
 
     @Published private(set) var currentBatteryCycles: Int?
     @Published private(set) var currentBatteryHealthPct: Int?
     @Published private(set) var currentSSDWearPct: Int?
 
     private var hasScanned = false
+    private var historyLoaded = false
+    private var scanGeneration = 0
     private var scanTask: Task<Void, Never>?
     private var lastLanguage: String = ConfigStore.shared.config.language
     private var configObserver: NSObjectProtocol?
+
+    var canExportOrSave: Bool {
+        hasCompletedFullScan && !isScanning && profile != nil
+    }
 
     private static var appVersion: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "dev"
@@ -51,8 +60,22 @@ final class MacCheckModel: ObservableObject {
     }
 
     func pageDidAppear() {
-        if history.isEmpty { history = MCHistoryStore.load() }
+        if !historyLoaded { loadHistory() }
         if !hasScanned { rescan() }
+    }
+
+    func loadHistory(from url: URL? = nil) {
+        historyLoaded = true
+        switch MCHistoryStore.loadResult(from: url) {
+        case .loaded(let list):
+            history = list
+            historyLoadError = nil
+        case .notFound:
+            history = []
+            historyLoadError = nil
+        case .failed(let msg):
+            historyLoadError = msg
+        }
     }
 
     func pageDidDisappear() {
@@ -64,6 +87,7 @@ final class MacCheckModel: ObservableObject {
     }
 
     private func stopActiveWork() {
+        scanGeneration += 1
         scanTask?.cancel()
         scanTask = nil
         isScanning = false
@@ -71,36 +95,45 @@ final class MacCheckModel: ObservableObject {
         MCFullscreenPresenter.dismiss()
     }
 
-    func rescan() {
+    func rescan(
+        fastProbe: @Sendable @escaping () -> MacCheckEngine.FastProbeResult = { MacCheckEngine.runFastProbe() },
+        fullProbe: @Sendable @escaping (MacCheckEngine.FastProbeResult) async -> MacCheckEngine.FullProbeResult = { await MacCheckEngine.runFullProbe(reusing: $0) }
+    ) {
         scanTask?.cancel()
+        scanGeneration += 1
+        let gen = scanGeneration
         isScanning = true
         scanTask = Task { [weak self] in
-            guard let self else { return }
-            // Phase 1：亚毫秒级原生探测，首屏瞬间出机型/电池/NVMe SMART/Wi-Fi
+            // Phase 1：亚毫秒级原生探测；仅首轮无完整结果时先行预览，避免复扫期间覆盖旧档案制造混合状态
             let fast = await Task.detached(priority: .userInitiated) {
-                MacCheckEngine.runFastProbe()
+                fastProbe()
             }.value
-            guard !Task.isCancelled else { return }
-            self.profile = fast.profile
-            if self.autoItems.isEmpty {
+            guard let self, !Task.isCancelled, self.scanGeneration == gen else { return }
+            if !self.hasCompletedFullScan {
+                self.profile = fast.profile
                 self.autoItems = fast.items
+                self.currentBatteryCycles = fast.batteryCycles
+                self.currentBatteryHealthPct = fast.batteryHealthPct
+                self.currentSSDWearPct = fast.ssdWearPct
             }
-            self.currentBatteryCycles = fast.batteryCycles
-            self.currentBatteryHealthPct = fast.batteryHealthPct
-            self.currentSSDWearPct = fast.ssdWearPct
 
             // Phase 2：复用 Phase 1 原生结果 + 合并单次 system_profiler 与并发 profiles/defaults
-            let full = await MacCheckEngine.runFullProbe(reusing: fast)
-            guard !Task.isCancelled else { return }
-            self.profile = full.profile
-            self.autoItems = full.items
-            self.currentBatteryCycles = full.batteryCycles
-            self.currentBatteryHealthPct = full.batteryHealthPct
-            self.currentSSDWearPct = full.ssdWearPct
-            self.generatedAt = Date()
-            self.isScanning = false
-            self.hasScanned = true
+            let full = await fullProbe(fast)
+            guard !Task.isCancelled, self.scanGeneration == gen else { return }
+            self.applyFullProbeResult(full)
         }
+    }
+
+    func applyFullProbeResult(_ full: MacCheckEngine.FullProbeResult) {
+        self.profile = full.profile
+        self.autoItems = full.items
+        self.currentBatteryCycles = full.batteryCycles
+        self.currentBatteryHealthPct = full.batteryHealthPct
+        self.currentSSDWearPct = full.ssdWearPct
+        self.generatedAt = Date()
+        self.isScanning = false
+        self.hasScanned = true
+        self.hasCompletedFullScan = true
     }
 
     func recordTestResult(_ item: MCCheckItem) {
@@ -142,9 +175,14 @@ final class MacCheckModel: ObservableObject {
         }
     }
 
+    func primaryItem(for category: MCCategory) -> MCCheckItem? {
+        autoItems
+            .filter { $0.category == category }
+            .max(by: { $0.status.severityRank < $1.status.severityRank })
+    }
+
     func status(for category: MCCategory) -> MCStatus? {
-        let matched = autoItems.filter { $0.category == category }
-        return matched.max(by: { $0.status.severityRank < $1.status.severityRank })?.status
+        primaryItem(for: category)?.status
     }
 
     func items(for category: MCCategory) -> [MCCheckItem] {
@@ -155,8 +193,12 @@ final class MacCheckModel: ObservableObject {
         testItems[kind.resultID]
     }
 
+    var interactiveSummary: MCReportContent.InteractiveSummary {
+        MCReportContent.interactiveSummary(for: currentReport)
+    }
+
     var completedTestCount: Int {
-        MCInteractiveKind.allCases.filter { testItems[$0.resultID] != nil }.count
+        interactiveSummary.tested
     }
 
     var orderedAllItems: [MCCheckItem] {
@@ -173,8 +215,14 @@ final class MacCheckModel: ObservableObject {
         )
     }
 
-    func saveSnapshot() {
-        guard let profile else { return }
+    func saveSnapshot(to url: URL? = nil) {
+        guard canExportOrSave, let profile else { return }
+        if historyLoadError != nil {
+            showToast(L10n.t("历史记录文件异常，为避免覆盖旧数据已暂停写入，请先重新读取或检查文件",
+                             "History file is unreadable; aborting save to avoid overwriting existing data"),
+                      tone: .warning)
+            return
+        }
         let rep = currentReport
         let snap = MCSavedSnapshot(
             id: UUID(),
@@ -187,8 +235,12 @@ final class MacCheckModel: ObservableObject {
             ssdWearPct: currentSSDWearPct,
             report: rep
         )
-        history.insert(snap, at: 0)
-        MCHistoryStore.save(history)
+        let next = [snap] + history
+        guard MCHistoryStore.save(next, to: url) else {
+            showToast(L10n.t("保存历史快照失败，请检查磁盘空间或文件权限", "Failed to save snapshot; check disk space or permissions"), tone: .danger)
+            return
+        }
+        history = next
         showToast(L10n.t("已保存到历史快照", "Snapshot saved to history"))
     }
 
@@ -205,15 +257,20 @@ final class MacCheckModel: ObservableObject {
         }
     }
 
-    func deleteSnapshot(_ id: UUID) {
-        history.removeAll { $0.id == id }
-        MCHistoryStore.save(history)
+    func deleteSnapshot(_ id: UUID, to url: URL? = nil) {
+        let next = history.filter { $0.id != id }
+        guard MCHistoryStore.save(next, to: url) else {
+            showToast(L10n.t("更新历史快照文件失败，未删除该记录", "Failed to update history file; snapshot was kept"), tone: .danger)
+            return
+        }
+        history = next
     }
 
-    private func showToast(_ msg: String) {
+    func showToast(_ msg: String, tone: DSTone = .success) {
         toastMessage = msg
+        toastTone = tone
         Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            try? await Task.sleep(nanoseconds: 2_600_000_000)
             if self?.toastMessage == msg { self?.toastMessage = nil }
         }
     }
@@ -231,7 +288,7 @@ struct MacCheckPage: View {
                              "Offline hardware inspection, NVMe SMART wear, MDM checks and interactive tests")
         ) {
             if let toast = model.toastMessage {
-                DSChip(toast, tone: .success, icon: "check")
+                DSChip(toast, tone: model.toastTone, icon: model.toastTone == .success ? "check" : "triangle-alert")
             }
             DSButton(model.isScanning ? L10n.t("检测中…", "Scanning…") : L10n.t("重新检测", "Rescan"),
                      icon: "refresh-cw", kind: .ghost) {
@@ -242,10 +299,17 @@ struct MacCheckPage: View {
             DSButton(L10n.t("保存快照", "Save Snapshot"), icon: "save", kind: .secondary) {
                 model.saveSnapshot()
             }
-            .disabled(model.isScanning || model.profile == nil)
+            .disabled(!model.canExportOrSave)
 
-            MCExportMenuButton(disabled: model.profile == nil) { format in
-                MCReportExporter.export(model.currentReport, format: format)
+            MCExportMenuButton(disabled: !model.canExportOrSave) { format in
+                MCReportExporter.export(model.currentReport, format: format) { result in
+                    switch result {
+                    case .success:
+                        model.showToast(L10n.t("报告已导出", "Report exported"), tone: .success)
+                    case .failure(let err):
+                        model.showToast(L10n.t("导出失败：\(err.localizedDescription)", "Export failed: \(err.localizedDescription)"), tone: .danger)
+                    }
+                }
             }
         } pinned: {
             HStack(spacing: 12) {
@@ -280,14 +344,20 @@ struct MacCheckPage: View {
 
         let risks = model.currentReport.criticalRisks
         if !risks.isEmpty {
+            let hasCritical = risks.contains(where: { $0.status == .critical })
             VStack(alignment: .leading, spacing: 8) {
-                DSSectionHeader(L10n.t("高风险项 · 请优先核查", "Critical Warnings · Read First"))
+                DSSectionHeader(hasCritical
+                    ? L10n.t("高风险项 · 请优先核查", "Critical Warnings · Read First")
+                    : L10n.t("过户与风险提示", "Transfer & Risk Notices"))
                 VStack(spacing: 8) {
                     ForEach(risks) { item in
+                        let isCrit = item.status == .critical
+                        let accentColor = isCrit ? DS.danger : DS.warning
+                        let softBg = isCrit ? DS.dangerSoft : DS.warningSoft
                         HStack(alignment: .top, spacing: 10) {
-                            Icon("shield-alert", size: 16, color: DS.danger).padding(.top, 2)
+                            Icon(isCrit ? "shield-alert" : "triangle-alert", size: 16, color: accentColor).padding(.top, 2)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(item.title).font(DS.font(13, .semibold)).foregroundStyle(DS.danger)
+                                Text(item.title).font(DS.font(13, .semibold)).foregroundStyle(accentColor)
                                 Text(item.riskNotice ?? item.summary)
                                     .font(DS.caption).foregroundStyle(DS.text2)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -295,8 +365,8 @@ struct MacCheckPage: View {
                             Spacer()
                         }
                         .padding(14)
-                        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(DS.dangerSoft))
-                        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(DS.danger.opacity(0.35), lineWidth: 1))
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(softBg))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(accentColor.opacity(0.35), lineWidth: 1))
                     }
                 }
             }
@@ -313,8 +383,9 @@ struct MacCheckPage: View {
             VStack(spacing: 0) {
                 ForEach(Array(MCCategory.autoCategories.enumerated()), id: \.element.id) { idx, cat in
                     if idx > 0 { DSDivider(inset: 16) }
-                    let st = model.status(for: cat)
-                    let summary = model.items(for: cat).first?.summary ?? (model.isScanning ? L10n.t("探测中…", "Probing…") : "—")
+                    let primary = model.primaryItem(for: cat)
+                    let st = primary?.status
+                    let summary = primary?.summary ?? (model.isScanning ? L10n.t("探测中…", "Probing…") : "—")
                     Button {
                         model.selectedCategory = cat
                         model.tab = .system
@@ -347,8 +418,7 @@ struct MacCheckPage: View {
         // 交互测试速览
         VStack(alignment: .leading, spacing: 8) {
             DSSectionHeader(L10n.t("硬件交互测试", "Interactive Hardware Tests")) {
-                Text(L10n.t("已完成 \(model.completedTestCount) / \(MCInteractiveKind.allCases.count)",
-                            "\(model.completedTestCount) / \(MCInteractiveKind.allCases.count) completed"))
+                Text(model.interactiveSummary.compactText())
                     .font(DS.small).foregroundStyle(DS.muted)
             }
             let cols = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
@@ -691,7 +761,17 @@ struct MacCheckPage: View {
 
     @ViewBuilder
     private var historyContent: some View {
-        if model.history.isEmpty {
+        if let err = model.historyLoadError {
+            DSEmptyState(
+                icon: "triangle-alert",
+                title: L10n.t("读取历史快照失败", "Failed to Load History"),
+                message: err,
+                actionTitle: L10n.t("重新读取", "Retry")
+            ) {
+                model.loadHistory()
+            }
+            .dsCardBackground()
+        } else if model.history.isEmpty {
             DSEmptyState(
                 icon: "history",
                 title: L10n.t("暂无历史快照", "No Saved Snapshots"),
@@ -737,13 +817,25 @@ struct MacCheckPage: View {
                                 }
                                 Spacer()
                                 DSButton("PNG", icon: "image", kind: .ghost) {
-                                    MCReportExporter.export(snap.report, format: .png)
+                                    MCReportExporter.export(snap.report, format: .png) { res in
+                                        if case .failure(let err) = res {
+                                            model.showToast(L10n.t("导出失败：\(err.localizedDescription)", "Export failed: \(err.localizedDescription)"), tone: .danger)
+                                        }
+                                    }
                                 }
                                 DSButton("PDF", icon: "file-text", kind: .ghost) {
-                                    MCReportExporter.export(snap.report, format: .pdf)
+                                    MCReportExporter.export(snap.report, format: .pdf) { res in
+                                        if case .failure(let err) = res {
+                                            model.showToast(L10n.t("导出失败：\(err.localizedDescription)", "Export failed: \(err.localizedDescription)"), tone: .danger)
+                                        }
+                                    }
                                 }
                                 DSButton("MD", icon: "code", kind: .ghost) {
-                                    MCReportExporter.export(snap.report, format: .markdown)
+                                    MCReportExporter.export(snap.report, format: .markdown) { res in
+                                        if case .failure(let err) = res {
+                                            model.showToast(L10n.t("导出失败：\(err.localizedDescription)", "Export failed: \(err.localizedDescription)"), tone: .danger)
+                                        }
+                                    }
                                 }
                                 DSIconButton("trash-2", tint: DS.danger, help: L10n.t("删除快照", "Delete")) {
                                     model.deleteSnapshot(snap.id)

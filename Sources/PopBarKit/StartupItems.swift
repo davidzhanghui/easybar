@@ -36,6 +36,8 @@ enum StartupToggleResult: Equatable {
     case permissionDenied
     /// 用户取消了系统管理员密码授权
     case cancelled
+    /// 等待管理员执行超时，后台结果未知
+    case timedOut(String)
     /// 其它执行错误
     case failure(String)
 }
@@ -61,6 +63,12 @@ enum StartupTrigger: Equatable, Hashable {
 /// 传统 LaunchAgent（免密）与系统级 LaunchDaemon（管理员提权）使用 `launchctl enable/disable` 开关，不改写第三方 plist；
 /// macOS 13+ 系统设置（BTM）管辖的应用内嵌服务或已禁用项展示真实状态并可直达系统设置。
 struct StartupItem: Identifiable, Equatable {
+    enum BTMStatus: Equatable {
+        case unverified
+        case allowed
+        case disallowed
+    }
+
     let id: String
     let label: String
     let displayName: String
@@ -68,6 +76,7 @@ struct StartupItem: Identifiable, Equatable {
     let path: String
     var enabled: Bool
     var btmDisallowed: Bool
+    var btmStatus: BTMStatus
     let systemLevel: Bool
     var managedBySystemSettings: Bool
     let targetsBackgroundSession: Bool
@@ -92,6 +101,7 @@ struct StartupItem: Identifiable, Equatable {
         path: String,
         enabled: Bool,
         btmDisallowed: Bool,
+        btmStatus: BTMStatus? = nil,
         systemLevel: Bool,
         managedBySystemSettings: Bool,
         targetsBackgroundSession: Bool,
@@ -112,6 +122,7 @@ struct StartupItem: Identifiable, Equatable {
         self.path = path
         self.enabled = enabled
         self.btmDisallowed = btmDisallowed
+        self.btmStatus = btmStatus ?? (btmDisallowed ? .disallowed : .allowed)
         self.systemLevel = systemLevel
         self.managedBySystemSettings = managedBySystemSettings
         self.targetsBackgroundSession = targetsBackgroundSession
@@ -129,14 +140,16 @@ struct StartupItem: Identifiable, Equatable {
     /// 结合 launchctl 覆盖表与 BTM 禁止状态的最终生效状态
     var effectiveEnabled: Bool { enabled && !btmDisallowed }
 
+    var isBTMUnverified: Bool { btmStatus == .unverified }
+
     /// 系统级传统 LaunchDaemon 通过管理员提权调用 `launchctl enable/disable system/<label>` 开关
     var requiresAdminToggle: Bool {
-        systemLevel && kind == .launchDaemon && !managedBySystemSettings && !btmDisallowed && !broken
+        systemLevel && kind == .launchDaemon && btmStatus == .allowed && !managedBySystemSettings && !btmDisallowed && !broken
     }
 
     /// 是否允许直接在 PopBar 内切换（用户登录项 / 本应用登录项 / 传统 LaunchAgent / 可提权的 LaunchDaemon）
     var canToggle: Bool {
-        !managedBySystemSettings && !btmDisallowed && !broken && (!systemLevel || kind == .launchAgent || requiresAdminToggle)
+        btmStatus == .allowed && !managedBySystemSettings && !btmDisallowed && !broken && (!systemLevel || kind == .launchAgent || requiresAdminToggle)
     }
 
     /// 是否允许作为损坏的用户级传统代理移入废纸篓
@@ -158,8 +171,10 @@ struct StartupGroup: Identifiable, Equatable {
     var isExpandable: Bool { items.count > 1 }
     var systemItemCount: Int { items.filter(\.systemLevel).count }
     var effectiveEnabled: Bool { items.contains(where: \.effectiveEnabled) }
+    var anyDisabled: Bool { items.contains { !$0.effectiveEnabled } }
     var allBtmDisallowed: Bool { !items.isEmpty && items.allSatisfy(\.btmDisallowed) }
     var anyBtmDisallowed: Bool { items.contains(where: \.btmDisallowed) }
+    var anyBTMUnverified: Bool { items.contains(where: \.isBTMUnverified) }
     var anyRunning: Bool { items.contains { $0.runningPID != nil } }
     var anyBroken: Bool { items.contains(where: \.broken) }
     var canToggleGroup: Bool { !items.isEmpty && items.allSatisfy(\.canToggle) }
@@ -299,16 +314,65 @@ enum StartupItems {
     private static func resolveScriptPath(executable: String, args: [String], workingDirectory: String?) -> String? {
         let exeName = (executable as NSString).lastPathComponent.lowercased()
         guard interpreterNames.contains(exeName), args.count > 1 else { return nil }
-        for arg in args.dropFirst() {
-            if arg.hasPrefix("-") { continue }
+
+        let shellNames: Set<String> = ["sh", "bash", "zsh", "dash", "ksh"]
+        let isShell = shellNames.contains(exeName)
+        let isPython = exeName == "python" || exeName == "python3"
+
+        var i = 1
+        var afterDoubleDash = false
+        while i < args.count {
+            let arg = args[i]
+            if !afterDoubleDash {
+                if arg == "--" {
+                    afterDoubleDash = true
+                    i += 1
+                    continue
+                }
+                if arg.hasPrefix("--") {
+                    if exeName == "node" && (arg == "--eval" || arg == "--print" || arg.hasPrefix("--eval=") || arg.hasPrefix("--print=")) {
+                        return nil
+                    }
+                    if exeName == "node" && (arg == "--require" || arg == "--loader" || arg == "--import") {
+                        i += 2
+                        continue
+                    }
+                    i += 1
+                    continue
+                }
+                if arg.hasPrefix("-"), arg.count > 1 {
+                    let chars = Set(arg.dropFirst())
+                    if isShell {
+                        if chars.contains("c") || chars.contains("s") { return nil }
+                        if arg == "-o" || arg == "+o" { i += 2; continue }
+                    } else if isPython {
+                        if chars.contains("c") || chars.contains("m") { return nil }
+                        if arg == "-W" || arg == "-X" { i += 2; continue }
+                    } else {
+                        if chars.contains("e") || chars.contains("E") || (exeName == "node" && chars.contains("p")) {
+                            return nil
+                        }
+                        if (exeName == "osascript" && arg == "-l") || (exeName == "node" && arg == "-r") {
+                            i += 2
+                            continue
+                        }
+                    }
+                    i += 1
+                    continue
+                }
+            }
+
+            // 到达第一个位置参数：仅当其明确为脚本路径（/ ~ ./ ../ 或在有效 WorkingDirectory 下）才作为脚本文件检查
             var candidate = (arg as NSString).expandingTildeInPath
-            if !candidate.hasPrefix("/"), let wd = workingDirectory, !wd.isEmpty {
-                candidate = ((wd as NSString).expandingTildeInPath as NSString).appendingPathComponent(candidate)
+            let hasExplicitPathShape = candidate.hasPrefix("/") || arg.hasPrefix("~") || arg.hasPrefix("./") || arg.hasPrefix("../")
+            if !candidate.hasPrefix("/") {
+                if let wd = workingDirectory, !wd.isEmpty, hasExplicitPathShape || arg.contains("/") {
+                    candidate = ((wd as NSString).expandingTildeInPath as NSString).appendingPathComponent(candidate)
+                } else {
+                    return nil
+                }
             }
-            if candidate.hasPrefix("/") {
-                return (candidate as NSString).standardizingPath
-            }
-            break
+            return candidate.hasPrefix("/") ? (candidate as NSString).standardizingPath : nil
         }
         return nil
     }
@@ -572,6 +636,7 @@ enum StartupItems {
                     path: full,
                     enabled: !disabled,
                     btmDisallowed: false,
+                    btmStatus: .unverified,
                     systemLevel: d.system,
                     managedBySystemSettings: false,
                     targetsBackgroundSession: info.targetsBackgroundSession,
@@ -649,55 +714,89 @@ enum StartupItems {
         var merged = baseItems
         var matchedPaths = Set<String>()
         var matchedLabels = Set<String>()
+        var usedRecordIndices = Set<Int>()
+        var matchedItemIndices = Set<Int>()
 
-        // 先匹配并修正已扫描到的传统 plist 项
+        func applyMatchedRecord(_ rec: BTMRecord, at index: Int) {
+            let knownParent = resolveKnownParent(for: rec, in: btm)
+            let assocApp = (merged[index].sourceAppPath == nil && !rec.associatedBundleIDs.isEmpty)
+                ? resolveSourceApp(bundleIDs: rec.associatedBundleIDs, executablePath: rec.executablePath, plistPath: merged[index].path)
+                : (name: nil, path: nil)
+            let srcName = merged[index].sourceAppName ?? knownParent.appName ?? assocApp.name
+            let srcPath = merged[index].sourceAppPath ?? knownParent.appPath ?? assocApp.path
+            let dev = merged[index].developerName ?? rec.developerName
+            let programPath = merged[index].program ?? rec.executablePath
+            let friendlyDisplay: String = {
+                if knownParent.id == nil {
+                    if let recName = rec.name, !recName.isEmpty, recName != merged[index].label { return recName }
+                    if let prog = programPath, !prog.isEmpty {
+                        let exe = (prog as NSString).lastPathComponent
+                        if !exe.isEmpty { return exe }
+                    }
+                }
+                return merged[index].displayName
+            }()
+            merged[index] = StartupItem(
+                id: merged[index].id,
+                label: merged[index].label,
+                displayName: friendlyDisplay,
+                kind: merged[index].kind,
+                path: merged[index].path,
+                enabled: merged[index].enabled,
+                btmDisallowed: rec.isDisallowed,
+                btmStatus: rec.isDisallowed ? .disallowed : .allowed,
+                systemLevel: merged[index].systemLevel,
+                managedBySystemSettings: merged[index].managedBySystemSettings,
+                targetsBackgroundSession: merged[index].targetsBackgroundSession,
+                program: programPath,
+                sourceAppName: srcName,
+                sourceAppPath: srcPath,
+                developerName: dev,
+                trigger: merged[index].trigger,
+                runningPID: merged[index].runningPID ?? runningPIDs[merged[index].label],
+                broken: merged[index].broken,
+                btmParentID: knownParent.id,
+                btmParentName: knownParent.name
+            )
+            if let p = rec.urlPath { matchedPaths.insert((p as NSString).standardizingPath) }
+            matchedLabels.insert(rec.strippedIdentifier)
+        }
+
+        // 第一轮：优先全量按标准化路径精确匹配，防止同 Label 不同域抢占匹配
         for i in merged.indices {
             let itemPath = (merged[i].path as NSString).standardizingPath
-            if let rec = orderedRecords.first(where: { r in
-                if let p = r.urlPath, (p as NSString).standardizingPath == itemPath { return true }
-                return (r.type == .legacyAgent || r.type == .legacyDaemon) && r.strippedIdentifier == merged[i].label
+            if let recIdx = orderedRecords.indices.first(where: { idx in
+                guard !usedRecordIndices.contains(idx) else { return false }
+                guard let p = orderedRecords[idx].urlPath else { return false }
+                return (p as NSString).standardizingPath == itemPath
             }) {
-                let knownParent = resolveKnownParent(for: rec, in: btm)
-                let assocApp = (merged[i].sourceAppPath == nil && !rec.associatedBundleIDs.isEmpty)
-                    ? resolveSourceApp(bundleIDs: rec.associatedBundleIDs, executablePath: rec.executablePath, plistPath: merged[i].path)
-                    : (name: nil, path: nil)
-                let srcName = merged[i].sourceAppName ?? knownParent.appName ?? assocApp.name
-                let srcPath = merged[i].sourceAppPath ?? knownParent.appPath ?? assocApp.path
-                let dev = merged[i].developerName ?? rec.developerName
-                let programPath = merged[i].program ?? rec.executablePath
-                let friendlyDisplay: String = {
-                    if knownParent.id == nil {
-                        if let recName = rec.name, !recName.isEmpty, recName != merged[i].label { return recName }
-                        if let prog = programPath, !prog.isEmpty {
-                            let exe = (prog as NSString).lastPathComponent
-                            if !exe.isEmpty { return exe }
-                        }
-                    }
-                    return merged[i].displayName
-                }()
-                merged[i] = StartupItem(
-                    id: merged[i].id,
-                    label: merged[i].label,
-                    displayName: friendlyDisplay,
-                    kind: merged[i].kind,
-                    path: merged[i].path,
-                    enabled: merged[i].enabled,
-                    btmDisallowed: rec.isDisallowed,
-                    systemLevel: merged[i].systemLevel,
-                    managedBySystemSettings: merged[i].managedBySystemSettings,
-                    targetsBackgroundSession: merged[i].targetsBackgroundSession,
-                    program: programPath,
-                    sourceAppName: srcName,
-                    sourceAppPath: srcPath,
-                    developerName: dev,
-                    trigger: merged[i].trigger,
-                    runningPID: merged[i].runningPID ?? runningPIDs[merged[i].label],
-                    broken: merged[i].broken,
-                    btmParentID: knownParent.id,
-                    btmParentName: knownParent.name
-                )
-                if let p = rec.urlPath { matchedPaths.insert((p as NSString).standardizingPath) }
-                matchedLabels.insert(rec.strippedIdentifier)
+                usedRecordIndices.insert(recIdx)
+                matchedItemIndices.insert(i)
+                applyMatchedRecord(orderedRecords[recIdx], at: i)
+            }
+        }
+
+        // 第二轮：仅对未精确路径命中的条目，按严格类型对应（Agent/Daemon 不互串）且不与另一路径冲突兜底匹配 Label
+        for i in merged.indices where !matchedItemIndices.contains(i) {
+            let item = merged[i]
+            let itemPath = (item.path as NSString).standardizingPath
+            if let recIdx = orderedRecords.indices.first(where: { idx in
+                guard !usedRecordIndices.contains(idx) else { return false }
+                let r = orderedRecords[idx]
+                let typeMatches = (item.kind == .launchAgent && r.type == .legacyAgent)
+                    || (item.kind == .launchDaemon && r.type == .legacyDaemon)
+                guard typeMatches, r.strippedIdentifier == item.label else { return false }
+                if let p = r.urlPath, !p.isEmpty, (p as NSString).standardizingPath != itemPath {
+                    return false
+                }
+                return true
+            }) {
+                usedRecordIndices.insert(recIdx)
+                matchedItemIndices.insert(i)
+                applyMatchedRecord(orderedRecords[recIdx], at: i)
+            } else {
+                // BTM 中未出现该传统服务（未禁止），标记为已核验允许
+                merged[i].btmStatus = merged[i].btmDisallowed ? .disallowed : .allowed
             }
         }
 
@@ -904,6 +1003,8 @@ enum StartupItems {
                 return .success(immediate: false)
             case .cancelled:
                 return .cancelled
+            case .timedOut(let msg):
+                return .timedOut(msg)
             case .failure(let msg):
                 return .failure(msg)
             }
@@ -1053,6 +1154,89 @@ enum StartupItems {
             return .success(immediate: true)
         } catch {
             return .failure(error.localizedDescription)
+        }
+    }
+
+    enum RemoveBrokenResult: Equatable {
+        case removed(bootoutWarning: String?)
+        case repairedOrChanged(String)
+        case invalidTarget(String)
+        case failed(String)
+    }
+
+    static func parseLaunchctlPrintPath(_ output: String) -> String? {
+        for rawLine in output.split(whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.hasPrefix("path = ") {
+                let p = String(line.dropFirst("path = ".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                return p.isEmpty ? nil : (p as NSString).standardizingPath
+            }
+        }
+        return nil
+    }
+
+    static func isUserLaunchAgentPath(_ path: String, userHome: String = NSHomeDirectory()) -> Bool {
+        let stdPath = (path as NSString).standardizingPath
+        let stdDir = ((userHome as NSString).appendingPathComponent("Library/LaunchAgents") as NSString).standardizingPath
+        return stdPath.hasPrefix(stdDir + "/") && stdPath.hasSuffix(".plist")
+    }
+
+    /// 清理损坏的传统用户级 LaunchAgent：执行前二次核对文件身份、当前损坏状态与已加载服务来源，
+    /// 确认仍为同一损坏服务时才卸载并移入废纸篓，分别汇报卸载与移入结果。
+    static func removeBrokenWithVerification(
+        _ item: StartupItem,
+        userHome: String = NSHomeDirectory(),
+        parsePlist: (String) -> Plist? = StartupItems.parse,
+        fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
+        isInstalled: (String) -> Bool = { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil },
+        runCommand: (String, [String], TimeInterval) -> ShellRun.Result = { ShellRun.run($0, $1, timeout: $2) },
+        trash: (URL) -> Result<URL?, Error> = StartupItems.trashFile
+    ) -> RemoveBrokenResult {
+        guard !item.systemLevel, !item.managedBySystemSettings, item.kind == .launchAgent else {
+            return .invalidTarget(L10n.t("仅支持清理用户级传统 LaunchAgent", "Only user LaunchAgents can be removed"))
+        }
+        let stdPath = (item.path as NSString).standardizingPath
+        guard isUserLaunchAgentPath(stdPath, userHome: userHome), fileExists(stdPath) else {
+            return .repairedOrChanged(L10n.t("目标 plist 文件已不存在或路径已变更，请刷新列表", "Plist no longer exists or path changed; please refresh"))
+        }
+        guard let latestPlist = parsePlist(stdPath), latestPlist.label == item.label else {
+            return .repairedOrChanged(L10n.t("启动项配置已变更，请刷新后重新核对", "Startup item plist changed; refresh and verify again"))
+        }
+        guard isBroken(latestPlist, fileExists: fileExists, isInstalled: isInstalled) else {
+            return .repairedOrChanged(L10n.t("该启动项对应的程序或应用已恢复存在，未执行移除", "Target executable or app is now present; removal aborted"))
+        }
+
+        var bootoutWarning: String? = nil
+        if isSafeLaunchdLabel(latestPlist.label) {
+            let domain = latestPlist.targetsBackgroundSession ? "user/\(getuid())" : "gui/\(getuid())"
+            let target = "\(domain)/\(latestPlist.label)"
+            let printRes = runCommand("/bin/launchctl", ["print", target], 10)
+            let loadedPath = printRes.status == 0 ? parseLaunchctlPrintPath(printRes.out) : nil
+            if printRes.status == 0 {
+                if let loadedPath, loadedPath != stdPath {
+                    bootoutWarning = L10n.t(
+                        "内存中同名服务来自 \(loadedPath)，已跳过卸载以免停掉有效服务",
+                        "Loaded service with the same label points to \(loadedPath); skipped bootout"
+                    )
+                } else if loadedPath == stdPath {
+                    let bootRes = runCommand("/bin/launchctl", ["bootout", target], 10)
+                    if bootRes.status != 0 {
+                        let msg = bootRes.err.trimmingCharacters(in: .whitespacesAndNewlines)
+                        bootoutWarning = msg.isEmpty ? L10n.t("launchctl 卸载返回异常", "launchctl bootout returned non-zero status") : msg
+                    }
+                }
+            }
+        }
+
+        switch trash(URL(fileURLWithPath: stdPath)) {
+        case .success:
+            return .removed(bootoutWarning: bootoutWarning)
+        case .failure(let err):
+            let trashErr = trashErrorReason(for: err)
+            if let bootoutWarning {
+                return .failed(L10n.t("\(trashErr)（且卸载提示：\(bootoutWarning)）", "\(trashErr) (bootout: \(bootoutWarning))"))
+            }
+            return .failed(trashErr)
         }
     }
 

@@ -398,5 +398,11 @@ void cm_read_system_info(CMSystemInfo *out) {
     if (sysctl_int("hw.nperflevels") >= 2) {
         out->pcores = sysctl_int("hw.perflevel0.logicalcpu");
         out->ecores = sysctl_int("hw.perflevel1.logicalcpu");
+        size_t plen = sizeof out->pcore_name;
+        if (sysctlbyname("hw.perflevel0.name", out->pcore_name, &plen, NULL, 0) != 0) out->pcore_name[0] = 0;
+        out->pcore_name[sizeof out->pcore_name - 1] = 0;
+        size_t elen = sizeof out->ecore_name;
+        if (sysctlbyname("hw.perflevel1.name", out->ecore_name, &elen, NULL, 0) != 0) out->ecore_name[0] = 0;
+        out->ecore_name[sizeof out->ecore_name - 1] = 0;
     }
 }

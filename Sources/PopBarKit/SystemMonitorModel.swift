@@ -1,4 +1,5 @@
 import CMetrics
+import CoreWLAN
 import Foundation
 import Combine
 import PopBarCore
@@ -32,6 +33,23 @@ struct ProcessRow: Identifiable, Equatable {
     let memoryBytes: UInt64
     let cpuPercent: Double
     let powerScore: Double
+    let startKey: UInt64?
+
+    init(
+        pid: Int,
+        name: String,
+        memoryBytes: UInt64,
+        cpuPercent: Double,
+        powerScore: Double,
+        startKey: UInt64? = nil
+    ) {
+        self.pid = pid
+        self.name = name
+        self.memoryBytes = memoryBytes
+        self.cpuPercent = cpuPercent
+        self.powerScore = powerScore
+        self.startKey = startKey
+    }
 }
 
 struct FanReading: Equatable {
@@ -49,6 +67,8 @@ struct StatusSnapshot: Equatable {
     var cpuBrand: String = ""
     var pCores: Int = 0
     var eCores: Int = 0
+    var pCoreLabel: String? = nil
+    var eCoreLabel: String? = nil
     var cpuWatts: Double = 0
     /// 有真实功耗来源才显示瓦数,否则隐藏而不是显示 0W
     var hasCPUPower = false
@@ -102,10 +122,12 @@ struct StatusSnapshot: Equatable {
     var netDown: Double = 0
     var netUp: Double = 0
     var netIface: String = ""
-    var isWifi: Bool = true
+    var netActiveCount: Int = 0
+    var isWifi: Bool = false
     var netRxTotal: UInt64 = 0
     var netTxTotal: UInt64 = 0
     var groups: [ProcessGroup] = []
+    var hasProcCPUSample: Bool = false
     var topPowerName: String = "—"
     var health = HealthReport(score: 100, band: L10n.t("很好", "Excellent"), factors: [])
     var thermalState: Int = 0
@@ -136,7 +158,13 @@ private final class MonitorSampler: @unchecked Sendable {
         var elapsedSec: Double
         var info: CMSystemInfo?          // 仅第一次非 nil
         var groups: [ProcessGroup]?      // nil = 本轮没采进程
+        var hasProcCPUSample: Bool
         var slow: Bool
+    }
+
+    private struct ProcIdentity: Hashable {
+        let pid: Int
+        let startKey: UInt64
     }
 
     private let queue = DispatchQueue(label: "popbar.monitor.sampler", qos: .utility)
@@ -144,9 +172,10 @@ private final class MonitorSampler: @unchecked Sendable {
     private var ptr: OpaquePointer?
     private var invalidated = false
     private var infoSent = false
-    private var prevCPU: [Int: UInt64] = [:]
+    private var prevCPU: [ProcIdentity: UInt64] = [:]
     private var prevProcAt: Date?
-    private var pathCache: [Int: String?] = [:]
+    private var pathCache: [ProcIdentity: String?] = [:]
+    private var hadPrevProcs = false
 
     init() {
         rawBuf = .allocate(capacity: 1)
@@ -194,38 +223,51 @@ private final class MonitorSampler: @unchecked Sendable {
         guard cm_sampler_poll_ex(ptr, rawBuf, flags) == 0 else { return nil }
 
         var groups: [ProcessGroup]?
+        var procCPUSampled = false
         if procs {
             let now = Date()
             var rows: [ProcessRow] = []
-            var newCPU: [Int: UInt64] = [:]
-            let procElapsed = prevProcAt.map { now.timeIntervalSince($0) } ?? 1.0
+            var newCPU: [ProcIdentity: UInt64] = [:]
+            let procElapsed = prevProcAt.map { now.timeIntervalSince($0) } ?? 0
+            let maxCPU = 100.0 * Double(max(1, ProcessInfo.processInfo.activeProcessorCount))
             let procsPtr = UnsafePointer(rawBuf.pointer(to: \.procs)!)
+            var paths: [Int: String] = [:]
+            var newCache: [ProcIdentity: String?] = [:]
+            procCPUSampled = hadPrevProcs && procElapsed > 0.05
+
             for p in copyProcs(procsPtr) {
-                newCPU[p.pid] = p.cpu_ns
+                let sk = LibProc.startKey(p.pid)
                 let dns: Double
-                if let prev = prevCPU[p.pid], procElapsed > 0.05, p.cpu_ns >= prev {
-                    dns = Double(p.cpu_ns - prev)
+                if let sk {
+                    let ident = ProcIdentity(pid: p.pid, startKey: sk)
+                    newCPU[ident] = p.cpu_ns
+                    if procCPUSampled, let prev = prevCPU[ident], p.cpu_ns >= prev {
+                        dns = Double(p.cpu_ns - prev)
+                    } else {
+                        dns = 0
+                    }
+                    let path = pathCache[ident] ?? LibProc.path(p.pid)
+                    newCache[ident] = path
+                    if let path { paths[p.pid] = path }
                 } else {
                     dns = 0
+                    if let path = LibProc.path(p.pid) {
+                        paths[p.pid] = path
+                    }
                 }
-                let cpuPct = min(100, 100.0 * dns / (procElapsed * 1e9))
+                let cpuPct = procCPUSampled ? min(maxCPU, 100.0 * dns / (procElapsed * 1e9)) : 0
                 rows.append(ProcessRow(
                     pid: p.pid,
                     name: p.name,
                     memoryBytes: p.phys_footprint,
                     cpuPercent: cpuPct,
-                    powerScore: cpuPct
+                    powerScore: cpuPct,
+                    startKey: sk
                 ))
             }
             prevCPU = newCPU
             prevProcAt = now
-            var paths: [Int: String] = [:]
-            var newCache: [Int: String?] = [:]
-            for r in rows {
-                let p = pathCache[r.pid] ?? LibProc.path(r.pid)
-                newCache[r.pid] = p
-                if let p { paths[r.pid] = p }
-            }
+            hadPrevProcs = true
             pathCache = newCache
             groups = ProcessGrouping.group(rows, paths: paths)
         }
@@ -245,6 +287,7 @@ private final class MonitorSampler: @unchecked Sendable {
             elapsedSec: rawBuf.pointer(to: \.elapsed_sec)!.pointee,
             info: info,
             groups: groups,
+            hasProcCPUSample: procCPUSampled,
             slow: slow
         )
     }
@@ -313,7 +356,9 @@ final class SystemMonitorModel: ObservableObject {
 
     func terminateDetail(force: Bool) {
         guard let g = detailGroup else { return }
-        let r = SystemMonitorActions.terminate(g, force: force, expectedStart: detail?.startKeys)
+        // 使用打开详情时采样的 startKeys 校验全部成员，防止确认期间 PID 复用或详情刷新引入未知新成员
+        let expected = detail?.startKeys ?? g.memberStartKeys
+        let r = SystemMonitorActions.terminate(g, force: force, expectedStart: expected)
         detailFailed = !(r == .done || r == .cancelled)
         switch r {
         case .cancelled: detailMessage = nil
@@ -339,9 +384,12 @@ final class SystemMonitorModel: ObservableObject {
     private var cpuTempHist: [(Date, Double)] = []
     private var gpuTempHist: [(Date, Double)] = []
     private var display = StatusSnapshot()
+    private var wifiIfaceName: String?
 
     func start() {
         guard !running else { return }
+        resetRateBaselines()
+        wifiIfaceName = CWWiFiClient.shared().interface()?.interfaceName
         running = true
         sampler = MonitorSampler()
         task = Task { [weak self] in
@@ -362,6 +410,24 @@ final class SystemMonitorModel: ObservableObject {
         lastPoll = nil
         lastProc = nil
         lastSlow = nil
+        resetRateBaselines()
+    }
+
+    private func resetRateBaselines() {
+        fallbackDiskDelta = 0
+        prevDiskIO = 0
+        haveDiskIO = false
+        prevDiskRead = 0
+        prevDiskWrite = 0
+        haveDiskBytes = false
+        prevRx = 0
+        prevTx = 0
+        haveNet = false
+        display.netDown = 0
+        display.netUp = 0
+        display.diskRead = 0
+        display.diskWrite = 0
+        display.hasProcCPUSample = false
     }
 
     private func tick() async {
@@ -386,6 +452,10 @@ final class SystemMonitorModel: ObservableObject {
             next.cpuBrand = cChars(info.cpu_brand).trimmingCharacters(in: .whitespaces)
             next.pCores = Int(info.pcores)
             next.eCores = Int(info.ecores)
+            let pLab = cChars(info.pcore_name).trimmingCharacters(in: .whitespaces)
+            let eLab = cChars(info.ecore_name).trimmingCharacters(in: .whitespaces)
+            next.pCoreLabel = pLab.isEmpty ? nil : pLab
+            next.eCoreLabel = eLab.isEmpty ? nil : eLab
         }
         let cpu = blend(display.cpuPercent, r.cpu.package_percent)
         next.cpuPercent = cpu
@@ -457,14 +527,17 @@ final class SystemMonitorModel: ObservableObject {
         next.diskTotal = r.disk.total_bytes
         next.diskAvail = r.disk.available_important
         next.netIface = cChars(r.net.iface)
-        next.isWifi = r.net.is_wifi != 0
+        next.netActiveCount = Int(r.net.active_iface_count)
+        next.isWifi = !next.netIface.isEmpty && wifiIfaceName == next.netIface
 
-        let elapsed = r.elapsedSec > 0.05 ? r.elapsedSec : 0.5
-        if haveNet, elapsed >= 0.5 {
-            let dr = Double(r.net.rx_bytes &- prevRx) / elapsed
-            let dt = Double(r.net.tx_bytes &- prevTx) / elapsed
-            next.netDown = max(0, dr)
-            next.netUp = max(0, dt)
+        // 仅在存在有效采样间隔时计算速率，首帧或切回后只建立基线，防止把离开期间的累计值压进首帧速率
+        let validInterval = r.elapsedSec > 0.05
+        if validInterval && haveNet && r.net.has_delta != 0 {
+            next.netDown = Double(r.net.rx_delta) / r.elapsedSec
+            next.netUp = Double(r.net.tx_delta) / r.elapsedSec
+        } else {
+            next.netDown = 0
+            next.netUp = 0
         }
         prevRx = r.net.rx_bytes
         prevTx = r.net.tx_bytes
@@ -476,29 +549,37 @@ final class SystemMonitorModel: ObservableObject {
         var diskDelta: UInt64 = 0
         let dRead = r.disk.read_bytes, dWrite = r.disk.write_bytes
         if dRead > 0 || dWrite > 0 {
-            if haveDiskBytes, dRead >= prevDiskRead, dWrite >= prevDiskWrite, elapsed >= 0.2 {
+            if validInterval, haveDiskBytes, dRead >= prevDiskRead, dWrite >= prevDiskWrite {
                 let dr = dRead - prevDiskRead, dw = dWrite - prevDiskWrite
                 diskDelta = dr + dw
-                next.diskRead = blend(display.diskRead, Double(dr) / elapsed)
-                next.diskWrite = blend(display.diskWrite, Double(dw) / elapsed)
+                next.diskRead = blend(display.diskRead, Double(dr) / r.elapsedSec)
+                next.diskWrite = blend(display.diskWrite, Double(dw) / r.elapsedSec)
+            } else {
+                next.diskRead = 0
+                next.diskWrite = 0
             }
             prevDiskRead = dRead
             prevDiskWrite = dWrite
             haveDiskBytes = true
         } else if wantProcs {
-            if haveDiskIO, r.procsDiskioTotal >= prevDiskIO {
+            if validInterval, haveDiskIO, r.procsDiskioTotal >= prevDiskIO {
                 diskDelta = r.procsDiskioTotal - prevDiskIO
             }
             prevDiskIO = r.procsDiskioTotal
             haveDiskIO = true
             fallbackDiskDelta = diskDelta
         } else {
-            diskDelta = fallbackDiskDelta
+            diskDelta = validInterval ? fallbackDiskDelta : 0
         }
 
         if let groups = r.groups {
             next.groups = groups.filter { groupFilter?($0) ?? true }
-            next.topPowerName = next.groups.first.map(\.name) ?? "—"
+            next.hasProcCPUSample = r.hasProcCPUSample
+            if r.hasProcCPUSample, let top = next.groups.first, top.cpuPercent >= 0.5 {
+                next.topPowerName = top.name
+            } else {
+                next.topPowerName = "—"
+            }
         }
 
         append(&next.cpuHistory, cpu)
@@ -650,14 +731,13 @@ enum HealthScore {
             score = 90
         }
 
-        if memoryPressure != 0 {
-            if memoryPressure == 1 {
-                factors.append(.init(id: "memory", title: L10n.t("内存压力偏高", "High memory pressure"), points: 10))
-                score -= 10
-            } else {
-                factors.append(.init(id: "memory", title: L10n.t("内存压力偏高", "High memory pressure"), points: 20))
-                score -= 20
-            }
+        // XNU kern.memorystatus_vm_pressure_level: 1=正常(不扣分), 2=警告(-10), 4=严重(-20), 0/未知(不扣分)
+        if memoryPressure == 2 {
+            factors.append(.init(id: "memory", title: L10n.t("内存压力偏高", "High memory pressure"), points: 10))
+            score -= 10
+        } else if memoryPressure == 4 {
+            factors.append(.init(id: "memory", title: L10n.t("内存压力严重", "Critical memory pressure"), points: 20))
+            score -= 20
         }
 
         if diskUsedPercent > 93 {
@@ -744,9 +824,10 @@ enum LoadLabel {
 enum PressureLabel {
     static func from(_ level: Int) -> String {
         switch level {
-        case 0: return L10n.t("压力正常", "Pressure OK")
-        case 1: return L10n.t("压力偏高", "Pressure high")
-        default: return L10n.t("压力很高", "Pressure critical")
+        case 1: return L10n.t("压力正常", "Pressure OK")
+        case 2: return L10n.t("压力偏高", "Pressure high")
+        case 4: return L10n.t("压力严重", "Pressure critical")
+        default: return L10n.t("压力未知", "Pressure unknown")
         }
     }
 }

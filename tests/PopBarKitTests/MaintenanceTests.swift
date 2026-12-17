@@ -1,4 +1,5 @@
 import XCTest
+@testable import PopBarCore
 @testable import PopBarKit
 
 final class MaintenanceTests: XCTestCase {
@@ -331,5 +332,91 @@ final class MaintenanceTests: XCTestCase {
         XCTAssertEqual(vm.results[.reindexSpotlight], .cancelled)
         // 仅因预检调用 1 次 mdutil -s /，取消后不应额外触发 load()（2 次探测）
         XCTAssertEqual(probeCount, 1)
+    }
+
+    func testThinSnapshotsReadFailureShowsUnknownCountAndCanPause() {
+        let prevPref = L10n.preference
+        L10n.preference = "zh"
+        defer { L10n.preference = prevPref }
+
+        let unreadExec = MaintenanceExecutor(
+            run: { path, args, _ in
+                if path == "/usr/bin/tmutil" && args == ["listlocalsnapshots", "/"] {
+                    return (1, "", "permission denied")
+                }
+                return (0, "", "")
+            },
+            runAsAdmin: { _, _, _ in .success(output: "") }
+        )
+
+        // allowUnknownSnapshotCount == false 时应阻断，避免盲删
+        let paused = Maintenance.run(.thinSnapshots, allowUnknownSnapshotCount: false, executor: unreadExec)
+        if case .failure = paused {
+            // expected
+        } else {
+            XCTFail("读取失败且未确认时应暂停清理")
+        }
+
+        // 确认执行但前后都无法读取且无解析输出时，不得假称“已清理 0 个”
+        let res = Maintenance.run(.thinSnapshots, allowUnknownSnapshotCount: true, executor: unreadExec)
+        if case .success(let detail) = res {
+            XCTAssertNotNil(detail)
+            XCTAssertTrue(detail!.contains("未知"))
+            XCTAssertFalse(detail!.contains("已清理 0 个"))
+        } else {
+            XCTFail("应返回数量未知的说明")
+        }
+    }
+
+    func testSpotlightEnablePlusRebuildDetectsTrailingErrorWithExitZero() {
+        let prevPref = L10n.preference
+        L10n.preference = "zh"
+        defer { L10n.preference = prevPref }
+
+        let partialFailExec = MaintenanceExecutor(
+            run: { _, _, _ in (0, "", "") },
+            runAsAdmin: { _, _, _ in
+                .success(output: "/:\n\tIndexing enabled.\n/:\n\tError: unable to perform operation.\n")
+            }
+        )
+        let res = Maintenance.run(.reindexSpotlight, enableSpotlightIfDisabled: true, executor: partialFailExec)
+        if case .failure(let msg) = res {
+            XCTAssertTrue(msg.contains("已开启 Spotlight 索引"))
+            XCTAssertTrue(msg.contains("Error: unable to perform operation."))
+        } else {
+            XCTFail("前一步 enabled、后一步输出 Error 时不应判成功")
+        }
+    }
+
+    @MainActor
+    func testAdminTimeoutReturnsUnknownOutcomeAndRefreshesState() async throws {
+        var refreshCount = 0
+        let timeoutExec = MaintenanceExecutor(
+            run: { path, _, _ in
+                if path == "/usr/bin/tmutil" || path == "/usr/bin/mdutil" {
+                    refreshCount += 1
+                }
+                return (0, "/:\n\tIndexing enabled.\n", "")
+            },
+            runAsAdmin: { _, _, _ in
+                .timedOut("等待授权执行超时，后台管理员进程可能仍在运行，结果未知")
+            }
+        )
+        if case .unknown = Maintenance.run(.flushDNS, executor: timeoutExec) {
+            // expected
+        } else {
+            XCTFail("管理员超时应返回 .unknown")
+        }
+
+        let vm = MaintenanceViewModel(executor: timeoutExec)
+        let dnsTask = Maintenance.tasks.first { $0.id == .flushDNS }!
+        vm.run(dnsTask)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        if case .unknown(_, let msg) = vm.results[.flushDNS] {
+            XCTAssertTrue(msg.contains("未知"))
+            XCTAssertGreaterThan(refreshCount, 0, "超时后应自动刷新状态")
+        } else {
+            XCTFail("ViewModel 超时应记录 .unknown 状态")
+        }
     }
 }

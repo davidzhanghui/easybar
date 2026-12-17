@@ -8,6 +8,7 @@ final class MaintenanceViewModel: ObservableObject {
     enum TaskOutcome: Equatable {
         case success(at: Date, detail: String?)
         case cancelled
+        case unknown(at: Date, detail: String)
         case failure(String)
     }
 
@@ -53,15 +54,21 @@ final class MaintenanceViewModel: ObservableObject {
         }
     }
 
-    func run(_ task: MaintenanceTask, enableSpotlightIfDisabled: Bool = false) {
+    func run(_ task: MaintenanceTask, enableSpotlightIfDisabled: Bool = false, allowUnknownSnapshotCount: Bool = false) {
         guard running == nil else { return }
         running = task.id
         results[task.id] = nil
         let exec = executor
+        let knownBeforeCount: Int? = {
+            if case .loaded(let c, _) = snapshotState { return c }
+            return nil
+        }()
         Task {
             let result = await Task.detached(priority: .userInitiated) {
                 Maintenance.run(task.id,
                                 enableSpotlightIfDisabled: enableSpotlightIfDisabled,
+                                beforeSnapshotCount: knownBeforeCount,
+                                allowUnknownSnapshotCount: allowUnknownSnapshotCount,
                                 executor: exec)
             }.value
             self.running = nil
@@ -70,10 +77,15 @@ final class MaintenanceViewModel: ObservableObject {
                 self.results[task.id] = .success(at: Date(), detail: detail)
             case .cancelled:
                 self.results[task.id] = .cancelled
+            case .unknown(let msg):
+                self.results[task.id] = .unknown(at: Date(), detail: msg)
             case .failure(let msg):
                 self.results[task.id] = .failure(msg)
             }
-            if result != .cancelled, task.id == .thinSnapshots || task.id == .reindexSpotlight {
+            if result != .cancelled, task.id == .thinSnapshots || task.id == .reindexSpotlight || {
+                if case .unknown = result { return true }
+                return false
+            }() {
                 self.load()
             }
         }
@@ -98,6 +110,10 @@ struct MaintenanceView: View {
                 Button(L10n.t("开启索引并重建", "Enable & Rebuild"), role: .destructive) {
                     vm.run(task, enableSpotlightIfDisabled: true)
                 }
+            } else if task.id == .thinSnapshots, case .failed = vm.snapshotState {
+                Button(L10n.t("仍要执行最大力度精简", "Thin All Anyway"), role: .destructive) {
+                    vm.run(task, allowUnknownSnapshotCount: true)
+                }
             } else if task.confirmKind == .destructive {
                 Button(L10n.t("继续运行", "Run Anyway"), role: .destructive) { vm.run(task) }
             } else {
@@ -108,6 +124,9 @@ struct MaintenanceView: View {
             if task.id == .reindexSpotlight, case .disabled = vm.spotlightState {
                 Text(L10n.t("当前系统卷已关闭 Spotlight 索引。确认后将先开启索引，再触发后台重建。\n需要输入管理员密码。",
                             "Spotlight indexing is currently disabled on /. Confirming will enable indexing and start rebuilding.\nAdministrator password required."))
+            } else if task.id == .thinSnapshots, case .failed = vm.snapshotState {
+                Text(L10n.t("当前未能读取本地快照数量，继续将按最大力度尝试清除全部可删本地恢复点；也可以先取消并重试读取。\n需要输入管理员密码。",
+                            "Could not read current snapshot count. Continuing will try to purge all purgeable local snapshots; you can cancel and retry listing first.\nAdministrator password required."))
             } else {
                 Text(task.detail + (task.needsAdmin ? L10n.t("\n需要输入管理员密码。", "\nAdministrator password required.") : ""))
             }
@@ -193,8 +212,13 @@ struct MaintenanceView: View {
                 let text = latest.map { L10n.t("\(label)（最新 \($0)）", "\(label) (latest \($0))") } ?? label
                 DSChip(text, tone: count > 0 ? .accent : .neutral)
             case .failed(let err):
-                DSChip(L10n.t("读取失败", "Read failed"), tone: .warning)
-                    .help(err)
+                HStack(spacing: 4) {
+                    DSChip(L10n.t("读取失败", "Read failed"), tone: .warning)
+                        .help(err)
+                    DSButton(L10n.t("重试", "Retry"), icon: "refresh-cw", kind: .ghost) {
+                        vm.load()
+                    }
+                }
             }
         case .reindexSpotlight:
             switch vm.spotlightState {
@@ -228,6 +252,11 @@ struct MaintenanceView: View {
                 return (prefix, DS.success)
             case .cancelled:
                 return (L10n.t("已取消管理员授权", "Administrator authorization cancelled"), DS.muted)
+            case .unknown(let at, let detail):
+                let time = Calendar.current.isDateInToday(at)
+                    ? at.formatted(date: .omitted, time: .shortened)
+                    : at.formatted(date: .abbreviated, time: .shortened)
+                return (L10n.t("结果未知 · \(time) — \(detail)", "Status unknown · \(time) — \(detail)"), DS.warning)
             case .failure(let msg):
                 return (L10n.t("失败：\(msg)", "Failed: \(msg)"), DS.danger)
             }
