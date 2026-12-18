@@ -144,8 +144,8 @@ struct AISettings: View {
             labeled(L10n.t("系统提示词", "System Prompt")) {
                 promptEditor(Binding(get: { e.c.providers[safe: i]?.systemPrompt ?? "" },
                                      set: { v in e.update { if $0.providers.indices.contains(i) { $0.providers[i].systemPrompt = v.isEmpty ? nil : v } } }),
-                             placeholder: L10n.t("留空用默认翻译提示词；可用 {$query.text}、{$query.target} 等变量",
-                                                 "Empty uses the default; variables like {$query.text}, {$query.target}"))
+                             placeholder: L10n.t("留空用默认翻译提示词；可用 {$query.text}、{$query.detectFromLang}、{$query.detectToLang} 等变量",
+                                                 "Empty uses the default; variables: {$query.text}, {$query.detectFromLang}, {$query.detectToLang}"))
             }
             labeled(L10n.t("用户消息模板", "User Template")) {
                 promptEditor(Binding(get: { e.c.providers[safe: i]?.userPrompt ?? "" },
