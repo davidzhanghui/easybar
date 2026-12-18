@@ -421,6 +421,7 @@ struct ClipboardRow: View {
 struct SnapPage: View {
     @State private var entries: [SnapHistory.Entry] = []
     @State private var historyOn = ConfigStore.shared.config.snap.history.enabled
+    private let snapChanged = NotificationCenter.default.publisher(for: SnapHistory.didChange)
     private let cols = [GridItem(.adaptive(minimum: 190), spacing: 14)]
 
     var body: some View {
@@ -456,6 +457,7 @@ struct SnapPage: View {
             }
         }
         .onAppear(perform: reload)
+        .onReceive(snapChanged) { _ in reload() }
     }
 
     static func load(_ e: SnapHistory.Entry) -> CGImage? {
@@ -475,7 +477,9 @@ struct SnapPage: View {
 
     private func reload() {
         historyOn = ConfigStore.shared.config.snap.history.enabled
-        entries = SnapHistory.entries()
+        SnapHistory.entriesAsync { list in
+            entries = list
+        }
     }
 }
 
@@ -537,6 +541,22 @@ struct SnapTile: View {
         .onHover { hovering = $0 }
         // 双击用默认应用打开原图
         .onTapGesture(count: 2) { NSWorkspace.shared.open(entry.url) }
+        .contextMenu {
+            Button(L10n.t("复制", "Copy")) {
+                if let img = SnapPage.load(entry) { SnapOutput.copy(img, scale: entry.scale) }
+            }
+            Button(L10n.t("贴图", "Pin")) {
+                if let img = SnapPage.load(entry) { SnapPage.pin(img, entry: entry) }
+            }
+            Button(L10n.t("在访达中显示", "Reveal in Finder")) {
+                NSWorkspace.shared.activateFileViewerSelecting([entry.url])
+            }
+            Divider()
+            Button(L10n.t("移入废纸篓", "Move to Trash"), role: .destructive) {
+                try? FileManager.default.trashItem(at: entry.url, resultingItemURL: nil)
+                onChange()
+            }
+        }
         .help(L10n.t("双击打开", "Double-click to open"))
         .task(id: entry.url) {
             let url = entry.url
@@ -567,7 +587,19 @@ struct SnapTile: View {
 
 struct RecordPage: View {
     @State private var entries: [RecordEntry] = RecordHistory.shared.entries
+    @State private var sessionState: RecordState = RecordSession.shared.state
     private let changed = NotificationCenter.default.publisher(for: RecordHistory.didChange)
+    private let stateChanged = NotificationCenter.default.publisher(for: RecordSession.stateChanged)
+
+    private var recordButtonTitle: String {
+        switch sessionState {
+        case .recording: return L10n.t("停止录制", "Stop")
+        case .paused: return L10n.t("停止录制（已暂停）", "Stop (Paused)")
+        case .countingDown: return L10n.t("取消倒计时", "Cancel Countdown")
+        case .starting, .finishing: return L10n.t("正在保存…", "Saving…")
+        case .idle: return L10n.t("开始录屏", "Record")
+        }
+    }
 
     var body: some View {
         DSPageShell(L10n.t("录屏", "Recording"),
@@ -575,11 +607,16 @@ struct RecordPage: View {
                                      "Shortcut \(KeyCombo.display(ConfigStore.shared.config.hotkeys.record)); press again to stop")) {
             DSButton(L10n.t("刷新", "Refresh"), icon: "refresh-cw", kind: .ghost) { reload() }
             DSButton(L10n.t("设置", "Settings"), icon: "settings", kind: .ghost) { AppRouter.openSettings(.media) }
-            DSButton(RecordSession.shared.isRecording ? L10n.t("停止录制", "Stop") : L10n.t("开始录屏", "Record"),
+            DSButton(recordButtonTitle,
                      icon: "circle-dot", kind: .primary) {
-                DeckController.shared.close()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { AppRouter.recordToggle() }
+                if sessionState == .idle {
+                    DeckController.shared.close()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { AppRouter.recordToggle() }
+                } else {
+                    AppRouter.recordToggle()
+                }
             }
+            .disabled(sessionState == .starting || sessionState == .finishing)
         } content: {
             if entries.isEmpty {
                 DSEmptyState(icon: "video", title: L10n.t("还没有录制", "No recordings yet"),
@@ -596,16 +633,26 @@ struct RecordPage: View {
                 .dsCardBackground()
                 HStack {
                     Spacer()
-                    DSButton(L10n.t("清空列表", "Clear List"), kind: .ghost) { RecordHistory.shared.clear() }
+                    DSButton(L10n.t("清空列表", "Clear List"), kind: .ghost) {
+                        let a = NSAlert()
+                        a.messageText = L10n.t("清空录制列表？", "Clear recording list?")
+                        a.informativeText = L10n.t("仅清空列表记录，不会删除磁盘上的视频文件。", "Only clears the list; video files on disk are kept.")
+                        a.addButton(withTitle: L10n.t("清空列表", "Clear List"))
+                        a.addButton(withTitle: L10n.t("取消", "Cancel"))
+                        NSApp.activateForUI()
+                        if a.runModal() == .alertFirstButtonReturn { RecordHistory.shared.clear() }
+                    }
                 }
             }
         }
         .onAppear(perform: reload)
         .onReceive(changed) { _ in entries = RecordHistory.shared.entries }
+        .onReceive(stateChanged) { _ in sessionState = RecordSession.shared.state }
     }
 
-    /// 去掉磁盘上已不存在的条目后重新读取
+    /// 刷新时不删除离线或未完成会话的旁挂数据
     private func reload() {
+        sessionState = RecordSession.shared.state
         RecordHistory.shared.prune()
         entries = RecordHistory.shared.entries
     }
@@ -641,6 +688,9 @@ struct RecordRow: View {
                         DSChip(L10n.t("已导出", "Exported"), tone: .accent)
                             .help(L10n.t("由 \(sourceName) 导出", "Exported from \(sourceName)"))
                     }
+                    if entry.isOffline {
+                        DSChip(L10n.t("离线", "Offline"), tone: .warning)
+                    }
                 }
                 Text("\(RecordUtil.durationText(entry.duration)) · \(ByteCountFormatter.string(fromByteCount: entry.bytes, countStyle: .file)) · "
                      + Date(timeIntervalSince1970: entry.createdAt).formatted(date: .abbreviated, time: .shortened))
@@ -648,20 +698,26 @@ struct RecordRow: View {
             }
             Spacer()
             if hovering {
-                DSIconButton("play", help: L10n.t("打开", "Open"), size: 26) { NSWorkspace.shared.open(entry.url) }
-                // 导出永远从原始录屏出发:导出成品点这里会打开它的原始文件;原始文件已删就不给入口
-                if let src = exportSource {
-                    DSIconButton("wand-sparkles",
-                                 help: entry.isExported ? L10n.t("从原始录屏重新导出…", "Re-export from the original…")
-                                                        : L10n.t("编辑并导出…", "Edit & Export…"),
-                                 size: 26) { RecordExportController.shared.show(url: src) }
-                }
-                DSIconButton("folder-open", help: L10n.t("在访达中显示", "Reveal"), size: 26) {
-                    NSWorkspace.shared.activateFileViewerSelecting([entry.url])
-                }
-                DSIconButton("trash-2", tint: DS.danger, help: L10n.t("移入废纸篓", "Move to Trash"), size: 26) {
-                    try? FileManager.default.trashItem(at: entry.url, resultingItemURL: nil)
-                    RecordHistory.shared.remove(path: entry.path)
+                if entry.isOffline {
+                    DSButton(L10n.t("重新关联…", "Relink…"), kind: .ghost) { relinkFile() }
+                    DSIconButton("x", tint: DS.muted, help: L10n.t("移除记录", "Remove Entry"), size: 26) {
+                        RecordHistory.shared.remove(path: entry.path)
+                    }
+                } else {
+                    DSIconButton("play", help: L10n.t("打开", "Open"), size: 26) { NSWorkspace.shared.open(entry.url) }
+                    // 导出永远从原始录屏出发:导出成品点这里会打开它的原始文件;原始文件已删就不给入口
+                    if let src = exportSource {
+                        DSIconButton("wand-sparkles",
+                                     help: entry.isExported ? L10n.t("从原始录屏重新导出…", "Re-export from the original…")
+                                                            : L10n.t("编辑并导出…", "Edit & Export…"),
+                                     size: 26) { RecordExportController.shared.show(url: src) }
+                    }
+                    DSIconButton("folder-open", help: L10n.t("在访达中显示", "Reveal"), size: 26) {
+                        NSWorkspace.shared.activateFileViewerSelecting([entry.url])
+                    }
+                    DSIconButton("trash-2", tint: DS.danger, help: L10n.t("移入废纸篓", "Move to Trash"), size: 26) {
+                        trashFile()
+                    }
                 }
             }
         }
@@ -671,13 +727,53 @@ struct RecordRow: View {
         .background(hovering ? DS.hover : .clear)
         .animation(.easeOut(duration: 0.1), value: hovering)
         .onHover { hovering = $0 }
-        .onTapGesture(count: 2) { NSWorkspace.shared.open(entry.url) }
+        .onTapGesture(count: 2) { if !entry.isOffline { NSWorkspace.shared.open(entry.url) } }
+        .contextMenu {
+            if entry.isOffline {
+                Button(L10n.t("重新关联文件…", "Relink File…")) { relinkFile() }
+                Button(L10n.t("移除记录", "Remove Entry")) { RecordHistory.shared.remove(path: entry.path) }
+            } else {
+                Button(L10n.t("打开", "Open")) { NSWorkspace.shared.open(entry.url) }
+                if let src = exportSource {
+                    Button(entry.isExported ? L10n.t("从原始录屏重新导出…", "Re-export from the original…")
+                                            : L10n.t("编辑并导出…", "Edit & Export…")) {
+                        RecordExportController.shared.show(url: src)
+                    }
+                }
+                Button(L10n.t("在访达中显示", "Reveal in Finder")) {
+                    NSWorkspace.shared.activateFileViewerSelecting([entry.url])
+                }
+                Divider()
+                Button(L10n.t("移入废纸篓", "Move to Trash"), role: .destructive) { trashFile() }
+            }
+        }
         .task(id: entry.path) {
+            guard !entry.isOffline else { thumb = nil; return }
             let req = QLThumbnailGenerator.Request(fileAt: entry.url, size: CGSize(width: 112, height: 68),
                                                    scale: 2, representationTypes: .thumbnail)
             if let rep = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: req) {
                 thumb = rep.nsImage
             }
+        }
+    }
+
+    private func trashFile() {
+        do {
+            try RecordHistory.shared.trashEntry(path: entry.path)
+        } catch {
+            NSSound.beep()
+            FloatingBarController.shared.showResult(L10n.t("移入废纸篓失败：", "Failed to move to Trash: ") + error.localizedDescription)
+        }
+    }
+
+    private func relinkFile() {
+        let p = NSOpenPanel()
+        p.canChooseFiles = true
+        p.canChooseDirectories = false
+        p.allowsMultipleSelection = false
+        NSApp.activateForUI()
+        if p.runModal() == .OK, let u = p.url {
+            _ = RecordHistory.shared.relink(path: entry.path, to: u)
         }
     }
 }

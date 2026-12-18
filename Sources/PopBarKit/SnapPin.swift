@@ -69,6 +69,28 @@ final class SnapPinWindow: NSPanel {
         showZoomLabel()
     }
 
+    func resetSize() {
+        let f = frame
+        zoom = 1
+        setFrame(CGRect(x: f.midX - baseSize.width / 2, y: f.midY - baseSize.height / 2,
+                        width: baseSize.width, height: baseSize.height), display: true)
+        showZoomLabel()
+    }
+
+    func fitToScreen() {
+        guard let screen = self.screen ?? NSScreen.main else { return }
+        let f = frame
+        let sf = screen.visibleFrame
+        let targetZoom = min((sf.width * 0.85) / max(baseSize.width, 1),
+                             (sf.height * 0.85) / max(baseSize.height, 1), 1)
+        zoom = max(targetZoom, 0.1)
+        let size = CGSize(width: baseSize.width * zoom, height: baseSize.height * zoom)
+        setFrame(CGRect(x: min(max(f.midX - size.width / 2, sf.minX), sf.maxX - size.width),
+                        y: min(max(f.midY - size.height / 2, sf.minY), sf.maxY - size.height),
+                        width: size.width, height: size.height), display: true)
+        showZoomLabel()
+    }
+
     private func showZoomLabel() {
         label.stringValue = " \(Int((zoom * 100).rounded()))% "
         label.sizeToFit()
@@ -140,6 +162,9 @@ final class SnapPinView: NSView {
         add(L10n.t("复制", "Copy"), #selector(copyImage), to: m)
         add(L10n.t("保存", "Save"), #selector(saveImage), to: m)
         add(L10n.t("文字识别", "OCR"), #selector(ocrImage), to: m)
+        m.addItem(.separator())
+        add(L10n.t("恢复原始大小", "Actual Size"), #selector(actualSize), to: m)
+        add(L10n.t("适配屏幕", "Fit to Screen"), #selector(fitScreen), to: m)
         let opacity = NSMenu()
         for pct in [100, 80, 60, 40] { add("\(pct)%", #selector(setOpacity(_:)), to: opacity, tag: pct) }
         let parent = NSMenuItem(title: L10n.t("透明度", "Opacity"), action: nil, keyEquivalent: "")
@@ -151,8 +176,10 @@ final class SnapPinView: NSView {
     }
 
     @objc private func copyImage() { SnapOutput.copy(pin.image, scale: pin.scale) }
-    @objc private func saveImage() { SnapOutput.save(pin.image) }
+    @objc private func saveImage() { SnapOutput.save(pin.image, scale: pin.scale) }
     @objc private func ocrImage() { SnapOutput.ocr(pin.image) }
+    @objc private func actualSize() { pin.resetSize() }
+    @objc private func fitScreen() { pin.fitToScreen() }
     @objc private func closePin() { pin.close() }
     @objc private func setOpacity(_ item: NSMenuItem) { pin.alphaValue = CGFloat(item.tag) / 100 }
 }

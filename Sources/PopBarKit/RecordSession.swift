@@ -11,7 +11,15 @@ import PopBarDesign
 enum RecordUtil {
     /// H.264 要求偶数边长:向下对齐,最小 2 px
     static func evenPixel(_ value: CGFloat) -> Int {
-        max(Int(value.rounded()) & ~1, 2)
+        guard value.isFinite else { return 2 }
+        let clamped = min(max(value.rounded(), 2), 65536)
+        return max(Int(clamped) & ~1, 2)
+    }
+
+    static func outputPixelSize(area: CGRect, recordScale: Int) -> CGSize {
+        let s = CGFloat(recordScale == 1 ? 1 : 2)
+        return CGSize(width: CGFloat(evenPixel(area.width * s)),
+                      height: CGFloat(evenPixel(area.height * s)))
     }
 
     /// 选区(Cocoa 全局,左下原点) → SCK sourceRect(display 左上原点)
@@ -23,7 +31,9 @@ enum RecordUtil {
 
     /// mm:ss;超过 1 小时显示 h:mm:ss
     static func durationText(_ t: TimeInterval) -> String {
-        let total = max(Int(t.rounded()), 0)
+        guard t.isFinite else { return "00:00" }
+        let clamped = min(max(t, 0), 3600 * 999)
+        let total = max(Int(clamped.rounded()), 0)
         let h = total / 3600, m = (total % 3600) / 60, s = total % 60
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
     }
@@ -75,8 +85,14 @@ enum RecordUtil {
 /// 按屏幕记住上次录屏选区(M2 FR-16)
 enum RecordRectMemory {
     static func key(_ screen: NSScreen) -> String {
-        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenUUID")] as? String)
-            ?? "\(Int(screen.frame.width))x\(Int(screen.frame.height))"
+        if let uuid = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenUUID")] as? String, !uuid.isEmpty {
+            return uuid
+        }
+        if let num = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value,
+           let cfUUID = CGDisplayCreateUUIDFromDisplayID(num)?.takeRetainedValue() {
+            return CFUUIDCreateString(nil, cfUUID) as String
+        }
+        return "\(Int(screen.frame.width))x\(Int(screen.frame.height))"
     }
 
     static func encode(_ rect: CGRect) -> String {
@@ -89,14 +105,36 @@ enum RecordRectMemory {
         return CGRect(x: p[0], y: p[1], width: p[2], height: p[3])
     }
 
+    static func encodeLocal(_ localRect: CGRect) -> String {
+        "local:" + encode(localRect)
+    }
+
+    static func decodeLocal(_ s: String, screenFrame: CGRect) -> CGRect? {
+        if s.hasPrefix("local:") {
+            return decode(String(s.dropFirst(6)))
+        }
+        return decode(s)?.offsetBy(dx: -screenFrame.minX, dy: -screenFrame.minY)
+    }
+
     static func rect(for screen: NSScreen) -> CGRect? {
         guard let s = ConfigStore.shared.config.snap.record.lastRects[key(screen)] else { return nil }
         return decode(s)
     }
 
+    static func localRect(for screen: NSScreen) -> CGRect? {
+        guard let s = ConfigStore.shared.config.snap.record.lastRects[key(screen)] else { return nil }
+        return decodeLocal(s, screenFrame: screen.frame)
+    }
+
     static func save(_ rect: CGRect, screen: NSScreen) {
         var c = ConfigStore.shared.config
         c.snap.record.lastRects[key(screen)] = encode(rect)
+        try? ConfigStore.shared.save(c)
+    }
+
+    static func saveLocal(_ localRect: CGRect, screen: NSScreen) {
+        var c = ConfigStore.shared.config
+        c.snap.record.lastRects[key(screen)] = encodeLocal(localRect)
         try? ConfigStore.shared.save(c)
     }
 }
@@ -136,8 +174,8 @@ enum MicPermission {
         let a = NSAlert()
         a.messageText = L10n.t("需要「麦克风」权限", "Microphone Permission Required")
         a.informativeText = L10n.t(
-            "录屏带麦克风需要麦克风权限。\n请在 系统设置 → 隐私与安全性 → 麦克风 中允许 PopBar。",
-            "Recording with microphone needs microphone access.\nPlease allow PopBar in System Settings → Privacy & Security → Microphone.")
+            "录屏带麦克风需要麦克风权限。\n请在 系统设置 → 隐私与安全性 → 麦克风 中允许 EasyBar。",
+            "Recording with microphone needs microphone access.\nPlease allow EasyBar in System Settings → Privacy & Security → Microphone.")
         a.addButton(withTitle: L10n.t("打开设置", "Open Settings"))
         a.addButton(withTitle: L10n.t("取消", "Cancel"))
         NSApp.activateForUI()
@@ -148,40 +186,97 @@ enum MicPermission {
     }
 }
 
-/// 麦克风音量测试:AVCaptureSession 采集所选输入设备的 PCM,算 RMS 电平回调给 UI。
+/// 麦克风音量测试:AVCaptureSession 配置、提交与启停全部放在同一串行队列,按代际隔离防竞态。
 /// 授权由调用方先 MicPermission.ensure,这里只做采集。
-final class MicLevelMonitor: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
+final class MicLevelMonitor: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
     private var session: AVCaptureSession?
     private let queue = DispatchQueue(label: "PopBarMicLevel")
+    private let genLock = NSLock()
+    private var generation: UInt64 = 0
     private(set) var running = false
     /// 电平 0..1(-60dB..0dB 映射),主线程回调
     var onLevel: ((Float) -> Void)?
+    /// 实际启动/停止结果回调（主线程）
+    var onStateChange: ((Bool) -> Void)?
+
+    private func bumpGeneration() -> UInt64 {
+        genLock.lock(); defer { genLock.unlock() }
+        generation &+= 1
+        return generation
+    }
+
+    private func currentGeneration() -> UInt64 {
+        genLock.lock(); defer { genLock.unlock() }
+        return generation
+    }
 
     /// deviceUID 传 nil 或空串时用系统默认输入
     func start(deviceUID: String?) {
-        stop()
-        let device = deviceUID.flatMap({ $0.isEmpty ? nil : $0 })
-            .flatMap { AVCaptureDevice(uniqueID: $0) }
-            ?? AVCaptureDevice.default(for: .audio)
-        guard let device else { return }
-        let s = AVCaptureSession()
-        s.beginConfiguration()
-        defer { s.commitConfiguration() }
-        guard let input = try? AVCaptureDeviceInput(device: device), s.canAddInput(input) else { return }
-        s.addInput(input)
-        let output = AVCaptureAudioDataOutput()
-        guard s.canAddOutput(output) else { return }
-        s.addOutput(output)
-        output.setSampleBufferDelegate(self, queue: queue)
-        session = s
-        running = true
-        queue.async { s.startRunning() }
+        let gen = bumpGeneration()
+        let uid = deviceUID
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.session?.stopRunning()
+            self.session = nil
+            guard self.currentGeneration() == gen else { return }
+
+            let device = uid.flatMap({ $0.isEmpty ? nil : $0 })
+                .flatMap { AVCaptureDevice(uniqueID: $0) }
+                ?? AVCaptureDevice.default(for: .audio)
+            guard let device else {
+                self.finishStart(ok: false, gen: gen)
+                return
+            }
+
+            let s = AVCaptureSession()
+            s.beginConfiguration()
+            guard let input = try? AVCaptureDeviceInput(device: device), s.canAddInput(input) else {
+                s.commitConfiguration()
+                self.finishStart(ok: false, gen: gen)
+                return
+            }
+            s.addInput(input)
+            let output = AVCaptureAudioDataOutput()
+            guard s.canAddOutput(output) else {
+                s.commitConfiguration()
+                self.finishStart(ok: false, gen: gen)
+                return
+            }
+            s.addOutput(output)
+            output.setSampleBufferDelegate(self, queue: self.queue)
+            s.commitConfiguration()
+
+            guard self.currentGeneration() == gen else {
+                self.finishStart(ok: false, gen: gen)
+                return
+            }
+            s.startRunning()
+            let ok = s.isRunning && self.currentGeneration() == gen
+            if ok {
+                self.session = s
+            } else {
+                s.stopRunning()
+            }
+            self.finishStart(ok: ok, gen: gen)
+        }
+    }
+
+    private func finishStart(ok: Bool, gen: UInt64) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.currentGeneration() == gen else { return }
+            self.running = ok
+            self.onStateChange?(ok)
+        }
     }
 
     func stop() {
-        session?.stopRunning()
-        session = nil
+        _ = bumpGeneration()
         running = false
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.session?.stopRunning()
+            self.session = nil
+        }
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
@@ -252,9 +347,9 @@ enum RecordNotify {
                                         title: L10n.t("编辑并导出", "Edit & Export"), options: [])
         center.setNotificationCategories([
             UNNotificationCategory(identifier: categoryID, actions: [play, edit],
-                                   intentIdentifiers: [], options: .customDismissAction),
+                                   intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: gifCategoryID, actions: [play],
-                                   intentIdentifiers: [], options: .customDismissAction),
+                                   intentIdentifiers: [], options: []),
         ])
     }
 
@@ -310,24 +405,48 @@ enum RecordNotify {
     }
 }
 
+enum RecordNotificationAction: Equatable {
+    case gif, export, play, reveal, ignore
+}
+
 final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationRouter()
+
+    static func routeAction(_ identifier: String) -> RecordNotificationAction {
+        switch identifier {
+        case RecordNotify.gifActionID: return .gif
+        case RecordNotify.exportActionID: return .export
+        case RecordNotify.playActionID: return .play
+        case UNNotificationDefaultActionIdentifier: return .reveal
+        default: return .ignore
+        }
+    }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
-        let path = response.notification.request.content.userInfo[RecordNotify.pathKey] as? String
-        let url = path.map { URL(fileURLWithPath: $0) }
-        if let url {
-            switch response.actionIdentifier {
-            case RecordNotify.gifActionID:
-                Task { @MainActor in RecordExportController.shared.show(url: url, format: .gif) }
-            case RecordNotify.exportActionID:
-                Task { @MainActor in RecordExportController.shared.show(url: url) }
-            case RecordNotify.playActionID:
-                NSWorkspace.shared.open(url)
-            default:
-                NSWorkspace.shared.activateFileViewerSelecting([url])
+        let action = Self.routeAction(response.actionIdentifier)
+        if action != .ignore,
+           let path = response.notification.request.content.userInfo[RecordNotify.pathKey] as? String {
+            let url = URL(fileURLWithPath: path)
+            if !FileManager.default.fileExists(atPath: url.path) {
+                Task { @MainActor in
+                    NSSound.beep()
+                    FloatingBarController.shared.showResult(L10n.t("文件不存在或已被移动", "File not found or was moved"))
+                }
+            } else {
+                switch action {
+                case .gif:
+                    Task { @MainActor in RecordExportController.shared.show(url: url, format: .gif) }
+                case .export:
+                    Task { @MainActor in RecordExportController.shared.show(url: url) }
+                case .play:
+                    NSWorkspace.shared.open(url)
+                case .reveal:
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                case .ignore:
+                    break
+                }
             }
         }
         completionHandler()
@@ -344,6 +463,45 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
 
 // MARK: - 录屏会话
 
+enum RecordStartError: LocalizedError {
+    case targetWindowClosed
+
+    var errorDescription: String? {
+        switch self {
+        case .targetWindowClosed:
+            return L10n.t("目标窗口已关闭或不可用，请重新选择录屏区域", "Target window was closed or unavailable; please select again")
+        }
+    }
+}
+
+enum RecordState: Equatable {
+    case idle, starting, countingDown, recording, paused, finishing
+}
+
+/// 片段回调隔离门控:按代际 token 唯一放行一次结果,阻止超时/旧片段回调误触新段
+struct SegmentCallbackGate {
+    enum Outcome: Equatable { case finished, failed, streamError, timedOut }
+
+    private(set) var activeToken: UInt64 = 0
+    private(set) var finished = true
+    private(set) var outcome: Outcome?
+
+    mutating func begin() -> UInt64 {
+        activeToken &+= 1
+        finished = false
+        outcome = nil
+        return activeToken
+    }
+
+    @discardableResult
+    mutating func finish(token: UInt64, outcome: Outcome) -> Bool {
+        guard token == activeToken, !finished else { return false }
+        finished = true
+        self.outcome = outcome
+        return true
+    }
+}
+
 /// 一次录屏 = 一个或多个 SCStream 片段(暂停会切成多段)→ 收尾时合并成单个文件
 @MainActor
 final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate {
@@ -353,10 +511,22 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
     /// 计时每秒刷新(userInfo: ["duration": TimeInterval])
     static let ticked = Notification.Name("PopBarRecordTicked")
 
+    private(set) var state: RecordState = .idle
     private(set) var isRecording = false
     private(set) var isPaused = false
     /// 暂停/继续切换中,避免重入
     private(set) var isBusy = false
+    var isFinishing: Bool { finishing }
+
+    private var activeConfig: RecordConfig?
+    private var pendingStop = false
+    private var pendingStopInterrupted = false
+    private var segmentDurations: [TimeInterval] = []
+    private var cameraSegments: [URL] = []
+    private var cameraStartDate: Date?
+    private var screenStartDate: Date?
+    private var currentSegmentToken: UInt64 = 0
+    private var callbackGate = SegmentCallbackGate()
 
     private var filter: SCContentFilter?
     /// 整屏/区域模式录的显示器;每段开录前用它重建过滤器(按窗口录时为 nil)
@@ -400,6 +570,11 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
     /// waitFinish 的兜底任务按代际校验,旧任务不许唤醒新段的等待者
     private var finishGeneration = 0
 
+    private func setState(_ newState: RecordState) {
+        state = newState
+        NotificationCenter.default.post(name: Self.stateChanged, object: self)
+    }
+
     /// 已录制时长(暂停不计)
     var duration: TimeInterval {
         guard isRecording else { return accumulated }
@@ -411,27 +586,43 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
     /// rect 为 Cocoa 全局坐标;nil = 整屏。windowID 非空时按该窗口录并跟随窗口。
     func start(screen: NSScreen, rect: CGRect?, gif: Bool = false,
                windowID: CGWindowID? = nil) async throws {
-        guard !isRecording, !starting, !isBusy else { return }
+        guard !isRecording, !starting, !isBusy, !finishing else { return }
         starting = true
-        defer { starting = false }
+        setState(.starting)
+        defer {
+            starting = false
+            if !isRecording && !finishing { setState(.idle) }
+        }
         // 上次会话残留状态归位(stop 与 pause 并发时 pause 的 Task 可能晚于收尾写状态)
         isPaused = false
         isBusy = false
+        pendingStop = false
+        pendingStopInterrupted = false
         lastSegmentFailed = false
         countdownCancelled = false
         markers = []
+        segmentDurations = []
+        cameraSegments = []
+        cameraStartDate = nil
+        screenStartDate = nil
         cameraFailed = false
         cameraOverlay = nil
         let cfg = ConfigStore.shared.config.snap.record
+        activeConfig = cfg
         // 录之前再过一次权限:长时间挂着时系统可能已经撤销
-        guard ScreenPermission.ensure() else { return }
-        if cfg.microphone, !(await MicPermission.ensure()) { throw CocoaError(.fileReadNoPermission) }
-        guard await Self.diskSpaceOK() else { return }
+        guard ScreenPermission.ensure() else { activeConfig = nil; return }
+        // 直录 GIF 无声输出,不请求麦克风授权
+        if !gif && cfg.microphone, !(await MicPermission.ensure()) {
+            activeConfig = nil
+            throw CocoaError(.fileReadNoPermission)
+        }
+        guard await Self.diskSpaceOK() else { activeConfig = nil; return }
 
         let dir = Self.outputDirectory()
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
         guard let display = content.displays.first(where: { $0.displayID == id }) else {
+            activeConfig = nil
             throw CocoaError(.fileNoSuchFile)
         }
         self.screen = screen
@@ -440,10 +631,14 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
         windowFrame = windowID.flatMap { CGWindowGeometry.cocoaFrame(of: $0) } ?? rect
         gifMode = gif
 
-        // 按窗口录(含 PopBar 自己的 Deck 等窗口):只录这一个窗口。
-        // 整屏/区域:只排除录屏工具自身的界面,Deck、翻译面板等 PopBar 窗口照常录进去;
-        // 真正的过滤器在 startSegment 里按当时存在的工具窗口重建
-        if let windowID, let win = content.windows.first(where: { $0.windowID == windowID }) {
+        // 按窗口录:严禁在目标窗口消失时退回整屏录制
+        if let windowID {
+            guard let win = content.windows.first(where: { $0.windowID == windowID }) else {
+                self.windowID = nil
+                self.windowFrame = nil
+                activeConfig = nil
+                throw RecordStartError.targetWindowClosed
+            }
             filterDisplay = nil
             filter = SCContentFilter(desktopIndependentWindow: win)
         } else {
@@ -453,38 +648,77 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
 
         accumulated = 0
         segments = []
-        finalURL = RecordUtil.uniqueURL(in: dir, stem: RecordUtil.fileStem(Date()), ext: cfg.container)
+        let dest = RecordUtil.uniqueURL(in: dir, stem: RecordUtil.fileStem(Date()), ext: cfg.container)
+        finalURL = dest
         tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("EasyBar-Rec-\(UUID().uuidString)", isDirectory: true)
+        RecordDataStore.beginSession(for: dest)
 
         // 倒计时:留出切窗口、摆好界面、对准鼠标的时间,这段不进片子
         if cfg.countdown > 0 {
+            setState(.countingDown)
             let ok = await runCountdown(seconds: cfg.countdown)
             if !ok {
                 isRecording = false
                 filter = nil
+                RecordDataStore.unprotect(for: dest)
+                RecordDataStore.remove(for: dest)
                 finalURL = nil
                 self.rect = nil
                 self.windowID = nil
                 windowFrame = nil
+                activeConfig = nil
                 cleanupTemp()
                 return
             }
-            // 倒计时的这几秒里用户可能已经把窗口挪好了,重新读一次
-            if let windowID { windowFrame = CGWindowGeometry.cocoaFrame(of: windowID) ?? windowFrame }
+            // 倒计时的这几秒里用户可能已经把窗口挪走或关闭,重新检查目标
+            if let windowID {
+                let recheck = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                let latestFrame = CGWindowGeometry.cocoaFrame(of: windowID)
+                guard let win = recheck?.windows.first(where: { $0.windowID == windowID }),
+                      let latestFrame else {
+                    isRecording = false
+                    filter = nil
+                    RecordDataStore.unprotect(for: dest)
+                    RecordDataStore.remove(for: dest)
+                    finalURL = nil
+                    self.rect = nil
+                    self.windowID = nil
+                    windowFrame = nil
+                    activeConfig = nil
+                    cleanupTemp()
+                    throw RecordStartError.targetWindowClosed
+                }
+                windowFrame = latestFrame
+                filter = SCContentFilter(desktopIndependentWindow: win)
+            }
         }
 
-        if cfg.camera.enabled { await startCamera(cfg) }
+        if !gif && cfg.camera.enabled {
+            let area = recordArea ?? screen.frame
+            if area.width < RecordCameraLayout.minAreaSide || area.height < RecordCameraLayout.minAreaSide {
+                FloatingBarController.shared.showResult(
+                    L10n.t("选区过小，已自动关闭摄像头画中画", "Selection too small; camera PiP disabled"))
+            } else {
+                await startCameraSegment(cfg)
+            }
+        }
         // 红框、控制条、悬停提示先建好(暂不显示),startSegment 建过滤器时才能把它们排除掉
         prepareUI()
         BarTooltip.shared.prepare()
 
         do {
             try await startSegment()
+            screenStartDate = Date()
+            saveManifest(finalURL: dest, container: cfg.container)
         } catch {
             hideUI()
-            await stopCamera()
+            await stopCameraSession()
+            RecordDataStore.unprotect(for: dest)
+            RecordDataStore.remove(for: dest)
             cleanupTemp()
+            finalURL = nil
+            activeConfig = nil
             isRecording = false
             throw error
         }
@@ -493,8 +727,8 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
         showUI()
         await refreshDisplayFilter()   // 兜底:显示后再按实际窗口刷新一次
         startTimer()
-        startClickRecording()
-        NotificationCenter.default.post(name: Self.stateChanged, object: self)
+        if cfg.click.recordClicks { startClickRecording() }
+        setState(.recording)
     }
 
     /// 倒计时期间再按一次热键 / Esc 可取消
@@ -506,6 +740,7 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
     private func runCountdown(seconds: Int) async -> Bool {
         let area = recordArea ?? screen?.frame ?? .zero
         let p = RecordCountdownPanel(rect: area, seconds: seconds)
+        p.setEscapeHint(SelectionMonitor.shared.tapInstalled)
         countdownPanel = p
         p.orderFrontRegardless()
         defer {
@@ -523,11 +758,12 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
 
     // MARK: 摄像头
 
-    private func startCamera(_ cfg: RecordConfig) async {
+    private func startCameraSegment(_ cfg: RecordConfig) async {
         guard await CameraPermission.ensure() else {
             cameraOverlay = nil
             return
         }
+        guard let video = finalURL else { return }
         let device = CameraPermission.device(matching: cfg.camera.device)
         let aspect = device.map { CameraPermission.aspect($0) } ?? 4.0 / 3.0
         let size = RecordCameraLayout.panelSize(width: CGFloat(cfg.camera.size), aspect: aspect)
@@ -535,14 +771,17 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
         let ov = RecordCameraLayout.overlay(panelSize: size, area: area.size, position: cfg.camera.position)
         let sidecar = CameraSidecar(file: "camera.mov", x: ov.x, y: ov.y, width: ov.w, height: ov.h,
                                     mirror: cfg.camera.mirror)
-        guard let video = finalURL,
-              let layer = await camera.start(output: RecordDataStore.cameraURL(for: video),
+        let camSegURL = RecordDataStore.directory(for: video)
+            .appendingPathComponent("camera-seg-\(cameraSegments.count + 1).mov")
+        if cameraStartDate == nil { cameraStartDate = Date() }
+        guard let layer = await camera.start(output: camSegURL,
                                              deviceID: cfg.camera.device,
                                              mirror: cfg.camera.mirror) else {
             cameraFailed = true
-            cameraOverlay = nil
+            if cameraSegments.isEmpty { cameraOverlay = nil }
             return
         }
+        cameraSegments.append(camSegURL)
         cameraOverlay = sidecar
         let panel = RecordCameraPanel(frame: RecordCameraLayout.cocoaFrame(area: area, overlay: ov),
                                       preview: layer)
@@ -550,18 +789,11 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
         panel.orderFrontRegardless()
     }
 
-    private func stopCamera() async {
+    private func stopCameraSession() async {
         await camera.stop()
         cameraPanel?.orderOut(nil)
         cameraPanel?.close()
         cameraPanel = nil
-        // 摄像头没写出文件就不要在旁挂数据里留引用
-        if let video = finalURL, let cam = cameraOverlay {
-            let u = RecordDataStore.cameraURL(for: video)
-            if !FileManager.default.fileExists(atPath: u.path)
-                || RecordUtil.fileSize(u) < 1024 { cameraOverlay = nil }
-            _ = cam
-        }
     }
 
     // MARK: 标记点与点击
@@ -608,46 +840,80 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
         return screen?.frame
     }
 
-    /// 成片像素尺寸(与 SCStreamConfiguration 保持一致)
+    /// 成片像素尺寸(与 SCStreamConfiguration 保持一致,使用开录冻结的配置)
     private func videoPixelSize() -> CGSize {
-        let cfg = ConfigStore.shared.config.snap.record
-        let scale = CGFloat(cfg.scale == 1 ? 1 : 2)
+        let cfg = activeConfig ?? ConfigStore.shared.config.snap.record
         let area = recordArea ?? .zero
-        return CGSize(width: RecordUtil.evenPixel(area.width * scale),
-                      height: RecordUtil.evenPixel(area.height * scale))
+        return RecordUtil.outputPixelSize(area: area, recordScale: cfg.scale)
     }
 
     // MARK: 停止 / 暂停
 
     func stop() {
-        guard isRecording, !finishing, !isBusy else { return }
+        if isCountingDown {
+            cancelCountdown()
+            return
+        }
+        guard isRecording, !finishing else { return }
+        if isBusy {
+            pendingStop = true
+            pendingStopInterrupted = false
+            return
+        }
         Task { @MainActor in await stopAndSave(interrupted: false) }
+    }
+
+    private func drainPendingStopIfNeeded() {
+        guard pendingStop, isRecording, !finishing, !isBusy else { return }
+        let interrupted = pendingStopInterrupted
+        pendingStop = false
+        pendingStopInterrupted = false
+        Task { @MainActor in await stopAndSave(interrupted: interrupted) }
     }
 
     func togglePause() { isPaused ? resume() : pause() }
 
     func pause() {
-        guard isRecording, !isPaused, !isBusy else { return }
+        guard isRecording, !isPaused, !isBusy, !finishing else { return }
         isBusy = true
         Task { @MainActor in
-            defer { isBusy = false }
+            defer {
+                isBusy = false
+                drainPendingStopIfNeeded()
+            }
             await stopSegment()
+            await stopCameraSession()
             guard isRecording else { return }   // 等待期间已被 stop() 收尾,别写残留状态
-            accumulated += Date().timeIntervalSince(startedAt)
+            let segDur = max(Date().timeIntervalSince(startedAt), 0)
+            segmentDurations.append(segDur)
+            accumulated += segDur
             isPaused = true
             border?.setPaused(true)
             panel?.update(duration: accumulated, paused: true)
-            NotificationCenter.default.post(name: Self.stateChanged, object: self)
+            setState(.paused)
         }
     }
 
     func resume() {
-        guard isRecording, isPaused, !isBusy else { return }
+        guard isRecording, isPaused, !isBusy, !finishing else { return }
         isBusy = true
         Task { @MainActor in
-            defer { isBusy = false }
+            defer {
+                isBusy = false
+                drainPendingStopIfNeeded()
+            }
+            if let windowID, CGWindowGeometry.cocoaFrame(of: windowID) == nil {
+                pendingStop = true
+                pendingStopInterrupted = true
+                return
+            }
+            let cfg = activeConfig ?? ConfigStore.shared.config.snap.record
             do {
+                if !gifMode && cfg.camera.enabled && !cameraFailed {
+                    await startCameraSegment(cfg)
+                }
                 try await startSegment()
+                if let dest = finalURL { saveManifest(finalURL: dest, container: cfg.container) }
                 guard isRecording else {
                     // 起段期间会话被异常收尾(如 didStopWithError):停掉刚起的孤儿段并删掉它的文件
                     try? await self.stream?.stopCapture()
@@ -659,10 +925,11 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
                 startedAt = Date()
                 isPaused = false
                 border?.setPaused(false)
-                NotificationCenter.default.post(name: Self.stateChanged, object: self)
+                setState(.recording)
             } catch {
                 NSSound.beep()
-                await stopAndSave(interrupted: true)
+                pendingStop = true
+                pendingStopInterrupted = true
             }
         }
     }
@@ -682,9 +949,13 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
     /// App 退出时同步收尾,保证 moov 写完
     func stopSynchronously() {
         guard isRecording else { return }
+        if !isPaused {
+            segmentDurations.append(max(Date().timeIntervalSince(startedAt), 0))
+        }
         camera.stopSynchronously()
         clickRecorder.stop()
         let clicks = clickRecorder.clicks
+        let cfg = activeConfig ?? ConfigStore.shared.config.snap.record
         stream?.stopCapture(completionHandler: nil)
         let deadline = Date().addingTimeInterval(3)
         while !segmentFinished, Date() < deadline {
@@ -692,41 +963,66 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
         }
         let total = duration
         let fm = FileManager.default
-        var saved: [URL] = []
-        if let dest = finalURL, fm.fileExists(atPath: dest.path) { saved.append(dest) }
+        var saved: [(url: URL, dur: Double)] = []
+        var allMoved = true
+        if let dest = finalURL, fm.fileExists(atPath: dest.path) {
+            saved.append((dest, segmentDurations.first ?? total))
+        }
         // 暂停过的额外片段无法同步走合并,移到输出目录保留,不丢数据
         if let dest = finalURL {
             let dir = dest.deletingLastPathComponent()
             let stem = dest.deletingPathExtension().lastPathComponent
             for (i, seg) in segments.dropFirst().enumerated() where fm.fileExists(atPath: seg.path) {
                 let target = RecordUtil.uniqueURL(in: dir, stem: "\(stem)-part\(i + 2)", ext: seg.pathExtension)
-                if let moved = move(seg, to: target) { saved.append(moved) }
+                if let moved = move(seg, to: target) {
+                    let d = (i + 1) < segmentDurations.count ? segmentDurations[i + 1] : (total / Double(max(segments.count, 1)))
+                    saved.append((moved, d))
+                } else {
+                    allMoved = false
+                }
             }
         }
-        for url in saved { RecordHistory.shared.add(url: url, duration: total) }
-        // 旁挂数据也落盘,退出后重开还能导出点击涟漪
-        if let first = saved.first {
+        // 先落盘 sidecar(含状态 ready),再登记历史,防止刚写入就被清理误杀
+        if let first = saved.first?.url {
             var sidecar = RecordSidecar()
             sidecar.videoPath = first.path
-            sidecar.duration = total
+            sidecar.duration = saved[0].dur
+            sidecar.status = "ready"
+            sidecar.updatedAt = Date().timeIntervalSince1970
             sidecar.clicks = clicks
             sidecar.markers = markers
-            sidecar.micEnabled = ConfigStore.shared.config.snap.record.microphone
+            sidecar.micEnabled = gifMode ? false : cfg.microphone
+            sidecar.systemAudioEnabled = gifMode ? false : cfg.systemAudio
             sidecar.camera = cameraOverlay
             RecordDataStore.save(sidecar, for: first)
         }
+        if let dest = finalURL { RecordDataStore.unprotect(for: dest) }
+        for item in saved { RecordHistory.shared.add(url: item.url, duration: item.dur) }
         isRecording = false
         isPaused = false
+        activeConfig = nil
         hideUI()
         cameraPanel?.orderOut(nil)
         cameraPanel?.close()
         cameraPanel = nil
         stream = nil
         output = nil
-        cleanupTemp()
+        if allMoved { cleanupTemp() }
+        setState(.idle)
     }
 
     // MARK: 内部
+
+    private func saveManifest(finalURL: URL, container: String) {
+        let m = RecordManifest(
+            finalPath: finalURL.path,
+            segments: segments.map(\.path),
+            cameraSegments: cameraSegments.map(\.path),
+            container: container,
+            createdAt: Date().timeIntervalSince1970
+        )
+        RecordDataStore.saveManifest(m, for: finalURL)
+    }
 
     /// 整屏/区域模式的过滤器:排除当前所有录屏工具窗口(已创建的,不论是否在屏)
     private func makeDisplayFilter() async -> SCContentFilter? {
@@ -744,7 +1040,7 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
         // 每段(含暂停后继续)都按当下的工具窗口重建,期间新建的摄像头预览等也会被排除
         if let f = await makeDisplayFilter() { filter = f }
         guard let filter, let finalURL else { throw CocoaError(.fileNoSuchFile) }
-        let cfg = ConfigStore.shared.config.snap.record
+        let cfg = activeConfig ?? ConfigStore.shared.config.snap.record
         let stream = SCStream(filter: filter, configuration: makeConfiguration(), delegate: self)
         let outCfg = SCRecordingOutputConfiguration()
         let url: URL
@@ -761,6 +1057,7 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
         let out = SCRecordingOutput(configuration: outCfg, delegate: self)
         try stream.addRecordingOutput(out)
         segmentFinished = false
+        currentSegmentToken = callbackGate.begin()
         self.stream = stream
         self.output = out
         try await stream.startCapture()
@@ -769,7 +1066,7 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
     }
 
     private func makeConfiguration() -> SCStreamConfiguration {
-        let cfg = ConfigStore.shared.config.snap.record
+        let cfg = activeConfig ?? ConfigStore.shared.config.snap.record
         let c = SCStreamConfiguration()
         let size = videoPixelSize()
         c.width = Int(size.width)
@@ -781,11 +1078,11 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
         }
         c.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(cfg.fps))
         c.showsCursor = cfg.showsCursor
-        c.capturesAudio = cfg.systemAudio
+        c.capturesAudio = gifMode ? false : cfg.systemAudio
         c.excludesCurrentProcessAudio = true     // 不录 PopBar 自己的声音
         c.queueDepth = 5
         c.captureResolution = .best
-        if cfg.microphone {
+        if !gifMode && cfg.microphone {
             c.captureMicrophone = true
             if let id = MicPermission.deviceID(matching: cfg.microphoneDevice) {
                 c.microphoneCaptureDeviceID = id
@@ -798,13 +1095,22 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
         guard let stream else { return }
         try? await stream.stopCapture()
         await waitFinish()
+        self.stream = nil
+        self.output = nil
     }
 
     private func stopAndSave(interrupted: Bool) async {
         guard isRecording, !finishing else { return }
         finishing = true
-        defer { finishing = false }
-        if !isPaused { await stopSegment() }
+        setState(.finishing)
+        defer {
+            finishing = false
+            setState(.idle)
+        }
+        if !isPaused {
+            segmentDurations.append(max(Date().timeIntervalSince(startedAt), 0))
+            await stopSegment()
+        }
         RecordNotify.markCaptureEnded()
         let total = duration
         isRecording = false
@@ -815,41 +1121,95 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
         let marks = markers
         let area = recordArea
         let pixel = videoPixelSize()
-        await stopCamera()               // 用得到 finalURL,必须早于清空
+        await stopCameraSession()
         let cam = cameraOverlay
+        let camOffset: Double = {
+            guard let cDate = cameraStartDate, let sDate = screenStartDate else { return 0 }
+            return max(sDate.timeIntervalSince(cDate), 0)
+        }()
         hideUI()
-        NotificationCenter.default.post(name: Self.stateChanged, object: self)
 
+        let cfg = activeConfig ?? ConfigStore.shared.config.snap.record
         let urls = segments
+        let camSegs = cameraSegments
         let dest = finalURL
         let temp = tempDir
         let wasGIF = gifMode
         let usedWindow = windowID
+        let wasCamFailed = cameraFailed
+        let wasInterrupted = interrupted || lastSegmentFailed
         segments = []
+        cameraSegments = []
         finalURL = nil
         tempDir = nil
         stream = nil
         output = nil
         accumulated = 0
+        segmentDurations = []
+        cameraStartDate = nil
+        screenStartDate = nil
         gifMode = false
         windowID = nil
         windowFrame = nil
         markers = []
         cameraOverlay = nil
+        activeConfig = nil
+
+        if let dest { RecordDataStore.markStatus("finishing", for: dest) }
 
         var result: URL?
         if let dest, !urls.isEmpty {
-            result = urls.count == 1 ? move(urls[0], to: dest) : await merge(urls, to: dest, temp: temp)
+            if urls.count == 1 {
+                if let moved = move(urls[0], to: dest), RecordUtil.fileSize(moved) >= 256 {
+                    result = moved
+                }
+            } else {
+                result = await Self.mergeSegments(urls, to: dest, container: cfg.container)
+            }
         }
-        cleanup(temp)
 
         guard let file = result else {
+            // 合并或写盘失败时保留原始临时片段与保护标记,方便手动找回
+            if let dest {
+                RecordDataStore.markStatus("recovering", for: dest)
+                RecordDataStore.unprotect(for: dest)
+            }
             NSSound.beep()
-            RecordNotify.fallback(dest ?? URL(fileURLWithPath: NSHomeDirectory()),
-                                  text: L10n.t("录屏文件写入失败", "Failed to write the recording"))
+            let fallbackTarget = temp ?? dest ?? URL(fileURLWithPath: NSHomeDirectory())
+            RecordNotify.fallback(fallbackTarget,
+                                  text: L10n.t("录屏合并或写入失败，原始片段已保留", "Failed to save recording; raw segments were preserved"))
             return
         }
+
+        // 成片确认无误后才清理临时目录与清单
+        cleanup(temp)
+        RecordDataStore.removeManifest(for: file)
+
+        // 摄像头分段归位 / 合并
+        var finalCam: CameraSidecar? = cam
+        if !camSegs.isEmpty {
+            let finalCamURL = RecordDataStore.cameraURL(for: file)
+            var camOK = false
+            if camSegs.count == 1 {
+                if let moved = move(camSegs[0], to: finalCamURL), RecordUtil.fileSize(moved) >= 1024 {
+                    camOK = true
+                }
+            } else {
+                if await Self.mergeSegments(camSegs, to: finalCamURL, container: "mov", includeAudio: false) != nil,
+                   RecordUtil.fileSize(finalCamURL) >= 1024 {
+                    camOK = true
+                    for s in camSegs where s.standardizedFileURL != finalCamURL.standardizedFileURL {
+                        try? FileManager.default.removeItem(at: s)
+                    }
+                }
+            }
+            if !camOK { finalCam = nil }
+        } else {
+            finalCam = nil
+        }
+
         if wasGIF {
+            RecordDataStore.unprotect(for: file)
             await RecordExportController.shared.runAutomaticGIF(url: file, duration: total)
             return
         }
@@ -861,16 +1221,21 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
         sidecar.videoHeight = Int(pixel.height)
         sidecar.areaRect = area.map { [Double($0.minX), Double($0.minY), Double($0.width), Double($0.height)] }
         sidecar.windowID = usedWindow
-        sidecar.micEnabled = ConfigStore.shared.config.snap.record.microphone
+        sidecar.micEnabled = cfg.microphone
+        sidecar.systemAudioEnabled = cfg.systemAudio
+        sidecar.status = "ready"
+        sidecar.createdAt = Date().timeIntervalSince1970
+        sidecar.updatedAt = sidecar.createdAt
+        sidecar.cameraOffset = camOffset
         sidecar.clicks = clicks
         sidecar.markers = marks
-        sidecar.camera = cam
+        sidecar.camera = finalCam
         RecordDataStore.save(sidecar, for: file)
+        RecordDataStore.unprotect(for: file)
 
         RecordHistory.shared.add(url: file, duration: total)
-        let cfg = ConfigStore.shared.config.snap.record
         if cfg.copyToClipboard { PasteboardGuard.write(urls: [file]) }
-        if cameraFailed {
+        if wasCamFailed {
             FloatingBarController.shared.showResult(
                 L10n.t("摄像头不可用，本次只录了屏幕", "Camera unavailable; only the screen was recorded"))
         }
@@ -887,13 +1252,15 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
             params.watermark = cfg.watermark
             params.clicks = clicks
             params.micEnabled = sidecar.micEnabled
+            params.systemAudioEnabled = sidecar.systemAudioEnabled
+            params.cameraOffset = sidecar.cameraOffset
             params.copyToClipboard = cfg.export.copyToClipboard
-            params.camera = cam
-            params.cameraURL = cam == nil ? nil : RecordDataStore.cameraURL(for: file)
+            params.camera = finalCam
+            params.cameraURL = finalCam == nil ? nil : RecordDataStore.cameraURL(for: file)
             await RecordExportController.shared.runAutomatic(url: file, params: params)
             return
         }
-        RecordNotify.saved(file, duration: total, interrupted: interrupted || lastSegmentFailed)
+        RecordNotify.saved(file, duration: total, interrupted: wasInterrupted)
     }
 
     private func move(_ src: URL, to dest: URL) -> URL? {
@@ -901,73 +1268,136 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
         if src.standardizedFileURL == dest.standardizedFileURL {
             return fm.fileExists(atPath: src.path) ? dest : nil
         }
-        try? fm.removeItem(at: dest)
-        do { try fm.moveItem(at: src, to: dest); return dest } catch { return nil }
+        return Self.atomicReplace(dest, with: src)
     }
 
-    /// 分段录制(暂停过)→ AVMutableComposition 拼接导出
-    private func merge(_ urls: [URL], to dest: URL, temp: URL?) async -> URL? {
+    /// 原子替换目标文件:避免先删除原片导致移动失败时数据双失
+    static func atomicReplace(_ dest: URL, with tmp: URL) -> URL? {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: tmp.path) else { return nil }
+        if fm.fileExists(atPath: dest.path) {
+            do {
+                _ = try fm.replaceItemAt(dest, withItemAt: tmp, backupItemName: nil, options: .usingNewMetadataOnly)
+                return dest
+            } catch {
+                let backup = dest.deletingLastPathComponent()
+                    .appendingPathComponent(".\(dest.lastPathComponent).bak-\(UUID().uuidString)")
+                do {
+                    try fm.moveItem(at: dest, to: backup)
+                } catch {
+                    return nil
+                }
+                do {
+                    try fm.moveItem(at: tmp, to: dest)
+                    try? fm.removeItem(at: backup)
+                    return dest
+                } catch {
+                    try? fm.moveItem(at: backup, to: dest)
+                    return nil
+                }
+            }
+        }
+        do {
+            try fm.moveItem(at: tmp, to: dest)
+            return dest
+        } catch {
+            return nil
+        }
+    }
+
+    /// 分段录制(暂停过)→ 严格校验每段后再合并,任一段损坏或输出校验不通过即保留全部原片段返回 nil
+    static func mergeSegments(_ urls: [URL], to dest: URL, container: String, includeAudio: Bool = true) async -> URL? {
+        guard !urls.isEmpty else { return nil }
+        let fm = FileManager.default
         let composition = AVMutableComposition()
         guard let video = composition.addMutableTrack(withMediaType: .video,
                                                       preferredTrackID: kCMPersistentTrackID_Invalid) else { return nil }
         var audioTracks: [AVMutableCompositionTrack] = []
         var cursor = CMTime.zero
         for u in urls {
+            guard fm.fileExists(atPath: u.path), RecordUtil.fileSize(u) > 0 else { return nil }
             let asset = AVURLAsset(url: u)
-            let dur = (try? await asset.load(.duration)) ?? .zero
-            guard dur.isValid, dur.seconds > 0 else { continue }
-            let range = CMTimeRange(start: .zero, duration: dur)
-            if let t = try? await asset.loadTracks(withMediaType: .video).first {
-                try? video.insertTimeRange(range, of: t, at: cursor)
+            guard let assetDur = try? await asset.load(.duration), assetDur.isValid, assetDur.seconds > 0.01,
+                  let vTrack = try? await asset.loadTracks(withMediaType: .video).first,
+                  let vRange = try? await vTrack.load(.timeRange) else {
+                return nil
             }
-            let audios = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
-            for (i, a) in audios.enumerated() {
-                while audioTracks.count <= i {
-                    if let track = composition.addMutableTrack(withMediaType: .audio,
-                                                               preferredTrackID: kCMPersistentTrackID_Invalid) {
-                        audioTracks.append(track)
-                    } else { break }
+            let segDur = vRange.duration.isValid && vRange.duration.seconds > 0.01
+                ? CMTimeMinimum(assetDur, vRange.duration)
+                : assetDur
+            guard segDur.seconds > 0.01 else { return nil }
+            let range = CMTimeRange(start: .zero, duration: segDur)
+            do {
+                try video.insertTimeRange(range, of: vTrack, at: cursor)
+            } catch {
+                return nil
+            }
+            if includeAudio {
+                let audios = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
+                for (i, a) in audios.enumerated() {
+                    while audioTracks.count <= i {
+                        if let track = composition.addMutableTrack(withMediaType: .audio,
+                                                                   preferredTrackID: kCMPersistentTrackID_Invalid) {
+                            audioTracks.append(track)
+                        } else {
+                            return nil
+                        }
+                    }
+                    let aDur = ((try? await a.load(.timeRange))?.duration) ?? segDur
+                    let insertDur = CMTimeMinimum(segDur, aDur)
+                    if insertDur.seconds > 0.01 {
+                        do {
+                            try audioTracks[i].insertTimeRange(CMTimeRange(start: .zero, duration: insertDur), of: a, at: cursor)
+                        } catch {
+                            return nil
+                        }
+                    }
                 }
-                guard i < audioTracks.count else { break }
-                try? audioTracks[i].insertTimeRange(range, of: a, at: cursor)
             }
-            cursor = cursor + dur
+            cursor = cursor + segDur
         }
         guard cursor.seconds > 0 else { return nil }
 
-        let fileType: AVFileType = ConfigStore.shared.config.snap.record.container == "mp4" ? .mp4 : .mov
+        let fileType: AVFileType = container == "mp4" ? .mp4 : .mov
         let presets = AVAssetExportSession.allExportPresets()
-        let tmp = (temp ?? dest.deletingLastPathComponent())
-            .appendingPathComponent("merged.\(ConfigStore.shared.config.snap.record.container)")
-        try? FileManager.default.removeItem(at: tmp)
-        // 各段编码参数一致,优先 passthrough(不重编码);失败再退回转码
+        // 写到目标同一卷上的隐藏临时文件,保证后续原子替换同卷生效
+        let tmp = dest.deletingLastPathComponent()
+            .appendingPathComponent(".\(dest.lastPathComponent).merging-\(UUID().uuidString).\(container)")
+        try? fm.removeItem(at: tmp)
+
+        var exported = false
         if presets.contains(AVAssetExportPresetPassthrough),
            let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough),
            await runExport(exporter, to: tmp, as: fileType) {
-            return replace(dest, with: tmp)
+            exported = true
+        } else {
+            try? fm.removeItem(at: tmp)
+            if let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHighestQuality),
+               await runExport(exporter, to: tmp, as: fileType) {
+                exported = true
+            }
         }
-        if let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHighestQuality),
-           await runExport(exporter, to: tmp, as: fileType) {
-            return replace(dest, with: tmp)
+        guard exported, fm.fileExists(atPath: tmp.path), RecordUtil.fileSize(tmp) > 0 else {
+            try? fm.removeItem(at: tmp)
+            return nil
         }
-        try? FileManager.default.removeItem(at: tmp)
-        return nil
+        // 校验合片可解码且时长完整后再替换目标
+        let checkAsset = AVURLAsset(url: tmp)
+        let checkDur = (try? await checkAsset.load(.duration))?.seconds ?? 0
+        let checkVideo = try? await checkAsset.loadTracks(withMediaType: .video).first
+        guard checkVideo != nil, checkDur >= max(0.05, cursor.seconds - 0.5) else {
+            try? fm.removeItem(at: tmp)
+            return nil
+        }
+        guard let replaced = atomicReplace(dest, with: tmp) else {
+            try? fm.removeItem(at: tmp)
+            return nil
+        }
+        return replaced
     }
 
-    private func runExport(_ exporter: AVAssetExportSession, to url: URL, as fileType: AVFileType) async -> Bool {
+    private static func runExport(_ exporter: AVAssetExportSession, to url: URL, as fileType: AVFileType) async -> Bool {
         do { try await exporter.export(to: url, as: fileType); return true } catch { return false }
-    }
-
-    private func replace(_ dest: URL, with tmp: URL) -> URL {
-        let fm = FileManager.default
-        do {
-            _ = try fm.replaceItemAt(dest, withItemAt: tmp)
-            return dest
-        } catch {
-            try? fm.removeItem(at: dest)
-            try? fm.moveItem(at: tmp, to: dest)
-            return dest
-        }
     }
 
     // MARK: UI
@@ -1022,27 +1452,41 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
         update(d)
         NotificationCenter.default.post(name: Self.ticked, object: self,
                                         userInfo: ["duration": d])
-        var limit = ConfigStore.shared.config.snap.record.maxDuration
+        let cfg = activeConfig ?? ConfigStore.shared.config.snap.record
+        var limit = cfg.maxDuration
         if gifMode { limit = limit > 0 ? min(limit, 30) : 30 }
         if limit > 0, d >= Double(limit) { stop() }
     }
 
-    /// 跟随窗口:窗口动了就重设输出尺寸与红框;窗口没了就按中断收尾
+    /// 跟随窗口:窗口动了就重设输出尺寸、红框、控制条与摄像头;窗口没了就按中断收尾
     private func followWindow() {
         guard let windowID else { return }
         guard let frame = CGWindowGeometry.cocoaFrame(of: windowID) else {
             // 窗口被关闭 / 最小化:CGS 里查不到了,保存已录部分
-            Task { @MainActor in await stopAndSave(interrupted: true) }
+            if isBusy {
+                pendingStop = true
+                pendingStopInterrupted = true
+            } else {
+                Task { @MainActor in await stopAndSave(interrupted: true) }
+            }
             return
         }
         windowFrame = frame
         border?.move(to: frame)
+        panel?.move(to: frame)
+        if let cp = cameraPanel, let cam = cameraOverlay {
+            cp.move(to: RecordCameraLayout.cocoaFrame(area: frame, overlay: (cam.x, cam.y, cam.width, cam.height)))
+        }
         let size = videoPixelSize()
         guard size != lastAppliedSize else { return }
-        guard let stream else { return }
-        lastAppliedSize = size
+        guard let targetStream = stream else { return }
+        let targetSize = size
         let cfg = makeConfiguration()
-        Task { @MainActor in try? await stream.updateConfiguration(cfg) }
+        Task { @MainActor in
+            if (try? await targetStream.updateConfiguration(cfg)) != nil {
+                if self.stream === targetStream { self.lastAppliedSize = targetSize }
+            }
+        }
     }
 
     private func cleanupTemp() { cleanup(tempDir); tempDir = nil }
@@ -1099,12 +1543,16 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
         if segmentFinished { return }
         finishGeneration += 1
         let gen = finishGeneration
+        let token = currentSegmentToken
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
             finishWaits.append(c)
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 5_000_000_000)   // 兜底:5s 后不再等
                 // 只放行本代的等待者;新段已开等时,旧任务不得越权唤醒
-                if Self.shared.finishGeneration == gen { Self.shared.resumeFinishWaits() }
+                if Self.shared.finishGeneration == gen,
+                   Self.shared.callbackGate.finish(token: token, outcome: .timedOut) {
+                    Self.shared.signalFinish()
+                }
             }
         }
     }
@@ -1125,22 +1573,43 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
     nonisolated func recordingOutputDidStartRecording(_ recordingOutput: SCRecordingOutput) {}
 
     nonisolated func recordingOutputDidFinishRecording(_ recordingOutput: SCRecordingOutput) {
-        Task { @MainActor in Self.shared.signalFinish() }
+        Task { @MainActor in
+            guard Self.shared.output === recordingOutput else { return }
+            _ = Self.shared.callbackGate.finish(token: Self.shared.currentSegmentToken, outcome: .finished)
+            Self.shared.signalFinish()
+        }
     }
 
     nonisolated func recordingOutput(_ recordingOutput: SCRecordingOutput, didFailWithError error: Error) {
         Task { @MainActor in
+            guard Self.shared.output === recordingOutput else { return }
             Self.shared.lastSegmentFailed = true
+            _ = Self.shared.callbackGate.finish(token: Self.shared.currentSegmentToken, outcome: .failed)
             Self.shared.signalFinish()
+            guard Self.shared.isRecording, !Self.shared.finishing else { return }
+            if Self.shared.isBusy {
+                Self.shared.pendingStop = true
+                Self.shared.pendingStopInterrupted = true
+            } else {
+                await Self.shared.stopAndSave(interrupted: true)
+            }
         }
     }
 
     /// 显示器拔出、权限被撤销等情况:保存已录部分并提示
     nonisolated func stream(_ stream: SCStream, didStopWithError error: Error) {
         Task { @MainActor in
+            guard Self.shared.stream === stream else { return }
+            Self.shared.lastSegmentFailed = true
+            _ = Self.shared.callbackGate.finish(token: Self.shared.currentSegmentToken, outcome: .streamError)
             Self.shared.signalFinish()
-            guard Self.shared.isRecording else { return }
-            await Self.shared.stopAndSave(interrupted: true)
+            guard Self.shared.isRecording, !Self.shared.finishing else { return }
+            if Self.shared.isBusy {
+                Self.shared.pendingStop = true
+                Self.shared.pendingStopInterrupted = true
+            } else {
+                await Self.shared.stopAndSave(interrupted: true)
+            }
         }
     }
 }

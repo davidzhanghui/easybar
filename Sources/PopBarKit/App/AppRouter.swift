@@ -18,6 +18,8 @@ enum AppRouter {
             RecordSession.shared.stop()
         } else if RecordSession.shared.isCountingDown {
             RecordSession.shared.cancelCountdown()
+        } else if RecordSession.shared.isFinishing {
+            return
         } else {
             guard ModuleRegistry.shared.isEnabled("record") else { return }
             guard !SnapController.shared.isActive else { return }

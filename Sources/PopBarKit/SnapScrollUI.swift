@@ -106,6 +106,12 @@ final class SnapScrollPanel: NSPanel {
                             tooltip: on ? L10n.t("暂停自动滚动", "Pause auto-scroll") : L10n.t("自动滚动", "Auto-scroll"))
     }
 
+    func setReady(_ ready: Bool) {
+        for id in ["auto", "done", "save", "ocr"] {
+            actionBar.setEnabled(id, ready)
+        }
+    }
+
     private func relayout() {
         let pad: CGFloat = 8
         let tb = actionBar.frame.size

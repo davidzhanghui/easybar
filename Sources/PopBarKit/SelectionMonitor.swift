@@ -83,12 +83,8 @@ final class SelectionMonitor {
             return
         }
         if SnapController.shared.isScrolling {
-            if type == .keyDown {
-                switch event.getIntegerValueField(.keyboardEventKeycode) {
-                case 53: DispatchQueue.main.async { SnapController.shared.cancelScroll() }
-                case 36, 76: DispatchQueue.main.async { SnapController.shared.completeScroll(.copy) }
-                default: break
-                }
+            if type == .keyDown, event.getIntegerValueField(.keyboardEventKeycode) == 53 {
+                DispatchQueue.main.async { SnapController.shared.cancelScroll() }
             }
             return
         }

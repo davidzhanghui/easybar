@@ -58,7 +58,7 @@ struct MediaSettings: View {
                 DSSegmented(selection: e.bind(\.snap.record.fps), options: [(30, "30"), (60, "60")])
             }
             DSDivider()
-            DSSettingRow(L10n.t("清晰度", "Scale"), subtitle: L10n.t("2x 为 Retina 原生像素", "2x keeps Retina pixels")) {
+            DSSettingRow(L10n.t("清晰度", "Scale"), subtitle: L10n.t("2x 为 Retina 原生像素，录制中修改将于下次生效", "2x keeps Retina pixels; changes apply to the next recording")) {
                 DSSegmented(selection: e.bind(\.snap.record.scale), options: [(1, "1x"), (2, "2x")])
             }
             DSDivider()
@@ -87,6 +87,7 @@ struct MediaSettings: View {
                         if micTesting { DSProgress(Double(micLevel)).frame(width: 60) }
                     }
                     DSToggle(isOn: Binding(get: { e.c.snap.record.microphone }, set: { v in
+                        if !v { stopMicTest() }
                         Task { @MainActor in
                             if v, !(await MicPermission.ensure()) { return }
                             e.update { $0.snap.record.microphone = v }
@@ -131,6 +132,11 @@ struct MediaSettings: View {
         }
 
         DSGroup(L10n.t("点击涟漪与摄像头", "Clicks & Camera")) {
+            DSSettingRow(L10n.t("录制点击坐标", "Record Click Positions"),
+                         subtitle: L10n.t("仅在本地元数据保存点击位置，供导出时绘制涟漪", "Saved locally in metadata so ripples can be rendered on export")) {
+                DSToggle(isOn: e.bind(\.snap.record.click.recordClicks))
+            }
+            DSDivider()
             DSSettingRow(L10n.t("点击涟漪", "Click Ripple"), subtitle: L10n.t("导出时在每次点击处画扩散圆环", "Draw a ring at each click on export")) {
                 DSToggle(isOn: e.bind(\.snap.record.click.enabled))
             }
@@ -235,9 +241,15 @@ struct MediaSettings: View {
             DSSettingRow(L10n.t("导出后复制到剪贴板", "Copy After Export")) { DSToggle(isOn: e.bind(\.snap.record.gif.copyToClipboard)) }
         }
         .onAppear { refreshDevices() }
+        .onChange(of: e.c.snap.history.limit) { _, v in SnapHistory.trim(limit: v) }
+        .onChange(of: e.c.snap.record.microphoneDevice) { _, uid in
+            if micTesting {
+                mic.start(deviceUID: uid)
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)) { _ in refreshDevices() }
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasDisconnectedNotification)) { _ in refreshDevices() }
-        .onDisappear { mic.stop(); micTesting = false }
+        .onDisappear { stopMicTest() }
     }
 
     private var corners: [(String, String)] {
@@ -245,16 +257,27 @@ struct MediaSettings: View {
          ("topRight", L10n.t("右上", "TR")), ("topLeft", L10n.t("左上", "TL"))]
     }
 
+    private func stopMicTest() {
+        mic.stop()
+        mic.onLevel = nil
+        mic.onStateChange = nil
+        micTesting = false
+        micLevel = 0
+    }
+
     private func toggleMic() {
         if micTesting {
-            mic.stop(); mic.onLevel = nil; micTesting = false; micLevel = 0
+            stopMicTest()
             return
         }
         Task { @MainActor in
             guard await MicPermission.ensure() else { return }
             mic.onLevel = { v in micLevel = v }
+            mic.onStateChange = { ok in
+                micTesting = ok
+                if !ok { micLevel = 0 }
+            }
             mic.start(deviceUID: e.c.snap.record.microphoneDevice)
-            micTesting = true
         }
     }
 }

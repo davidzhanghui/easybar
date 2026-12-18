@@ -100,6 +100,13 @@ final class RecordCountdownPanel: NSPanel {
         _ = seconds
     }
 
+    /// 倒计时提示（未安装监听时隐藏 Esc 说明）
+    func setEscapeHint(_ available: Bool) {
+        hintLabel.stringValue = available
+            ? L10n.t("Esc 或再按一次快捷键取消", "Esc or press the hotkey again to cancel")
+            : L10n.t("再按一次快捷键取消", "Press the hotkey again to cancel")
+    }
+
     override var canBecomeKey: Bool { false }
 
     func setNumber(_ n: Int) { numberLabel.stringValue = "\(n)" }
@@ -118,8 +125,8 @@ private final class RecordCountdownView: NSView {
 
 /// 录制控制面板:计时 + 暂停/标记/隐藏/停止。不抢键盘焦点,点击不改变前台 App
 final class RecordPanel: NSPanel {
-    private let selection: CGRect
-    private let screenFrame: CGRect
+    private var selection: CGRect
+    private var screenFrame: CGRect
     private let root = NSVisualEffectView()
     private let label = NSTextField(labelWithString: "00:00")
     private let pauseButton: NSButton
@@ -222,6 +229,16 @@ final class RecordPanel: NSPanel {
         pauseButton.image = NSImage(systemSymbolName: pauseSymbol, accessibilityDescription: nil)
         pauseButton.contentTintColor = IconPalette.tint(pauseSymbol, fallback: Theme.text2)
         pauseButton.toolTip = paused ? L10n.t("继续", "Resume") : L10n.t("暂停", "Pause")
+        markerButton.isEnabled = !paused
+        markerButton.alphaValue = paused ? 0.35 : 1
+    }
+
+    func move(to selection: CGRect) {
+        self.selection = selection
+        if let hit = NSScreen.screens.first(where: { $0.frame.intersects(selection) }) {
+            screenFrame = hit.frame
+        }
+        relayout()
     }
 
     /// 标记点个数:按钮换成实心并显示计数

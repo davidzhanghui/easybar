@@ -46,10 +46,18 @@ struct RecordExportParams {
     /// 录制时记下的点击与音轨布局
     var clicks: [ClickMark] = []
     var micEnabled: Bool = false
+    /// nil 表示旧版未记录系统声音开关
+    var systemAudioEnabled: Bool? = nil
+    var cameraOffset: Double = 0
     var copyToClipboard: Bool = false
 }
 
 // MARK: - 纯逻辑(全部进 tests/)
+
+enum RecordRangeCheck: Equatable {
+    case valid(start: Double, end: Double)
+    case invalid(String)
+}
 
 enum RecordExportUtil {
     /// 渲染尺寸:不放大、宽高对齐偶数、最小 2
@@ -68,9 +76,50 @@ enum RecordExportUtil {
 
     /// 起止钳位:span 为有效视频时长;跨度至少 0.01s
     static func clampRange(span: Double, start: Double, end: Double?) -> (Double, Double) {
-        let s = min(max(start, 0), max(span - 0.01, 0))
-        let e = min(max(end ?? span, s + 0.01), span)
+        guard span.isFinite, span > 0 else { return (0, 0) }
+        let safeStart = start.isFinite ? start : 0
+        let safeEnd: Double? = end.flatMap { $0.isNaN ? nil : $0 }
+        let s = min(max(safeStart, 0), max(span - 0.01, 0))
+        let e = min(max(safeEnd ?? span, s + 0.01), span)
         return (s, e)
+    }
+
+    /// 导出起止时间文本校验:拒绝 NaN / Inf / 非数字 / 负数 / 反序 / 超出片尾
+    static func validateRange(startText: String, endText: String, duration: Double) -> RecordRangeCheck {
+        guard duration.isFinite, duration > 0.01 else {
+            return .invalid(L10n.t("视频时长无效，无法裁剪", "Invalid video duration"))
+        }
+        let sTrim = startText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let eTrim = endText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let start: Double
+        if sTrim.isEmpty {
+            start = 0
+        } else if let v = Double(sTrim), v.isFinite {
+            start = v
+        } else {
+            return .invalid(L10n.t("开始时间必须是有效数字", "Start time must be a valid number"))
+        }
+        let end: Double
+        if eTrim.isEmpty {
+            end = duration
+        } else if let v = Double(eTrim), v.isFinite {
+            end = v
+        } else {
+            return .invalid(L10n.t("结束时间必须是有效数字", "End time must be a valid number"))
+        }
+        if start < 0 {
+            return .invalid(L10n.t("开始时间不能小于 0", "Start time cannot be negative"))
+        }
+        if start >= duration {
+            return .invalid(L10n.t("开始时间必须小于视频总长", "Start time must be less than video duration"))
+        }
+        if end <= start {
+            return .invalid(L10n.t("结束时间必须大于开始时间", "End time must be greater than start time"))
+        }
+        if end > duration + 0.05 {
+            return .invalid(L10n.t("结束时间超出视频总长", "End time exceeds video duration"))
+        }
+        return .valid(start: start, end: min(end, duration))
     }
 
     /// 质量档 → 导出预设。宽度也参与:小尺寸没必要用最高档编码
@@ -149,13 +198,29 @@ enum RecordExportUtil {
 
     /// 每一条音轨的音量。
     /// SCRecordingOutput 不告诉我们哪条是系统声音、哪条是麦克风:
-    /// 开麦克风且有 ≥2 轨时,约定最后一轨是麦克风;只有一轨说明已被混成一条。
-    static func volumePlan(trackCount: Int, micEnabled: Bool, system: Double, mic: Double) -> [Double] {
+    /// - 明确记录了 systemAudioEnabled == false 且只有一轨时,说明只有麦克风轨,只用 mic
+    /// - 开麦克风且有 ≥2 轨时,约定最后一轨是麦克风;只有一轨且系统声音也开着说明已被混成一条
+    static func volumePlan(trackCount: Int, micEnabled: Bool, system: Double, mic: Double,
+                           systemAudioEnabled: Bool? = nil) -> [Double] {
         guard trackCount > 0 else { return [] }
-        if trackCount == 1 { return [micEnabled ? min(system, mic) : system] }
+        if trackCount == 1 {
+            if micEnabled && systemAudioEnabled == false { return [mic] }
+            if !micEnabled { return [system] }
+            return [min(system, mic)]
+        }
         var plan = [Double](repeating: system, count: trackCount)
         if micEnabled { plan[trackCount - 1] = mic }
         return plan
+    }
+
+    /// 计算主片裁剪后的摄像头读取区间（对齐裁剪起点与摄像头启动偏移）
+    static func cameraTrimRange(clipStart: Double, clipDuration: Double,
+                                cameraDuration: Double, cameraOffset: Double) -> (start: Double, duration: Double)? {
+        guard clipDuration > 0.01, cameraDuration > 0.01 else { return nil }
+        let camStart = max(clipStart + cameraOffset, 0)
+        let avail = cameraDuration - camStart
+        guard avail > 0.01 else { return nil }
+        return (camStart, min(clipDuration, avail))
     }
 
     /// "#RRGGBB" / "#RGB" → 分量;解析失败返回 nil
@@ -218,6 +283,7 @@ enum RecordExport {
         let needComposition = camTrack != nil || watermark != nil
             || (ripple != nil && !params.clicks.isEmpty)
             || renderSize != srcDisplay
+            || params.quality != "high"
             || params.systemVolume != 1 || params.micVolume != 1
 
         // 快路径:不需要重新合成时直接 passthrough 裁一段,快且无损
@@ -260,19 +326,21 @@ enum RecordExport {
         }
 
         var camCompTrack: AVMutableCompositionTrack?
-        if let camTrack {
-            let dur = min(outSeconds, camSeconds)
-            if dur > 0.01,
-               let t = comp.addMutableTrack(withMediaType: .video,
-                                            preferredTrackID: kCMPersistentTrackID_Invalid) {
-                do {
-                    try t.insertTimeRange(CMTimeRange(start: .zero,
-                                                      duration: CMTime(seconds: dur, preferredTimescale: 600)),
-                                          of: camTrack, at: .zero)
-                    camCompTrack = t
-                } catch {
-                    comp.removeTrack(t)   // 摄像头合成不了就只导正片,别整个失败
-                }
+        var camInsertedDuration = 0.0
+        if let camTrack,
+           let camTrim = RecordExportUtil.cameraTrimRange(clipStart: start, clipDuration: outSeconds,
+                                                          cameraDuration: camSeconds,
+                                                          cameraOffset: params.cameraOffset),
+           let t = comp.addMutableTrack(withMediaType: .video,
+                                        preferredTrackID: kCMPersistentTrackID_Invalid) {
+            do {
+                try t.insertTimeRange(CMTimeRange(start: CMTime(seconds: camTrim.start, preferredTimescale: 600),
+                                                  duration: CMTime(seconds: camTrim.duration, preferredTimescale: 600)),
+                                      of: camTrack, at: .zero)
+                camCompTrack = t
+                camInsertedDuration = camTrim.duration
+            } catch {
+                comp.removeTrack(t)   // 摄像头合成不了就只导正片,别整个失败
             }
         }
 
@@ -299,8 +367,8 @@ enum RecordExport {
                                 .concatenating(CGAffineTransform(translationX: target.minX, y: target.minY)),
                             at: .zero)
             // 摄像头比正片短时,到点后隐掉,避免留黑块
-            if camSeconds < outSeconds {
-                li.setOpacity(0, at: CMTime(seconds: camSeconds, preferredTimescale: 600))
+            if camInsertedDuration < outSeconds {
+                li.setOpacity(0, at: CMTime(seconds: camInsertedDuration, preferredTimescale: 600))
             }
             layers.append(li)
         }
@@ -334,7 +402,8 @@ enum RecordExport {
 
         // ④ 混音
         let plan = RecordExportUtil.volumePlan(trackCount: audioTracks.count, micEnabled: params.micEnabled,
-                                              system: params.systemVolume, mic: params.micVolume)
+                                              system: params.systemVolume, mic: params.micVolume,
+                                              systemAudioEnabled: params.systemAudioEnabled)
         var audioMix: AVMutableAudioMix?
         if !plan.isEmpty, plan.contains(where: { $0 != 1 }) {
             let mix = AVMutableAudioMix()
@@ -346,10 +415,10 @@ enum RecordExport {
             audioMix = mix
         }
 
-        // ⑤ 导出(选定的档位不被支持时退回最高质量)
+        // ⑤ 导出(选定的档位不被支持时退回最高质量,去重避免重复尝试)
         let fileType: AVFileType = params.container == "mp4" ? .mp4 : .mov
-        let presets = [RecordExportUtil.presetName(quality: params.quality, width: Int(renderSize.width)),
-                       AVAssetExportPresetHighestQuality]
+        let chosen = RecordExportUtil.presetName(quality: params.quality, width: Int(renderSize.width))
+        let presets = chosen == AVAssetExportPresetHighestQuality ? [chosen] : [chosen, AVAssetExportPresetHighestQuality]
         var lastError: Error = RecordExportError.writeFailed("")
         for (i, preset) in presets.enumerated() {
             guard let exporter = AVAssetExportSession(asset: comp, presetName: preset) else { continue }

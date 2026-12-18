@@ -30,11 +30,11 @@ struct GIFParams {
     var end: Double? = nil
     var loop: Bool = true
 
-    /// 「直接录 GIF」:≤800 宽、10fps、整段
+    /// 「直接录 GIF」:按 GIF 设置宽度(0 = 原始)与帧率导出整段
     static var auto: GIFParams {
         let cfg = ConfigStore.shared.config.snap.record.gif
         return GIFParams(fps: min(max(cfg.fps, 5), 15),
-                         width: cfg.width > 0 ? min(cfg.width, 800) : 800,
+                         width: max(cfg.width, 0),
                          start: 0, end: nil, loop: true)
     }
 
@@ -47,18 +47,19 @@ struct GIFParams {
 enum RecordGIF {
     /// 帧数与输出尺寸(纯逻辑,便于测试):width ≤ 0 表示原始宽度
     static func plan(duration: Double, size: CGSize, fps: Int, width: Int) -> (frames: Int, size: CGSize) {
-        let count = max(Int((max(duration, 0) * Double(max(fps, 1))).rounded()), 1)
-        let naturalW = max(Int(size.width.rounded()), 1)
+        let safeDur = duration.isFinite ? min(max(duration, 0), 86400) : 0
+        let safeW = size.width.isFinite ? min(max(size.width, 1), 32768) : 1
+        let safeH = size.height.isFinite ? min(max(size.height, 1), 32768) : 1
+        let count = max(Int((safeDur * Double(min(max(fps, 1), 60))).rounded()), 1)
+        let naturalW = max(Int(safeW.rounded()), 1)
         let w = width > 0 ? max(min(width, naturalW), 1) : naturalW
-        let h = max(Int((size.height * CGFloat(w) / max(size.width, 1)).rounded()), 1)
+        let h = max(Int((safeH * CGFloat(w) / safeW).rounded()), 1)
         return (count, CGSize(width: w, height: h))
     }
 
     /// 起止钳位(纯逻辑,便于测试):span 为有效视频时长
     static func clampRange(span: Double, start: Double, end: Double?) -> (Double, Double) {
-        let s = min(max(start, 0), max(span - 0.01, 0))
-        let e = min(max(end ?? span, s + 0.01), span)
-        return (s, e)
+        RecordExportUtil.clampRange(span: span, start: start, end: end)
     }
 
     /// dest 为 nil 时写到源文件旁边、同名 .gif

@@ -9,6 +9,8 @@ import PopBarDesign
 /// 摄像头预览窗与成品叠加层的位置计算。
 /// 归一化坐标一律 **左上原点**,和 RecordExportUtil.layerRect / renderRect 保持同一约定。
 enum RecordCameraLayout {
+    static let minAreaSide: CGFloat = 120
+
     /// 预览窗尺寸:宽度取配置值,高度按摄像头画幅比
     static func panelSize(width: CGFloat, aspect: CGFloat) -> CGSize {
         let w = max(width, 64)
@@ -16,18 +18,23 @@ enum RecordCameraLayout {
         return CGSize(width: w, height: (w / a).rounded())
     }
 
-    /// 在录制区里按角落摆放,返回归一化矩形(左上原点)
+    /// 在录制区里按角落摆放,按画幅比等比缩小并保留边距,返回归一化矩形(左上原点)
     static func overlay(panelSize: CGSize, area: CGSize, position: String,
                         margin: Double = 0.02) -> (x: Double, y: Double, w: Double, h: Double) {
         let aw = max(Double(area.width), 1), ah = max(Double(area.height), 1)
-        let w = min(Double(panelSize.width) / aw, 1)
-        let h = min(Double(panelSize.height) / ah, 1)
+        let maxW = max(aw * (1 - 2 * margin), 1)
+        let maxH = max(ah * (1 - 2 * margin), 1)
+        let pw = max(Double(panelSize.width), 1)
+        let ph = max(Double(panelSize.height), 1)
+        let fit = min(1.0, maxW / pw, maxH / ph)
+        let w = min((pw * fit) / aw, 1)
+        let h = min((ph * fit) / ah, 1)
         let m = margin
         let x: Double, y: Double
         switch position {
-        case "bottomLeft":  x = m; y = max(1 - m - h, 0)
-        case "topLeft":     x = m; y = m
-        case "topRight":    x = max(1 - m - w, 0); y = m
+        case "bottomLeft":  x = min(m, max(1 - w, 0)); y = max(1 - m - h, 0)
+        case "topLeft":     x = min(m, max(1 - w, 0)); y = min(m, max(1 - h, 0))
+        case "topRight":    x = max(1 - m - w, 0); y = min(m, max(1 - h, 0))
         default:            x = max(1 - m - w, 0); y = max(1 - m - h, 0)
         }
         return (x, y, w, h)
@@ -89,8 +96,8 @@ enum CameraPermission {
         let a = NSAlert()
         a.messageText = L10n.t("需要「摄像头」权限", "Camera Permission Required")
         a.informativeText = L10n.t(
-            "录制摄像头画中画需要摄像头权限。\n请在 系统设置 → 隐私与安全性 → 摄像头 中允许 PopBar。",
-            "Camera picture-in-picture needs camera access.\nPlease allow PopBar in System Settings → Privacy & Security → Camera.")
+            "录制摄像头画中画需要摄像头权限。\n请在 系统设置 → 隐私与安全性 → 摄像头 中允许 EasyBar。",
+            "Camera picture-in-picture needs camera access.\nPlease allow EasyBar in System Settings → Privacy & Security → Camera.")
         a.addButton(withTitle: L10n.t("打开设置", "Open Settings"))
         a.addButton(withTitle: L10n.t("取消", "Cancel"))
         NSApp.activateForUI()
@@ -114,6 +121,7 @@ final class CameraRecorder: NSObject, AVCaptureFileOutputRecordingDelegate {
     private(set) var outputURL: URL?
     /// 录制结束时间超过这个秒数还没等到 delegate 回调,就当作已收尾,避免卡死
     private var finishWait: CheckedContinuation<Void, Never>?
+    private var finishGeneration: UInt64 = 0
 
     /// 启动采集并开始写文件;失败返回 nil
     func start(output url: URL, deviceID: String?, mirror: Bool) async -> AVCaptureVideoPreviewLayer? {
@@ -158,13 +166,15 @@ final class CameraRecorder: NSObject, AVCaptureFileOutputRecordingDelegate {
     func stop() async {
         guard let s = session else { return }
         if let out = output, out.isRecording {
+            finishGeneration &+= 1
+            let gen = finishGeneration
             await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
                 finishWait = c
                 out.stopRecording()
                 Task { @MainActor in
-                    // delegate 迟迟不来时兜底唤醒,别把收尾流程卡死
+                    // delegate 迟迟不来时兜底唤醒,只对本代生效
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
-                    self.resumeFinish()
+                    self.resumeFinish(generation: gen)
                 }
             }
         }
@@ -177,16 +187,21 @@ final class CameraRecorder: NSObject, AVCaptureFileOutputRecordingDelegate {
 
     /// App 退出路径:不等 delegate,尽量让文件可播放
     func stopSynchronously() {
+        finishGeneration &+= 1
         output?.stopRecording()
         if let s = session {
             DispatchQueue.global(qos: .userInitiated).async { s.stopRunning() }
         }
         isRunning = false
-        resumeFinish()
+        resumeFinish(generation: nil)
+        output = nil
+        session = nil
+        previewLayer = nil
     }
 
     /// 幂等:delegate 与超时兜底谁先到都行
-    private func resumeFinish() {
+    private func resumeFinish(generation: UInt64?) {
+        if let generation, generation != finishGeneration { return }
         finishWait?.resume()
         finishWait = nil
     }
@@ -208,7 +223,10 @@ final class CameraRecorder: NSObject, AVCaptureFileOutputRecordingDelegate {
 
     nonisolated func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL,
                                 from connections: [AVCaptureConnection], error: Error?) {
-        Task { @MainActor [weak self] in self?.resumeFinish() }
+        Task { @MainActor [weak self] in
+            guard let self, self.output === output else { return }
+            self.resumeFinish(generation: nil)
+        }
     }
 }
 
@@ -244,4 +262,8 @@ final class RecordCameraPanel: NSPanel {
     }
 
     override var canBecomeKey: Bool { false }
+
+    func move(to frame: CGRect) {
+        setFrame(frame, display: true)
+    }
 }

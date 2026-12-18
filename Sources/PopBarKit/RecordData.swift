@@ -42,11 +42,44 @@ struct RecordSidecar: Codable, Equatable {
     var windowID: UInt32?
     /// 录制时是否开了麦克风 —— 导出时用来判断第二条音轨是不是麦克风
     var micEnabled: Bool = false
+    /// 录制时是否开了系统声音（nil 表示旧版本未记录，按兼容模式处理）
+    var systemAudioEnabled: Bool? = nil
+    /// 录制到的音轨数
+    var audioTrackCount: Int? = nil
+    /// 会话生命周期状态:recording | finishing | ready | recovering
+    var status: String = "ready"
+    var createdAt: Double? = nil
+    var updatedAt: Double? = nil
+    var missingSince: Double? = nil
+    /// 摄像头文件相对主片起点的偏移（秒，正值表示摄像头更早开始）
+    var cameraOffset: Double = 0
     var clicks: [ClickMark] = []
     var markers: [RecordMarker] = []
     var camera: CameraSidecar?
 
     init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 1
+        videoPath = (try? c.decodeIfPresent(String.self, forKey: .videoPath)) ?? ""
+        duration = (try? c.decodeIfPresent(Double.self, forKey: .duration)) ?? 0
+        videoWidth = (try? c.decodeIfPresent(Int.self, forKey: .videoWidth)) ?? 0
+        videoHeight = (try? c.decodeIfPresent(Int.self, forKey: .videoHeight)) ?? 0
+        areaRect = try? c.decodeIfPresent([Double].self, forKey: .areaRect)
+        windowID = try? c.decodeIfPresent(UInt32.self, forKey: .windowID)
+        micEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .micEnabled)) ?? false
+        systemAudioEnabled = try? c.decodeIfPresent(Bool.self, forKey: .systemAudioEnabled)
+        audioTrackCount = try? c.decodeIfPresent(Int.self, forKey: .audioTrackCount)
+        status = (try? c.decodeIfPresent(String.self, forKey: .status)) ?? "ready"
+        createdAt = try? c.decodeIfPresent(Double.self, forKey: .createdAt)
+        updatedAt = try? c.decodeIfPresent(Double.self, forKey: .updatedAt)
+        missingSince = try? c.decodeIfPresent(Double.self, forKey: .missingSince)
+        cameraOffset = (try? c.decodeIfPresent(Double.self, forKey: .cameraOffset)) ?? 0
+        clicks = (try? c.decodeIfPresent([ClickMark].self, forKey: .clicks)) ?? []
+        markers = (try? c.decodeIfPresent([RecordMarker].self, forKey: .markers)) ?? []
+        camera = try? c.decodeIfPresent(CameraSidecar.self, forKey: .camera)
+    }
 
     var area: CGRect? {
         guard let a = areaRect, a.count == 4 else { return nil }
@@ -54,9 +87,28 @@ struct RecordSidecar: Codable, Equatable {
     }
 }
 
+/// 分段录制清单:记录临时片段路径,合并成功并验证前不清理源片段
+struct RecordManifest: Codable, Equatable {
+    var finalPath: String
+    var segments: [String]
+    var cameraSegments: [String]
+    var container: String
+    var createdAt: Double
+}
+
+struct RecoverableSession: Equatable {
+    let directory: URL
+    let videoPath: String?
+    let hasCamera: Bool
+    let updatedAt: Date
+}
+
 /// 旁挂数据的落盘位置。目录名用稳定哈希 —— String.hashValue 每次启动都不同,不能做目录名。
 enum RecordDataStore {
     static var root: URL { PopBarConfig.directoryURL.appendingPathComponent("RecordData", isDirectory: true) }
+
+    private static let lock = NSLock()
+    private static var protectedKeys: Set<String> = []
 
     /// FNV-1a 64 位:同一路径永远得到同一个 key
     static func stableKey(_ path: String) -> String {
@@ -68,17 +120,71 @@ enum RecordDataStore {
         return String(hash, radix: 16)
     }
 
+    static func key(for video: URL) -> String {
+        stableKey(video.standardizedFileURL.path)
+    }
+
+    static func protect(for video: URL) {
+        let k = key(for: video)
+        lock.lock(); protectedKeys.insert(k); lock.unlock()
+    }
+
+    static func unprotect(for video: URL) {
+        let k = key(for: video)
+        lock.lock(); protectedKeys.remove(k); lock.unlock()
+    }
+
+    static func isProtected(key: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return protectedKeys.contains(key)
+    }
+
     static func directory(for video: URL) -> URL {
-        root.appendingPathComponent(stableKey(video.standardizedFileURL.path), isDirectory: true)
+        root.appendingPathComponent(key(for: video), isDirectory: true)
     }
 
     static func sidecarURL(for video: URL) -> URL {
         directory(for: video).appendingPathComponent("sidecar.json")
     }
 
+    static func manifestURL(for video: URL) -> URL {
+        directory(for: video).appendingPathComponent("manifest.json")
+    }
+
     /// 摄像头旁挂视频的落盘位置(写入前需确保父目录存在)
     static func cameraURL(for video: URL) -> URL {
         directory(for: video).appendingPathComponent("camera.mov")
+    }
+
+    /// 开录前先登记保护并写好 recording 状态,避免录制中途刷新历史误删 camera.mov
+    static func beginSession(for video: URL, now: Date = Date()) {
+        protect(for: video)
+        var s = RecordSidecar()
+        s.videoPath = video.path
+        s.status = "recording"
+        s.createdAt = now.timeIntervalSince1970
+        s.updatedAt = now.timeIntervalSince1970
+        save(s, for: video)
+    }
+
+    static func markStatus(_ status: String, for video: URL, now: Date = Date()) {
+        var s = load(for: video) ?? RecordSidecar()
+        if s.videoPath.isEmpty { s.videoPath = video.path }
+        s.status = status
+        if s.createdAt == nil { s.createdAt = now.timeIntervalSince1970 }
+        s.updatedAt = now.timeIntervalSince1970
+        save(s, for: video)
+    }
+
+    static func saveManifest(_ manifest: RecordManifest, for video: URL) {
+        guard let data = try? JSONEncoder().encode(manifest) else { return }
+        let dir = directory(for: video)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? data.write(to: manifestURL(for: video), options: .atomic)
+    }
+
+    static func removeManifest(for video: URL) {
+        try? FileManager.default.removeItem(at: manifestURL(for: video))
     }
 
     static func save(_ sidecar: RecordSidecar, for video: URL) {
@@ -98,18 +204,202 @@ enum RecordDataStore {
         try? FileManager.default.removeItem(at: directory(for: video))
     }
 
-    /// 清掉视频已经不在了的旁挂目录(用户直接删视频、或历史条目过期时)
-    static func pruneOrphans() {
+    /// 移入废纸篓（与视频删除保持可恢复一致性）
+    @discardableResult
+    static func trash(for video: URL) -> Bool {
+        let dir = directory(for: video)
         let fm = FileManager.default
-        for dir in (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
+        guard fm.fileExists(atPath: dir.path) else { return true }
+        do {
+            try fm.trashItem(at: dir, resultingItemURL: nil)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// 重新关联原片路径时把旁挂目录迁到新路径的 key 下
+    @discardableResult
+    static func relink(from oldURL: URL, to newURL: URL) -> Bool {
+        let fm = FileManager.default
+        let oldDir = directory(for: oldURL)
+        let newDir = directory(for: newURL)
+        if oldDir.standardizedFileURL != newDir.standardizedFileURL,
+           fm.fileExists(atPath: oldDir.path),
+           !fm.fileExists(atPath: newDir.path) {
+            try? fm.createDirectory(at: root, withIntermediateDirectories: true)
+            do {
+                try fm.moveItem(at: oldDir, to: newDir)
+            } catch {
+                return false
+            }
+        }
+        if var s = load(for: newURL) {
+            s.videoPath = newURL.path
+            s.missingSince = nil
+            s.updatedAt = Date().timeIntervalSince1970
+            save(s, for: newURL)
+        }
+        return true
+    }
+
+    /// 位于外接/网络卷（/Volumes/<name>/...）且卷当前未挂载时返回 true
+    static func isOnUnmountedVolume(_ path: String) -> Bool {
+        guard path.hasPrefix("/Volumes/") else { return false }
+        let comps = (path as NSString).pathComponents
+        guard comps.count >= 3 else { return false }
+        let volRoot = "/\(comps[1])/\(comps[2])"
+        return !FileManager.default.fileExists(atPath: volRoot)
+    }
+
+    /// 扫描未完成或待恢复会话（崩溃/强退遗留）
+    static func recoverableSessions() -> [RecoverableSession] {
+        let fm = FileManager.default
+        let dirs = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        var out: [RecoverableSession] = []
+        for dir in dirs {
+            guard !isProtected(key: dir.lastPathComponent) else { continue }
+            let file = dir.appendingPathComponent("sidecar.json")
+            let data = try? Data(contentsOf: file)
+            let s = data.flatMap { try? JSONDecoder().decode(RecordSidecar.self, from: $0) }
+            let items = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
+            let hasCam = items.contains { $0.hasPrefix("camera") && $0.hasSuffix(".mov") }
+            let hasManifest = items.contains("manifest.json")
+            let inProgress = s.map { ["recording", "finishing", "recovering"].contains($0.status) } ?? true
+            guard inProgress && (hasCam || hasManifest) else { continue }
+            let mtime = latestModificationDate(in: dir) ?? Date.distantPast
+            out.append(RecoverableSession(directory: dir, videoPath: s?.videoPath, hasCamera: hasCam, updatedAt: mtime))
+        }
+        return out.sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    static func directorySize(_ dir: URL) -> Int64 {
+        let fm = FileManager.default
+        guard let e = fm.enumerator(at: dir, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]) else { return 0 }
+        var total: Int64 = 0
+        for case let url as URL in e {
+            let vals = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            if vals?.isRegularFile == true { total += Int64(vals?.fileSize ?? 0) }
+        }
+        return total
+    }
+
+    static func totalBytes() -> Int64 {
+        let fm = FileManager.default
+        let dirs = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        return dirs.reduce(0) { $0 + directorySize($1) }
+    }
+
+    static func clearUnprotectedOrphans() {
+        let fm = FileManager.default
+        let dirs = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        for dir in dirs where !isProtected(key: dir.lastPathComponent) {
+            try? fm.removeItem(at: dir)
+        }
+    }
+
+    private static func latestModificationDate(in dir: URL) -> Date? {
+        let fm = FileManager.default
+        var latest = (try? dir.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        let items = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        for u in items {
+            if let d = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate {
+                if latest == nil || d > latest! { latest = d }
+            }
+        }
+        return latest
+    }
+
+    static func pruneOrphans() {
+        pruneOrphans(now: Date())
+    }
+
+    /// 后台清理孤儿目录,避免阻塞主线程枚举和解码
+    static func pruneOrphansAsync(trackedPaths: Set<String> = []) {
+        DispatchQueue.global(qos: .utility).async {
+            pruneOrphans(now: Date(), trackedPaths: trackedPaths)
+        }
+    }
+
+    /// 带保护期、宽限期与离线卷保护的旁挂清理:
+    /// - 活动/收尾会话（protectedKeys）永不删除
+    /// - 缺失或损坏的 sidecar、recording/finishing/recovering 状态在宽限期内保留，便于崩溃恢复
+    /// - 外接卷未挂载时保留
+    /// - 历史外且已失效超过宽限期的才清理；未跟踪的旧 ready 目录超过预算按最旧优先回收
+    static func pruneOrphans(now: Date = Date(),
+                             gracePeriod: TimeInterval = 7 * 24 * 3600,
+                             maxUntrackedBytes: Int64 = 2 * 1024 * 1024 * 1024,
+                             trackedPaths: Set<String> = []) {
+        let fm = FileManager.default
+        let dirs = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        var untrackedReady: [(dir: URL, updatedAt: Double, bytes: Int64)] = []
+
+        for dir in dirs {
+            guard !isProtected(key: dir.lastPathComponent) else { continue }
             let file = dir.appendingPathComponent("sidecar.json")
             guard let data = try? Data(contentsOf: file),
-                  let s = try? JSONDecoder().decode(RecordSidecar.self, from: data),
-                  !s.videoPath.isEmpty,
-                  fm.fileExists(atPath: s.videoPath) else {
-                // sidecar 读不出来或对应视频已消失:整个目录一起清掉
-                try? fm.removeItem(at: dir)
+                  var s = try? JSONDecoder().decode(RecordSidecar.self, from: data) else {
+                // sidecar 缺失或损坏:若在宽限期内（例如正在初始化或刚崩溃），不能直接删
+                let mtime = latestModificationDate(in: dir) ?? now
+                if now.timeIntervalSince(mtime) >= gracePeriod {
+                    try? fm.removeItem(at: dir)
+                }
                 continue
+            }
+
+            if ["recording", "finishing", "recovering"].contains(s.status) {
+                let mtime = s.updatedAt.map { Date(timeIntervalSince1970: $0) }
+                    ?? latestModificationDate(in: dir) ?? now
+                let videoExists = !s.videoPath.isEmpty && fm.fileExists(atPath: s.videoPath)
+                if !videoExists && now.timeIntervalSince(mtime) >= gracePeriod {
+                    try? fm.removeItem(at: dir)
+                }
+                continue
+            }
+
+            if !s.videoPath.isEmpty && fm.fileExists(atPath: s.videoPath) {
+                if s.missingSince != nil {
+                    s.missingSince = nil
+                    s.updatedAt = now.timeIntervalSince1970
+                    if let updated = try? JSONEncoder().encode(s) {
+                        try? updated.write(to: file, options: .atomic)
+                    }
+                }
+                if !trackedPaths.isEmpty && !trackedPaths.contains(s.videoPath) {
+                    let t = s.updatedAt ?? s.createdAt ?? (latestModificationDate(in: dir)?.timeIntervalSince1970 ?? 0)
+                    untrackedReady.append((dir, t, directorySize(dir)))
+                }
+                continue
+            }
+
+            // 视频不存在:若位于未挂载卷，先保留，等卷重新挂载
+            if !s.videoPath.isEmpty && isOnUnmountedVolume(s.videoPath) {
+                continue
+            }
+
+            // 记录首次缺失时间,过宽限期再清理
+            let firstMissing = s.missingSince ?? (s.updatedAt ?? now.timeIntervalSince1970)
+            if s.missingSince == nil {
+                s.missingSince = now.timeIntervalSince1970
+                if let updated = try? JSONEncoder().encode(s) {
+                    try? updated.write(to: file, options: .atomic)
+                }
+                if gracePeriod > 0 { continue }
+            }
+            if now.timeIntervalSince1970 - firstMissing >= gracePeriod {
+                try? fm.removeItem(at: dir)
+            }
+        }
+
+        // N3: 历史列表外（被 limit 挤出）的旁挂目录总占用超预算时，按最旧优先回收
+        if maxUntrackedBytes > 0, !untrackedReady.isEmpty {
+            var total = untrackedReady.reduce(Int64(0)) { $0 + $1.bytes }
+            if total > maxUntrackedBytes {
+                for item in untrackedReady.sorted(by: { $0.updatedAt < $1.updatedAt }) {
+                    guard total > maxUntrackedBytes else { break }
+                    try? fm.removeItem(at: item.dir)
+                    total -= item.bytes
+                }
             }
         }
     }

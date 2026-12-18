@@ -148,6 +148,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(.separator())
             moduleItems.forEach { menu.addItem($0) }
         }
+        if !ModuleRegistry.shared.isEnabled("record") &&
+            (RecordSession.shared.isRecording || RecordSession.shared.isCountingDown || RecordSession.shared.isFinishing) {
+            menu.addItem(.separator())
+            let label = RecordSession.shared.isFinishing ? L10n.t("正在保存录制…", "Saving Recording…")
+                : (RecordSession.shared.isCountingDown ? L10n.t("取消录屏倒计时", "Cancel Countdown")
+                                                        : L10n.t("停止录制", "Stop Recording"))
+            let item = AppRouter.menuItem(label) { AppRouter.recordToggle() }
+            if RecordSession.shared.isFinishing { item.isEnabled = false }
+            menu.addItem(item)
+        }
         if RecordSession.shared.isRecording && RecordSession.shared.hasHiddenPanel {
             menu.addItem(AppRouter.menuItem(L10n.t("显示录制面板", "Show Recording Panel")) { RecordSession.shared.showPanel() })
         }
@@ -244,6 +254,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
             button.title = RecordUtil.durationText(RecordSession.shared.duration)
             item.length = 74          // 固定宽度,避免计时文本抖动
+        } else if RecordSession.shared.isFinishing {
+            button.image = Lucide.image("circle-dot", size: 16)
+            button.contentTintColor = Theme.muted
+            button.imagePosition = .imageLeading
+            button.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+            button.title = L10n.t("保存中", "Saving")
+            item.length = 74
         } else {
             button.image = baseStatusImage
             button.contentTintColor = nil

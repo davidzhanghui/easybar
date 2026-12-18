@@ -37,46 +37,105 @@ enum TranslateTriggers {
         NSSound.beep()
     }
 
-    /// OCR 结果统一路由(截图翻译、截屏 OCR 共用)
+    /// OCR 结果统一路由(截图翻译、截屏 OCR 共用):并行识别文字与二维码,避免相互覆盖且提供失败/空结果反馈
     static func handleOCRImage(_ image: CGImage) {
-        TextOCR.recognize(image) { text in
-            guard let text,
-                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                // #19 没文字时仍可能是二维码
-                detectBarcode(image)
+        let group = DispatchGroup()
+        var textRes: Result<String?, Error> = .success(nil)
+        var codeRes: Result<[String], Error> = .success([])
+
+        group.enter()
+        TextOCR.recognizeResult(image) { res in
+            textRes = res
+            group.leave()
+        }
+        group.enter()
+        TextOCR.detectBarcodeResult(image) { res in
+            codeRes = res
+            group.leave()
+        }
+
+        group.notify(queue: .main) {
+            let rawText = (try? textRes.get()) ?? nil
+            let cleanText = rawText.flatMap {
+                $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
+            }
+            let barcodes = (try? codeRes.get()) ?? []
+
+            if let text = cleanText, let firstCode = barcodes.first {
+                switch ConfigStore.shared.config.ocr.after {
+                case .panel:
+                    TranslationPanelController.shared.show(text: text)
+                    showBarcodeBar(firstCode)
+                case .bar:
+                    let preview = firstCode.count > 24 ? String(firstCode.prefix(24)) + "…" : firstCode
+                    FloatingBarController.shared.showResult(
+                        L10n.t("已识别文字与二维码：", "Recognized text & QR: ") + preview,
+                        buttons: [
+                            (L10n.t("复制文字", "Copy Text"), { PasteboardGuard.write(text) }),
+                            (L10n.t("打开翻译", "Translate"), { TranslationPanelController.shared.show(text: text) }),
+                            (L10n.t("复制二维码", "Copy QR"), { PasteboardGuard.write(firstCode) }),
+                            (L10n.t("打开二维码", "Open QR"), { openBarcode(firstCode) }),
+                        ])
+                }
                 return
             }
-            switch ConfigStore.shared.config.ocr.after {
-            case .bar:
-                // #19 OCR 结果直接弹完整工具条
-                var ctx = SourceContext(text: text, origin: .ocr)
-                ctx.bounds = nil
-                FloatingBarController.shared.show(ctx: ctx)
-                detectBarcode(image)
-            case .panel:
-                TranslationPanelController.shared.show(text: text)
-                detectBarcode(image)
+
+            if let text = cleanText {
+                switch ConfigStore.shared.config.ocr.after {
+                case .bar:
+                    var ctx = SourceContext(text: text, origin: .ocr)
+                    ctx.bounds = nil
+                    FloatingBarController.shared.show(ctx: ctx)
+                case .panel:
+                    TranslationPanelController.shared.show(text: text)
+                }
+                return
+            }
+
+            if let firstCode = barcodes.first {
+                showBarcodeBar(firstCode)
+                return
+            }
+
+            let err: Error? = {
+                if case .failure(let e) = textRes { return e }
+                if case .failure(let e) = codeRes { return e }
+                return nil
+            }()
+            NSSound.beep()
+            if let err {
+                FloatingBarController.shared.showResult(
+                    L10n.t("识别失败：", "Recognition failed: ") + err.localizedDescription,
+                    buttons: [
+                        (L10n.t("重试", "Retry"), { handleOCRImage(image) }),
+                        (L10n.t("复制图片", "Copy Image"), { SnapOutput.copy(image, scale: 2) }),
+                    ])
+            } else {
+                FloatingBarController.shared.showResult(
+                    L10n.t("未识别到文字或二维码", "No text or QR code found"),
+                    buttons: [
+                        (L10n.t("复制图片", "Copy Image"), { SnapOutput.copy(image, scale: 2) }),
+                    ])
             }
         }
     }
 
     // MARK: - 私有
 
+    private static func openBarcode(_ payload: String) {
+        var s = payload
+        if !s.contains("://") { s = "https://" + s }
+        if let u = URL(string: s) { NSWorkspace.shared.open(u) }
+    }
+
     /// #19 识别截图里的二维码:命中则弹出可点击的结果条
-    private static func detectBarcode(_ image: CGImage) {
-        TextOCR.detectBarcode(image) { payloads in
-            guard let first = payloads.first else { return }
-            FloatingBarController.shared.showResult(
-                L10n.t("二维码：", "QR: ") + first,
-                buttons: [
-                    (L10n.t("复制", "Copy"), { PasteboardGuard.write(first) }),
-                    (L10n.t("打开", "Open"), {
-                        var s = first
-                        if !s.contains("://") { s = "https://" + s }
-                        if let u = URL(string: s) { NSWorkspace.shared.open(u) }
-                    }),
-                ])
-        }
+    private static func showBarcodeBar(_ first: String) {
+        FloatingBarController.shared.showResult(
+            L10n.t("二维码：", "QR: ") + first,
+            buttons: [
+                (L10n.t("复制", "Copy"), { PasteboardGuard.write(first) }),
+                (L10n.t("打开", "Open"), { openBarcode(first) }),
+            ])
     }
 
     /// 调系统自带的交互选区截图(十字光标,Esc 取消),写到临时文件再读回
@@ -101,30 +160,62 @@ enum TranslateTriggers {
 /// Vision 离线 OCR,中英双语,不需要任何权限和网络
 enum TextOCR {
     static func recognize(_ image: CGImage, completion: @escaping (String?) -> Void) {
+        recognizeResult(image) { res in
+            completion((try? res.get()) ?? nil)
+        }
+    }
+
+    static func recognizeResult(_ image: CGImage, completion: @escaping (Result<String?, Error>) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
-            let request = VNRecognizeTextRequest { req, _ in
+            var completed = false
+            let request = VNRecognizeTextRequest { req, error in
+                completed = true
+                if let error {
+                    DispatchQueue.main.async { completion(.failure(error)) }
+                    return
+                }
                 let lines = (req.results as? [VNRecognizedTextObservation])?
                     .compactMap { $0.topCandidates(1).first?.string } ?? []
                 DispatchQueue.main.async {
-                    completion(lines.isEmpty ? nil : lines.joined(separator: "\n"))
+                    completion(.success(lines.isEmpty ? nil : lines.joined(separator: "\n")))
                 }
             }
             request.recognitionLevel = .accurate
             request.recognitionLanguages = ["zh-Hans", "en-US"]
             request.usesLanguageCorrection = true
-            try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+            do {
+                try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+            } catch {
+                if !completed { DispatchQueue.main.async { completion(.failure(error)) } }
+            }
         }
     }
 
     /// #19 二维码识别;返回全部 payload(空数组 = 无)
     static func detectBarcode(_ image: CGImage, completion: @escaping ([String]) -> Void) {
+        detectBarcodeResult(image) { res in
+            completion((try? res.get()) ?? [])
+        }
+    }
+
+    static func detectBarcodeResult(_ image: CGImage, completion: @escaping (Result<[String], Error>) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
-            let request = VNDetectBarcodesRequest { req, _ in
+            var completed = false
+            let request = VNDetectBarcodesRequest { req, error in
+                completed = true
+                if let error {
+                    DispatchQueue.main.async { completion(.failure(error)) }
+                    return
+                }
                 let payloads = (req.results as? [VNBarcodeObservation])?
                     .compactMap { $0.payloadStringValue } ?? []
-                DispatchQueue.main.async { completion(payloads) }
+                DispatchQueue.main.async { completion(.success(payloads)) }
             }
-            try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+            do {
+                try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+            } catch {
+                if !completed { DispatchQueue.main.async { completion(.failure(error)) } }
+            }
         }
     }
 }

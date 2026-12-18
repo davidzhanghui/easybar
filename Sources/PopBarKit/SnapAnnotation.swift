@@ -110,7 +110,7 @@ enum SnapAnnotation {
                                        options: [.usesLineFragmentOrigin], attributes: s.textAttributes)
             }
         case let .mosaic(pts, s):
-            guard let img = mosaicImage, let first = pts.first else { return }
+            guard let first = pts.first else { return }
             let path = CGMutablePath()
             path.move(to: first)
             if pts.count == 1 { path.addLine(to: CGPoint(x: first.x + 0.01, y: first.y)) }
@@ -121,7 +121,13 @@ enum SnapAnnotation {
             ctx.setLineJoin(.round)
             ctx.replacePathWithStrokedPath()
             ctx.clip()
-            ctx.draw(img, in: imageBounds)
+            if let img = mosaicImage {
+                ctx.draw(img, in: imageBounds)
+            } else {
+                // 纵深防御:即使纹理缺失也不暴露底图
+                ctx.setFillColor(NSColor(white: 0.12, alpha: 1).cgColor)
+                ctx.fill(imageBounds)
+            }
         case let .number(n, c, s):
             let d = s.numberDiameter
             ctx.setFillColor(s.color.cgColor)

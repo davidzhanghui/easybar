@@ -79,12 +79,28 @@ final class SnapToolbar: NSVisualEffectView {
         buttons[id]?.isEnabled = on
         buttons[id]?.alphaValue = on ? 1 : 0.35
     }
+
+    func setTooltip(_ id: String, _ tooltip: String) {
+        buttons[id]?.toolTip = tooltip
+    }
 }
 
-/// 禁用时跳过悬停高亮与自绘提示
+/// 禁用时跳过悬停高亮,但保留自绘提示说明原因
 private final class SnapBarButton: BarButton {
     override func mouseEntered(with event: NSEvent) {
-        if isEnabled { super.mouseEntered(with: event) }
+        if isEnabled {
+            super.mouseEntered(with: event)
+        } else if let tip = toolTip, !tip.isEmpty {
+            BarTooltip.shared.show(tip, above: self)
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if isEnabled {
+            super.mouseExited(with: event)
+        } else {
+            BarTooltip.shared.hide()
+        }
     }
 }
 

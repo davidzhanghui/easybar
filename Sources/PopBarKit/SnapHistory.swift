@@ -13,13 +13,29 @@ enum SnapHistory {
         let pixelSize: CGSize
     }
 
+    static let didChange = Notification.Name("PopBarSnapHistoryChanged")
     static var dir: URL { PopBarConfig.directoryURL.appendingPathComponent("Snaps", isDirectory: true) }
 
-    private static let formatter: DateFormatter = {
+    private static let queue = DispatchQueue(label: "popbar.snap.history", qos: .utility)
+    private static let genLock = NSLock()
+    private static var generation: UInt64 = 0
+
+    private static func currentGeneration() -> UInt64 {
+        genLock.lock(); defer { genLock.unlock() }
+        return generation
+    }
+
+    private static func bumpGeneration() -> UInt64 {
+        genLock.lock(); defer { genLock.unlock() }
+        generation &+= 1
+        return generation
+    }
+
+    private static func makeFormatter() -> DateFormatter {
         let f = DateFormatter()
         f.dateFormat = "yyyyMMdd-HHmmss-SSS"
         return f
-    }()
+    }
 
     /// 按文件名(时间戳)倒序,返回超出 limit 的最旧文件
     static func toDelete(_ names: [String], limit: Int) -> [String] {
@@ -27,28 +43,48 @@ enum SnapHistory {
         return Array(names.sorted(by: >).dropFirst(keep))
     }
 
-    static func add(_ img: CGImage, scale: CGFloat) {
+    static func add(_ img: CGImage, scale: CGFloat, pngData: Data? = nil) {
         let cfg = ConfigStore.shared.config.snap.history
         guard cfg.enabled else { return }
-        let name = "\(formatter.string(from: Date()))@\(max(Int(scale.rounded()), 1))x.png"
+        let stamp = makeFormatter().string(from: Date())
+        let scaleInt = max(Int(scale.rounded()), 1)
         let dir = Self.dir
-        DispatchQueue.global(qos: .utility).async {
+        let gen = currentGeneration()
+        queue.async {
+            guard currentGeneration() == gen else { return }
+            let encoded = pngData ?? NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])
+            guard let data = encoded, currentGeneration() == gen else { return }
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            if let data = NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:]) {
-                try? data.write(to: dir.appendingPathComponent(name))
+            guard currentGeneration() == gen else { return }
+            for i in 1...99 {
+                let name = i == 1 ? "\(stamp)@\(scaleInt)x.png" : "\(stamp)-\(i)@\(scaleInt)x.png"
+                let url = dir.appendingPathComponent(name)
+                do {
+                    try data.write(to: url, options: .withoutOverwriting)
+                    break
+                } catch CocoaError.fileWriteFileExists {
+                    continue
+                } catch {
+                    break
+                }
             }
             let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0.hasSuffix(".png") }
             for n in toDelete(names, limit: cfg.limit) { try? FileManager.default.removeItem(at: dir.appendingPathComponent(n)) }
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: didChange, object: nil)
+            }
         }
     }
 
     /// 最新在前
     static func entries() -> [Entry] {
+        let fmt = makeFormatter()
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [])
             .filter { $0.hasSuffix(".png") }.sorted(by: >)
         return names.compactMap { n in
-            let stamp = String(n.prefix { $0 != "@" })
-            guard let date = formatter.date(from: stamp) else { return nil }
+            let prefix = String(n.prefix { $0 != "@" })
+            let stamp = prefix.split(separator: "-").prefix(3).joined(separator: "-")
+            guard let date = fmt.date(from: stamp) else { return nil }
             let scaleText = n.drop { $0 != "@" }.dropFirst().prefix { $0 != "x" }
             let url = dir.appendingPathComponent(n)
             var size = CGSize.zero
@@ -61,10 +97,39 @@ enum SnapHistory {
         }
     }
 
-    static func clear() {
-        for n in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] where n.hasSuffix(".png") {
-            try? FileManager.default.removeItem(at: dir.appendingPathComponent(n))
+    static func entriesAsync(completion: @escaping @MainActor ([Entry]) -> Void) {
+        queue.async {
+            let list = entries()
+            Task { @MainActor in completion(list) }
         }
+    }
+
+    static func trim(limit: Int) {
+        let dir = Self.dir
+        queue.async {
+            let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0.hasSuffix(".png") }
+            for n in toDelete(names, limit: limit) { try? FileManager.default.removeItem(at: dir.appendingPathComponent(n)) }
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: didChange, object: nil)
+            }
+        }
+    }
+
+    static func clear() {
+        _ = bumpGeneration()
+        let dir = Self.dir
+        queue.async {
+            for n in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] where n.hasSuffix(".png") {
+                try? FileManager.default.removeItem(at: dir.appendingPathComponent(n))
+            }
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: didChange, object: nil)
+            }
+        }
+    }
+
+    static func flush() {
+        queue.sync {}
     }
 
     // MARK: - 菜单

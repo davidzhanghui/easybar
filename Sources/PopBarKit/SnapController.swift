@@ -19,6 +19,7 @@ final class SnapController {
     private var scrollSession: SnapScrollSession?
     private var scrollBorder: SnapScrollBorderWindow?
     private var scrollPanel: SnapScrollPanel?
+    private var completingScroll = false
     private var overlays: [SnapOverlayWindow] = []
     private var previousApp: NSRunningApplication?
 
@@ -77,17 +78,25 @@ final class SnapController {
         if action == .record { return beginRecord(from: view) }
         guard let sel = view.selection else { return }
         let shot = view.shot
-        let img = SnapOutput.compose(image: shot.image, scale: shot.scale, selection: sel,
-                                     viewHeight: view.bounds.height, annotations: view.annotationItems,
-                                     mosaicImage: view.exportMosaic)
+        let img: CGImage
+        do {
+            img = try SnapOutput.compose(image: shot.image, scale: shot.scale, selection: sel,
+                                         viewHeight: view.bounds.height, annotations: view.annotationItems,
+                                         mosaicImage: view.exportMosaic)
+        } catch {
+            NSSound.beep()
+            FloatingBarController.shared.showResult(error.localizedDescription)
+            return
+        }
         let globalRect = sel.offsetBy(dx: shot.screen.frame.minX, dy: shot.screen.frame.minY)
         teardown()
+        var cachedPNG: Data?
         switch action {
         case .copy:
-            SnapOutput.copy(img, scale: shot.scale)
+            cachedPNG = SnapOutput.copy(img, scale: shot.scale)
             restorePreviousApp()
         case .save:
-            SnapOutput.save(img)
+            SnapOutput.save(img, scale: shot.scale)
             restorePreviousApp()
         case .ocr:
             previousApp = nil
@@ -98,7 +107,7 @@ final class SnapController {
         case .record:
             break       // 已在函数开头处理
         }
-        SnapHistory.add(img, scale: shot.scale)
+        SnapHistory.add(img, scale: shot.scale, pngData: cachedPNG)
     }
 
     // MARK: - 录屏
@@ -106,6 +115,8 @@ final class SnapController {
     /// 选区确认后:销毁覆盖层 → 恢复前台 App → 启动 RecordSession。
     /// 选区等于整屏时录整屏(rect = nil)
     func beginRecord(from view: SnapOverlayView, gif: Bool = false) {
+        let recordEnabled = MainActor.assumeIsolated { ModuleRegistry.shared.isEnabled("record") }
+        guard recordEnabled else { return }
         view.commitText()
         guard let sel = view.selection else { return }
         // 有标注时不直接开录(工具条已禁用按钮,这里挡键盘 Return 路径)
@@ -117,12 +128,11 @@ final class SnapController {
         let screen = view.shot.screen
         let full = sel.equalTo(view.bounds)
         let rect: CGRect? = full ? nil : sel.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY)
-        // 选区正好是一个窗口(且偏好里开了跟随)→ 按窗口录,窗口移动/缩放自动跟
-        let follow = ConfigStore.shared.config.snap.record.windowFollow
-            ? view.windowID(matching: sel) : nil
+        // 只有主动点选单屏窗口且开启窗口跟随才按窗口录,手动画框/跨屏窗口不反推
+        let follow = ConfigStore.shared.config.snap.record.windowFollow ? view.selectedWindowID : nil
         teardown()
         restorePreviousApp()
-        if let rect { RecordRectMemory.save(rect, screen: screen) }
+        if !full { RecordRectMemory.saveLocal(sel, screen: screen) }
         Task { @MainActor in
             do {
                 try await RecordSession.shared.start(screen: screen, rect: rect, gif: gif,
@@ -131,7 +141,8 @@ final class SnapController {
                 NSSound.beep()
                 // 麦克风权限被拒时 denyAlert 已引导过,不再重复弹提示
                 if (error as NSError).code != NSFileReadNoPermissionError {
-                    FloatingBarController.shared.showResult(L10n.t("录屏启动失败", "Failed to start recording"))
+                    let msg = (error as? LocalizedError)?.errorDescription ?? L10n.t("录屏启动失败", "Failed to start recording")
+                    FloatingBarController.shared.showResult(msg)
                 }
             }
         }
@@ -147,6 +158,7 @@ final class SnapController {
         teardown(keepActive: true)
         restorePreviousApp()
         isScrolling = true
+        completingScroll = false
 
         let session = SnapScrollSession(screen: screen, rect: rect)
         let panel = SnapScrollPanel(selection: rect, screen: screen, onAuto: { [weak session] in
@@ -154,11 +166,13 @@ final class SnapController {
         }) { [weak self] action in
             if let action { self?.completeScroll(action) } else { self?.cancelScroll() }
         }
+        panel.setReady(false)
         let border = SnapScrollBorderWindow(rect: rect)
         session.onUpdate = { [weak panel] preview, status in
             panel?.update(preview: preview, status: status)
         }
         session.onAutoChange = { [weak panel] on in panel?.setAutoScrolling(on) }
+        session.onReady = { [weak panel] in panel?.setReady(true) }
         scrollSession = session
         scrollPanel = panel
         scrollBorder = border
@@ -174,21 +188,28 @@ final class SnapController {
 
     func cancelScroll() {
         guard isScrolling else { return }
+        completingScroll = false
         endScroll()
     }
 
     func completeScroll(_ action: SnapAction) {
-        guard isScrolling, let session = scrollSession else { return }
-        let img = session.finalImage()
-        let scale = session.scale
-        endScroll()
-        guard let img else { return NSSound.beep() }
-        switch action {
-        case .save: SnapOutput.save(img)
-        case .ocr: SnapOutput.ocr(img)
-        default: SnapOutput.copy(img, scale: scale)
+        guard isScrolling, !completingScroll, let session = scrollSession else { return }
+        completingScroll = true
+        scrollPanel?.setReady(false)
+        Task { @MainActor in
+            let img = await session.finishAndGetImage()
+            let scale = session.scale
+            self.endScroll()
+            self.completingScroll = false
+            guard let img else { return NSSound.beep() }
+            var cachedPNG: Data?
+            switch action {
+            case .save: SnapOutput.save(img, scale: scale)
+            case .ocr: SnapOutput.ocr(img)
+            default: cachedPNG = SnapOutput.copy(img, scale: scale)
+            }
+            SnapHistory.add(img, scale: scale, pngData: cachedPNG)
         }
-        SnapHistory.add(img, scale: scale)
     }
 
     private func endScroll() {

@@ -646,11 +646,11 @@ func runLegacyMainChecks() async throws {
     whiteCtx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
     whiteCtx.fill(CGRect(x: 0, y: 0, width: 200, height: 100))
     let whiteImg = whiteCtx.makeImage()!
-    let plain = SnapOutput.compose(image: whiteImg, scale: 2, selection: CGRect(x: 10, y: 10, width: 50, height: 25), viewHeight: 50)
+    let plain = try! SnapOutput.compose(image: whiteImg, scale: 2, selection: CGRect(x: 10, y: 10, width: 50, height: 25), viewHeight: 50)
     expectEqual(plain.width, 100, "crop width px")
     expectEqual(plain.height, 50, "crop height px")
     let red = SnapStyle(color: SnapStyle.color(hex: "#FF3B30")!, tier: 1)
-    let annotated = SnapOutput.compose(image: whiteImg, scale: 2, selection: CGRect(x: 10, y: 10, width: 50, height: 25),
+    let annotated = try! SnapOutput.compose(image: whiteImg, scale: 2, selection: CGRect(x: 10, y: 10, width: 50, height: 25),
                                        viewHeight: 50, annotations: [.rect(CGRect(x: 20, y: 20, width: 20, height: 10), red)])
     expectEqual(annotated.width, 100, "annotated width px")
     expectEqual(annotated.height, 50, "annotated height px")

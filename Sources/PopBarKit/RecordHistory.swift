@@ -22,9 +22,10 @@ struct RecordEntry: Codable, Equatable {
         return URL(fileURLWithPath: source)
     }
     var exists: Bool { FileManager.default.fileExists(atPath: path) }
+    var isOffline: Bool { !exists }
 }
 
-/// 「最近录制」:只存路径元数据,文件被删则条目自动清理(M3 FR-21)
+/// 「最近录制」:只存路径元数据,缺失文件保留为离线状态以便外接盘重连或重新关联
 @MainActor
 final class RecordHistory {
     static let shared = RecordHistory()
@@ -60,20 +61,51 @@ final class RecordHistory {
         return URL(fileURLWithPath: path)
     }
 
-    func remove(path: String) {
+    /// 仅移除历史记录(默认不删除磁盘上的旁挂数据)
+    func remove(path: String, trashSidecar: Bool = false) {
         entries.removeAll { $0.path == path }
         save()
-        RecordDataStore.remove(for: URL(fileURLWithPath: path))
+        if trashSidecar {
+            _ = RecordDataStore.trash(for: URL(fileURLWithPath: path))
+        }
         NotificationCenter.default.post(name: Self.didChange, object: self)
     }
 
-    /// 文件已不在磁盘上的条目直接丢弃,顺手清掉对应的旁挂数据目录
-    func prune() {
-        let before = entries.count
-        entries = entries.filter { $0.exists }
+    /// 移入废纸篓成功后才移除历史与旁挂数据;废纸篓操作失败则保持记录与旁挂完整
+    func trashEntry(path: String) throws {
+        let url = URL(fileURLWithPath: path)
+        if FileManager.default.fileExists(atPath: path) {
+            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+        }
+        _ = RecordDataStore.trash(for: url)
+        entries.removeAll { $0.path == path }
+        save()
+        NotificationCenter.default.post(name: Self.didChange, object: self)
+    }
+
+    /// 重新关联原片路径(含迁移 sidecar / camera.mov)
+    @discardableResult
+    func relink(path: String, to newURL: URL) -> Bool {
+        guard FileManager.default.fileExists(atPath: newURL.path) else { return false }
+        guard let idx = entries.firstIndex(where: { $0.path == path }) else { return false }
+        let oldURL = URL(fileURLWithPath: path)
+        _ = RecordDataStore.relink(from: oldURL, to: newURL)
+        entries[idx].path = newURL.path
+        entries[idx].bytes = RecordUtil.fileSize(newURL)
+        save()
+        NotificationCenter.default.post(name: Self.didChange, object: self)
+        return true
+    }
+
+    /// 默认只裁剪超出 limit 的历史条数并异步做带保护的旁挂整理,不把离线/外接盘条目直接删光
+    func prune(removeMissing: Bool = false) {
+        let before = entries
+        if removeMissing {
+            entries = entries.filter { $0.exists || RecordDataStore.isOnUnmountedVolume($0.path) }
+        }
         if entries.count > Self.limit { entries = Array(entries.prefix(Self.limit)) }
-        if entries.count != before { save() }
-        RecordDataStore.pruneOrphans()
+        if entries != before { save() }
+        RecordDataStore.pruneOrphansAsync(trackedPaths: Set(entries.map(\.path)))
     }
 
     func clear() {
@@ -116,24 +148,27 @@ final class RecordHistory {
             item.image = Self.placeholderIcon(e)
             item.representedObject = e.path
             let actions = NSMenu()
-            for (title, sel) in [
-                (L10n.t("播放", "Play"), #selector(RecordMenuActions.open(_:))),
-                (L10n.t("编辑并导出…", "Edit & Export…"), #selector(RecordMenuActions.exportVideo(_:))),
-                (L10n.t("在 Finder 中显示", "Show in Finder"), #selector(RecordMenuActions.reveal(_:))),
-                (L10n.t("复制路径", "Copy Path"), #selector(RecordMenuActions.copyPath(_:))),
-                (L10n.t("复制文件", "Copy File"), #selector(RecordMenuActions.copyFile(_:))),
-                (L10n.t("删除", "Delete"), #selector(RecordMenuActions.trash(_:))),
+            for (title, sel, needsFile) in [
+                (L10n.t("播放", "Play"), #selector(RecordMenuActions.open(_:)), true),
+                (L10n.t("编辑并导出…", "Edit & Export…"), #selector(RecordMenuActions.exportVideo(_:)), true),
+                (L10n.t("在 Finder 中显示", "Show in Finder"), #selector(RecordMenuActions.reveal(_:)), true),
+                (L10n.t("复制路径", "Copy Path"), #selector(RecordMenuActions.copyPath(_:)), false),
+                (L10n.t("复制文件", "Copy File"), #selector(RecordMenuActions.copyFile(_:)), true),
+                (L10n.t("删除", "Delete"), #selector(RecordMenuActions.trash(_:)), false),
             ] {
                 let a = NSMenuItem(title: title, action: sel, keyEquivalent: "")
                 a.target = RecordMenuActions.shared
                 a.representedObject = e.path
+                if needsFile && e.isOffline { a.isEnabled = false }
                 actions.addItem(a)
             }
             item.submenu = actions
             sub.addItem(item)
-            Self.loadThumbnail(e.url) { image in
-                guard let image else { return }
-                item.image = image
+            if !e.isOffline {
+                Self.loadThumbnail(e.url) { image in
+                    guard let image else { return }
+                    item.image = image
+                }
             }
         }
         sub.addItem(.separator())
@@ -149,7 +184,8 @@ final class RecordHistory {
     private func title(_ e: RecordEntry) -> String {
         let name = e.url.lastPathComponent
         let dur = RecordUtil.durationText(e.duration)
-        return "\(name) · \(dur) · \(RecordUtil.byteText(e.bytes))"
+        let base = "\(name) · \(dur) · \(RecordUtil.byteText(e.bytes))"
+        return e.isOffline ? "\(base) · \(L10n.t("离线", "Offline"))" : base
     }
 
     private static func placeholderIcon(_ e: RecordEntry) -> NSImage? {
@@ -200,17 +236,17 @@ final class RecordMenuActions: NSObject {
         PasteboardGuard.write(urls: [u])
     }
 
-    /// 删除走废纸篓,不直接 rm
+    /// 删除走废纸篓,失败时保留原记录和旁挂数据
     @objc func trash(_ item: NSMenuItem) {
         guard let u = url(item) else { return }
-        do {
-            var trashed: NSURL?
-            try FileManager.default.trashItem(at: u, resultingItemURL: &trashed)
-        } catch {
-            NSSound.beep()
-            return
+        Task { @MainActor in
+            do {
+                try RecordHistory.shared.trashEntry(path: u.path)
+            } catch {
+                NSSound.beep()
+                FloatingBarController.shared.showResult(L10n.t("删除失败：", "Delete failed: ") + error.localizedDescription)
+            }
         }
-        Task { @MainActor in RecordHistory.shared.remove(path: u.path) }
     }
 
     /// 统一导出面板:裁剪 / 压缩 / 涟漪 / 摄像头 / 水印(FR-36)

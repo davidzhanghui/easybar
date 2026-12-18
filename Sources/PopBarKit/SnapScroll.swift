@@ -33,6 +33,7 @@ struct SnapStitcher {
     private var footer: [UInt8] = []
     private var footerRows = 0
     private var limited = false
+    private(set) var hasEmittedLimitPreview = false
 
     /// ignoreRight:右侧这么多像素列不参与匹配(叠加滚动条区域),仍然会被拼进结果
     init?(first: CGImage, maxHeight: Int = 20000, ignoreRight: Int = 0) {
@@ -92,8 +93,16 @@ struct SnapStitcher {
         guard info.count >= 8 else { return .ambiguous }
         let minRows = max(6, min(24, info.count / 4))
 
-        /// 返回失配比例最低的偏移;down=true 表示内容向上走(用户向下滚)
-        func search(down: Bool) -> (d: Int, miss: Int, rows: Int)? {
+        /// 返回唯一最佳偏移;存在多个近似零误差/高重合的周期性候选时返回 ambiguous,避免静默漏行
+        enum SearchResult {
+            case unique((d: Int, miss: Int, rows: Int))
+            case ambiguous
+            case none
+        }
+
+        func search(down: Bool) -> SearchResult {
+            let maxMiss = Self.maxMissRatio
+            var candidates: [(d: Int, miss: Int, rows: Int)] = []
             var best: (d: Int, miss: Int, rows: Int)?
             for d in 1...maxD {
                 // down:新帧 y ↔ 旧帧 y+d,要求 y+d < hi;up:新帧 y ↔ 旧帧 y-d,要求 y-d >= lo
@@ -101,8 +110,7 @@ struct SnapStitcher {
                 if down { for y in info { if y + d < hi { rows += 1 } else { break } } }
                 else { for y in info.reversed() { if y - d >= lo { rows += 1 } else { break } } }
                 guard rows >= minRows else { continue }
-                // 允许的最大失配数:不比当前最优更差(比例意义下)
-                let budget: Int = best.map { b in (b.miss * rows) / max(b.rows, 1) } ?? Int(Double(rows) * Self.maxMissRatio)
+                let budget = Int(Double(rows) * maxMiss)
                 var miss = 0
                 var i = down ? 0 : info.count - rows
                 let end = i + rows
@@ -115,16 +123,35 @@ struct SnapStitcher {
                     i += 1
                 }
                 guard miss <= budget else { continue }
-                if let b = best, miss * b.rows >= b.miss * rows { continue }
-                best = (d, miss, rows)
-                if miss == 0 && rows >= minRows * 2 { break }   // 完全吻合且样本足够,不必再找
+                candidates.append((d, miss, rows))
+                if let b = best {
+                    if miss * b.rows < b.miss * rows { best = (d, miss, rows) }
+                } else {
+                    best = (d, miss, rows)
+                }
             }
-            guard let b = best, Double(b.miss) <= Double(b.rows) * Self.maxMissRatio else { return nil }
-            return b
+            guard let b = best, Double(b.miss) <= Double(b.rows) * maxMiss else { return .none }
+            let bestRatio = Double(b.miss) / Double(max(b.rows, 1))
+            let hasAmbiguousTie = candidates.contains { c in
+                abs(c.d - b.d) > 2 && Double(c.miss) / Double(max(c.rows, 1)) <= bestRatio + 0.04
+            }
+            if hasAmbiguousTie { return .ambiguous }
+            return .unique(b)
         }
 
-        guard let match = search(down: true) else { return search(down: false) != nil ? .upward : .tooFast }
-        let d = match.d
+        let d: Int
+        switch search(down: true) {
+        case .unique(let match):
+            d = match.d
+        case .ambiguous:
+            return .ambiguous
+        case .none:
+            switch search(down: false) {
+            case .unique: return .upward
+            case .ambiguous: return .ambiguous
+            case .none: return .tooFast
+            }
+        }
 
         let rb = w * 4
         if f > footerRows {
@@ -144,12 +171,14 @@ struct SnapStitcher {
         footerRows = f
         lastBytes = bytes
         lastFeat = feat
-        if take < d {
+        if take < d || resultRows + footerRows >= maxHeight {
             limited = true
             return .limitReached
         }
         return .appended(d)
     }
+
+    mutating func markLimitPreviewSent() { hasEmittedLimitPreview = true }
 
     func finalImage() -> CGImage? {
         var data = Data(capacity: (result.count + footer.count))
@@ -236,7 +265,9 @@ final class SnapScrollSession: @unchecked Sendable {
     let scale: CGFloat
     var onUpdate: ((_ preview: CGImage?, _ status: String) -> Void)?
     var onAutoChange: ((Bool) -> Void)?
+    var onReady: (() -> Void)?
     private(set) var autoScrolling = false
+    private(set) var isReady = false
 
     private let screen: NSScreen
     private let rect: CGRect
@@ -249,6 +280,7 @@ final class SnapScrollSession: @unchecked Sendable {
     private var autoTask: Task<Void, Never>?
     private var inFlight = false
     private var stopped = false
+    private var reachedLimit = false
     private var status = ""
 
     /// rect 为 Cocoa 全局坐标
@@ -281,8 +313,10 @@ final class SnapScrollSession: @unchecked Sendable {
         work.sync { stitcher = s }
         await MainActor.run {
             guard !stopped else { return }
+            isReady = true
             status = Self.progress(px)
             onUpdate?(first, status)
+            onReady?()
             timer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in self?.tick() }
         }
     }
@@ -298,6 +332,22 @@ final class SnapScrollSession: @unchecked Sendable {
 
     func finalImage() -> CGImage? { work.sync { stitcher?.finalImage() } }
 
+    /// 停定时器与滚轮后等在途抓帧结束,再在后台队列生成最终长图
+    @MainActor
+    func finishAndGetImage() async -> CGImage? {
+        stop()
+        var waitCount = 0
+        while inFlight && waitCount < 25 {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+            waitCount += 1
+        }
+        return await withCheckedContinuation { cont in
+            work.async { [self] in
+                cont.resume(returning: stitcher?.finalImage())
+            }
+        }
+    }
+
     // MARK: - 抓帧 + 拼接
 
     private static func progress(_ px: Int) -> String {
@@ -312,7 +362,7 @@ final class SnapScrollSession: @unchecked Sendable {
     /// 截一帧并拼接;拼接在后台队列做,不卡主线程
     @MainActor
     private func processFrame() async -> SnapStitcher.AddResult? {
-        guard !stopped, let frame = try? await capture(), !stopped else { return nil }
+        guard !stopped, !reachedLimit, let frame = try? await capture(), !stopped else { return nil }
         let (r, px, preview): (SnapStitcher.AddResult?, Int, CGImage?) = await withCheckedContinuation { cont in
             work.async { [self] in
                 guard stitcher != nil else { return cont.resume(returning: (nil, 0, nil)) }
@@ -321,7 +371,13 @@ final class SnapScrollSession: @unchecked Sendable {
                 var preview: CGImage?
                 let interval = 0.25 + Double(px) / 40000
                 let due = Date().timeIntervalSince(lastPreview) > interval
-                if (r == .limitReached) || (due && { if case .appended = r { return true }; return false }()) {
+                if r == .limitReached {
+                    if !stitcher!.hasEmittedLimitPreview {
+                        preview = stitcher!.preview(maxWidth: 360, maxHeight: 2400)
+                        stitcher!.markLimitPreviewSent()
+                        lastPreview = Date()
+                    }
+                } else if due, case .appended = r {
                     preview = stitcher!.preview(maxWidth: 360, maxHeight: 2400)
                     lastPreview = Date()
                 }
@@ -337,10 +393,14 @@ final class SnapScrollSession: @unchecked Sendable {
         case .tooFast:
             status = L10n.t("滚动太快，请往回滚一点", "Too fast, scroll back up a little")
         case .ambiguous:
-            status = L10n.t("内容太少无法对齐，继续滚动", "Not enough detail, keep scrolling")
+            status = L10n.t("内容重复或太少，请继续滚动", "Repeated or sparse content; keep scrolling")
         case .upward:
             status = L10n.t("请向下滚动", "Scroll down")
         case .limitReached:
+            reachedLimit = true
+            timer?.invalidate()
+            timer = nil
+            stopAuto(nil)
             status = L10n.t("已达上限 20000 px", "Limit reached: 20000 px")
         }
         onUpdate?(preview, status)
@@ -348,7 +408,7 @@ final class SnapScrollSession: @unchecked Sendable {
     }
 
     private func tick() {
-        guard !inFlight, !stopped, !autoScrolling else { return }
+        guard !inFlight, !stopped, !autoScrolling, !reachedLimit else { return }
         inFlight = true
         Task { @MainActor in
             _ = await processFrame()
@@ -363,7 +423,7 @@ final class SnapScrollSession: @unchecked Sendable {
     }
 
     private func startAuto() {
-        guard !stopped else { return }
+        guard !stopped, !reachedLimit, isReady else { return }
         guard AXSupport.isTrusted else {
             AXSupport.promptIfNeeded()
             status = L10n.t("自动滚动需要辅助功能权限", "Auto-scroll needs Accessibility permission")
@@ -401,29 +461,44 @@ final class SnapScrollSession: @unchecked Sendable {
         // 每步滚 ~45% 选区高度,保证与上一帧有足够重叠;被吸顶栏占掉的部分也留了余量
         var step = max(rect.height * 0.45, 40)
         var still = 0
+        var failures = 0
+        var tooFastCount = 0
         while inFlight { try? await Task.sleep(nanoseconds: 20_000_000) }
-        while autoScrolling, !stopped, !Task.isCancelled {
+        while autoScrolling, !stopped, !reachedLimit, !Task.isCancelled {
             await postScroll(points: step)
             try? await Task.sleep(nanoseconds: 180_000_000)   // 等目标应用重绘
-            guard autoScrolling, !stopped, !Task.isCancelled else { break }
+            guard autoScrolling, !stopped, !reachedLimit, !Task.isCancelled else { break }
             inFlight = true
             let r = await processFrame()
             inFlight = false
             switch r {
             case .appended:
                 still = 0
+                failures = 0
+                tooFastCount = 0
             case .unchanged:
+                failures = 0
+                tooFastCount = 0
                 still += 1
                 if still >= 3 { return stopAuto(L10n.t("已到底部", "Reached the bottom")) }
             case .tooFast:
+                tooFastCount += 1
+                if tooFastCount >= 4 {
+                    return stopAuto(L10n.t("滚动过快，已暂停自动滚动", "Scrolling too fast; auto-scroll paused"))
+                }
                 // 应用把滚动量放大了:退回一半并减小步长
                 await postScroll(points: -step / 2)
                 step = max(step / 2, 20)
                 try? await Task.sleep(nanoseconds: 150_000_000)
+            case .upward:
+                return stopAuto(L10n.t("检测到向上滚动，已暂停自动滚动", "Scrolled upward; auto-scroll paused"))
+            case .ambiguous, .none:
+                failures += 1
+                if failures >= 5 {
+                    return stopAuto(L10n.t("连续未能对齐，已暂停自动滚动", "Alignment lost; auto-scroll paused"))
+                }
             case .limitReached:
                 return stopAuto(nil)
-            default:
-                break
             }
         }
     }
@@ -436,7 +511,7 @@ final class SnapScrollSession: @unchecked Sendable {
         let sign = left >= 0 ? -1 : 1   // 负值 = 内容向上走(向下滚)
         left = abs(left)
         let loc = cgCenter
-        while left > 0, !stopped {
+        while left > 0, !stopped, autoScrolling, !Task.isCancelled {
             let chunk = min(left, 40)
             left -= chunk
             guard let e = CGEvent(scrollWheelEvent2Source: src, units: .pixel, wheelCount: 1,

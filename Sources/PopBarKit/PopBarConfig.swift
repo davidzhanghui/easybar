@@ -312,6 +312,8 @@ struct RecordExportConfig: Codable, Equatable {
 /// 点击涟漪(v2):录制时只记事件,导出时烧进画面
 struct ClickHighlightConfig: Codable, Equatable {
     var enabled: Bool = true
+    /// 录制期间是否收集并落盘点击坐标（关闭后不写入本地元数据）
+    var recordClicks: Bool = true
     /// 半径(pt,按 1080p 高度为基准等比缩放)
     var radius: Double = 40
     /// 单次涟漪持续时间(秒)
@@ -324,6 +326,7 @@ struct ClickHighlightConfig: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = ClickHighlightConfig()
         enabled = (try? c.decode(Bool.self, forKey: .enabled)) ?? d.enabled
+        recordClicks = (try? c.decode(Bool.self, forKey: .recordClicks)) ?? d.recordClicks
         radius = min(max((try? c.decode(Double.self, forKey: .radius)) ?? d.radius, 8), 200)
         duration = min(max((try? c.decode(Double.self, forKey: .duration)) ?? d.duration, 0.15), 3)
         color = (try? c.decode(String.self, forKey: .color)) ?? d.color

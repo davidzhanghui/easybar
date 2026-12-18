@@ -58,8 +58,11 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
     let shot: SnapDisplayShot
     private let windowRects: [CGRect]          // 本屏局部坐标,前→后
     private var windowIDs: [CGWindowID] = []   // 与 windowRects 一一对应
+    private var windowIsCrossScreen: [Bool] = []
     private(set) var selection: CGRect?
+    private(set) var selectedWindowID: CGWindowID?
     private var hoverRect: CGRect?
+    private var hoverWindowIndex: Int?
     private var mouse = CGPoint.zero
     private var mouseInside = false
 
@@ -92,14 +95,17 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
         let local = CGRect(origin: .zero, size: shot.screen.frame.size)
         var rects: [CGRect] = []
         var ids: [CGWindowID] = []
+        var cross: [Bool] = []
         for w in windowRects {
             let r = w.rect.offsetBy(dx: -origin.x, dy: -origin.y).intersection(local)
             guard !r.isNull, !r.isEmpty else { continue }
             rects.append(r)
             ids.append(w.id)
+            cross.append(!shot.screen.frame.contains(w.rect))
         }
         self.windowRects = rects
         windowIDs = ids
+        windowIsCrossScreen = cross
         super.init(frame: local)
         addTrackingArea(NSTrackingArea(rect: .zero,
             options: [.activeAlways, .mouseMoved, .mouseEnteredAndExited, .inVisibleRect],
@@ -145,7 +151,9 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
         annotations = SnapUndoStack()
         inProgress = nil
         selection = nil
+        selectedWindowID = nil
         hoverRect = nil
+        hoverWindowIndex = nil
         mouseInside = false
         drag = .none
         hideToolbar()
@@ -218,14 +226,18 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
     }
 
     private func drawSizeLabel(_ r: CGRect) {
-        let w = Int((r.width * shot.scale).rounded())
-        let h = Int((r.height * shot.scale).rounded())
+        let isRecord = SnapController.shared.mode == .record
+        let cfg = ConfigStore.shared.config.snap.record
+        let pxSize = isRecord
+            ? RecordUtil.outputPixelSize(area: r, recordScale: cfg.scale)
+            : CGSize(width: (r.width * shot.scale).rounded(), height: (r.height * shot.scale).rounded())
+        let w = Int(pxSize.width)
+        let h = Int(pxSize.height)
         var text = "\(w) × \(h)"
         // 录屏模式追加体积预估:录之前就知道会录出多大
-        if SnapController.shared.mode == .record {
-            let cfg = ConfigStore.shared.config.snap.record
+        if isRecord {
             let perSecond = RecordUtil.estimatedBytesPerSecond(width: w, height: h,
-                                                              fps: cfg.fps, codec: cfg.codec)
+                                                             fps: cfg.fps, codec: cfg.codec)
             text += " · ≈ " + RecordUtil.byteText(Int64((perSecond * 60).rounded())) + L10n.t("/分", "/min")
         }
         let attrs: [NSAttributedString.Key: Any] = [
@@ -245,8 +257,9 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
     // MARK: - 鼠标
 
     private func updateHover() {
-        hoverRect = selection == nil && mouseInside
-            ? SnapGeometry.windowAt(mouse, windows: windowRects) : nil
+        hoverWindowIndex = selection == nil && mouseInside
+            ? SnapGeometry.windowIndex(at: mouse, in: windowRects) : nil
+        hoverRect = hoverWindowIndex.map { windowRects[$0] }
     }
 
     private func updateCursor() {
@@ -296,9 +309,12 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
     override func mouseMoved(with event: NSEvent) {
         mouse = convert(event.locationInWindow, from: nil)
         mouseInside = bounds.contains(mouse)
+        let oldHover = hoverRect
         updateHover()
         updateCursor()
-        needsDisplay = true
+        if selection == nil || showsMagnifier || hoverRect != oldHover {
+            needsDisplay = true
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -338,13 +354,18 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
         switch drag {
         case let .new(anchor):
             if !didDrag, hypot(mouse.x - anchor.x, mouse.y - anchor.y) > 3 { didDrag = true }
-            if didDrag { selection = SnapGeometry.rectFrom(anchor, mouse, bounds: bounds) }
+            if didDrag {
+                selectedWindowID = nil
+                selection = SnapGeometry.rectFrom(anchor, mouse, bounds: bounds)
+            }
         case let .move(last):
+            selectedWindowID = nil
             if let sel = selection {
                 selection = SnapGeometry.move(sel, by: CGVector(dx: mouse.x - last.x, dy: mouse.y - last.y), bounds: bounds)
             }
             drag = .move(mouse)
         case let .resize(h, base):
+            selectedWindowID = nil
             selection = SnapGeometry.resize(base, handle: h, to: mouse, bounds: bounds)
         case let .draw(tool, start):
             guard let sel = selection else { return }
@@ -360,7 +381,17 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
     override func mouseUp(with event: NSEvent) {
         mouse = convert(event.locationInWindow, from: nil)
         if case .new = drag {
-            if !didDrag { selection = hoverRect ?? bounds }
+            if !didDrag {
+                if let idx = hoverWindowIndex, idx < windowRects.count {
+                    selection = windowRects[idx]
+                    selectedWindowID = windowIsCrossScreen[idx] ? nil : windowIDs[idx]
+                } else {
+                    selection = bounds
+                    selectedWindowID = nil
+                }
+            } else {
+                selectedWindowID = nil
+            }
         }
         if case .none = drag { return }
         if case let .draw(tool, _) = drag {
@@ -371,8 +402,12 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
             return
         }
         drag = .none
-        if let s = selection, s.width < 1 || s.height < 1 { selection = nil }
+        if let s = selection, s.width < 1 || s.height < 1 {
+            selection = nil
+            selectedWindowID = nil
+        }
         hoverRect = nil
+        hoverWindowIndex = nil
         updateHover()
         showToolbar()
         updateCursor()
@@ -387,6 +422,7 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
         if !annotations.items.isEmpty { return }
         if selection != nil {
             selection = nil
+            selectedWindowID = nil
             drag = .none
             hideToolbar()
             mouse = convert(event.locationInWindow, from: nil)
@@ -445,18 +481,21 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
 
     /// R 键:回到上次在这块屏幕上录过的区域(M2 FR-16)
     private func restoreLastRecordRect() {
-        guard !isLocked, let global = RecordRectMemory.rect(for: shot.screen) else { return }
-        let local = global.offsetBy(dx: -shot.screen.frame.minX, dy: -shot.screen.frame.minY)
+        guard !isLocked, let local = RecordRectMemory.localRect(for: shot.screen) else { return }
         let clamped = local.intersection(bounds)
         guard !clamped.isNull, clamped.width >= 2, clamped.height >= 2 else { return }
+        SnapController.shared.claim(self)
         selection = clamped
+        selectedWindowID = nil
         hoverRect = nil
+        hoverWindowIndex = nil
         showToolbar()
         needsDisplay = true
     }
 
     private func nudge(_ d: CGVector) {
         guard isIdleSelected, !isLocked, let sel = selection else { return }
+        selectedWindowID = nil
         selection = SnapGeometry.move(sel, by: d, bounds: bounds)
         layoutToolbar()
         needsDisplay = true
@@ -478,8 +517,9 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
 
     private func toolbarItems() -> [SnapToolbarItem] {
         let c = SnapController.shared
+        let recordEnabled = MainActor.assumeIsolated { ModuleRegistry.shared.isEnabled("record") }
         func act(_ a: SnapAction) -> () -> Void { { [weak self] in self.map { c.complete(from: $0, action: a) } } }
-        // 录屏模式:不提供标注/长截图/贴图等截屏动作,只留「录制 + 取消」
+        // 录屏模式:不提供标注/长截图/贴图等截屏动作,只留「录制 + 录 GIF + 取消」
         if c.mode == .record {
             return [
                 .button(id: "record", symbol: "record.circle",
@@ -488,6 +528,12 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
                             guard let self else { return }
                             let gif = NSApp.currentEvent?.modifierFlags.contains(.option) ?? false
                             c.beginRecord(from: self, gif: gif)
+                        }),
+                .button(id: "gif", symbol: "film.stack",
+                        tooltip: L10n.t("直接录 GIF", "Record GIF"), tint: Theme.text2,
+                        action: { [weak self] in
+                            guard let self else { return }
+                            c.beginRecord(from: self, gif: true)
                         }),
                 .separator,
                 .button(id: "cancel", symbol: "xmark", tooltip: L10n.t("取消", "Cancel"), tint: Theme.danger,
@@ -521,14 +567,20 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
             .button(id: "scroll", symbol: "arrow.up.and.down.text.horizontal",
                     tooltip: L10n.t("长截图", "Scrolling Capture"), tint: Theme.text2,
                     action: { [weak self] in self.map { c.beginScroll(from: $0) } }),
-            // 录屏:⌥+点击 = 直接录成 GIF
-            .button(id: "record", symbol: "record.circle",
-                    tooltip: L10n.t("录屏（⌥ 直接录 GIF）", "Record (⌥ for GIF)"), tint: Theme.danger,
-                    action: { [weak self] in
-                        guard let self else { return }
-                        let gif = NSApp.currentEvent?.modifierFlags.contains(.option) ?? false
-                        c.beginRecord(from: self, gif: gif)
-                    }),
+        ]
+        if recordEnabled {
+            items.append(
+                // 录屏:⌥+点击 = 直接录成 GIF
+                .button(id: "record", symbol: "record.circle",
+                        tooltip: L10n.t("录屏（⌥ 直接录 GIF）", "Record (⌥ for GIF)"), tint: Theme.danger,
+                        action: { [weak self] in
+                            guard let self else { return }
+                            let gif = NSApp.currentEvent?.modifierFlags.contains(.option) ?? false
+                            c.beginRecord(from: self, gif: gif)
+                        })
+            )
+        }
+        items += [
             .button(id: "pin", symbol: "pin", tooltip: L10n.t("贴图", "Pin"), tint: Theme.text2, action: act(.pin)),
             .button(id: "ocr", symbol: "text.viewfinder", tooltip: L10n.t("文字识别", "OCR"), tint: Theme.text2, action: act(.ocr)),
             .button(id: "save", symbol: "square.and.arrow.down", tooltip: L10n.t("保存", "Save"), tint: Theme.text2, action: act(.save)),
@@ -586,9 +638,16 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
         toolbar?.setEnabled("undo", annotations.canUndo)
         toolbar?.setEnabled("redo", annotations.canRedo)
         /// 长截图与录屏都要求:无标注工具在手上、无标注内容、选区够大
-        let plain = currentTool == nil && annotations.items.isEmpty && selectionIsRecordable
+        let hasAnn = currentTool != nil || !annotations.items.isEmpty
+        let plain = !hasAnn && selectionIsRecordable
         toolbar?.setEnabled("scroll", plain)
         toolbar?.setEnabled("record", plain)
+        toolbar?.setTooltip("scroll", hasAnn
+            ? L10n.t("请先清除标注再长截图", "Clear annotations before scrolling")
+            : L10n.t("长截图", "Scrolling Capture"))
+        toolbar?.setTooltip("record", hasAnn
+            ? L10n.t("请先清除标注再录屏", "Clear annotations before recording")
+            : L10n.t("录屏（⌥ 直接录 GIF）", "Record (⌥ for GIF)"))
     }
 
     /// 选区至少 2×2 pt,否则录制/长截图按钮禁用

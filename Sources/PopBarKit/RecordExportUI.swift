@@ -7,8 +7,15 @@ import PopBarDesign
 /// 统一导出面板:裁剪 / 缩放 / 压缩 / 混音 / 点击涟漪 / 摄像头 PiP / 水印
 /// (PRD-screen-recording-v2.md FR-36 ~ FR-44)
 @MainActor
-final class RecordExportController: NSObject {
+final class RecordExportController: NSObject, NSWindowDelegate {
     static let shared = RecordExportController()
+
+    private struct LoadedMedia {
+        let url: URL
+        let sidecar: RecordSidecar?
+        let duration: Double
+        let sourceSize: CGSize
+    }
 
     private var window: NSWindow?
     private var url: URL?
@@ -17,6 +24,9 @@ final class RecordExportController: NSObject {
     private var sourceSize: CGSize = .zero
     private var task: Task<Void, Never>?
     private var flag = Flag()
+    private var loadGeneration: UInt64 = 0
+    private var activeJobID: UUID?
+    private var automaticRunning = false
 
     private var startField: NSTextField?
     private var endField: NSTextField?
@@ -49,7 +59,7 @@ final class RecordExportController: NSObject {
         func set() { lock.lock(); cancelled = true; lock.unlock() }
     }
 
-    var isExporting: Bool { task != nil }
+    var isExporting: Bool { activeJobID != nil || automaticRunning || task != nil }
 
     // MARK: - 入口
 
@@ -61,69 +71,119 @@ final class RecordExportController: NSObject {
     func show(url: URL, format: Format? = nil) {
         guard !isExporting else { return }
         let target = RecordHistory.shared.originalURL(for: url) ?? url
+        loadGeneration &+= 1
+        let gen = loadGeneration
         Task { @MainActor in
-            await load(url: target)
-            buildWindow()
-            if format == .gif { selectContainer(2) }
+            let media = await Self.loadMedia(url: target)
+            guard self.loadGeneration == gen, !self.isExporting else { return }
+            self.applyLoadedMedia(media)
+            self.buildWindow()
+            if format == .gif { self.selectContainer(2) }
             NSApp.activateForUI()
-            window?.center()
-            window?.orderFrontRegardless()
-            window?.makeKey()
+            self.window?.center()
+            self.window?.orderFrontRegardless()
+            self.window?.makeKey()
         }
     }
 
     /// 录制结束后的自动导出:面板照常出现显示进度,结束后自关(FR-44)
     func runAutomatic(url: URL, params: RecordExportParams) async {
-        await load(url: url)
+        if isExporting {
+            await runHeadlessExport(url: url, params: params, deleteSource: false)
+            return
+        }
+        automaticRunning = true
+        let jobID = UUID()
+        let jobFlag = Flag()
+        activeJobID = jobID
+        flag = jobFlag
+        defer {
+            if activeJobID == jobID { activeJobID = nil }
+            automaticRunning = false
+        }
+        let media = await Self.loadMedia(url: url)
+        applyLoadedMedia(media)
         buildWindow()
         apply(params: params)
         NSApp.activateForUI()
         window?.center()
         window?.orderFrontRegardless()
-        await perform()
-        window?.close()
-        window = nil
+        await perform(jobID: jobID, flag: jobFlag, url: url, duration: media.duration, override: params, deleteSource: false)
+        if activeJobID == jobID {
+            window?.delegate = nil
+            window?.close()
+            window = nil
+        }
     }
 
     /// 「直接录 GIF」:按 GIF 偏好整段转换,成功后删掉中间视频
     func runAutomaticGIF(url: URL, duration total: Double) async {
-        await load(url: url)
-        if duration <= 0.01 { duration = total }
-        buildWindow()
         let auto = GIFParams.auto
         var params = RecordExportParams()
         params.container = "gif"
         params.width = auto.width
         params.gifFps = auto.fps
         params.copyToClipboard = ConfigStore.shared.config.snap.record.gif.copyToClipboard
+        if isExporting {
+            await runHeadlessExport(url: url, params: params, fallbackDuration: total, deleteSource: true)
+            return
+        }
+        automaticRunning = true
+        let jobID = UUID()
+        let jobFlag = Flag()
+        activeJobID = jobID
+        flag = jobFlag
+        defer {
+            if activeJobID == jobID { activeJobID = nil }
+            automaticRunning = false
+        }
+        let media = await Self.loadMedia(url: url)
+        applyLoadedMedia(media)
+        if duration <= 0.01 { duration = total }
+        buildWindow()
         apply(params: params)
         NSApp.activateForUI()
         window?.center()
         window?.orderFrontRegardless()
-        await perform(override: params, deleteSource: true)
-        window?.close()
-        window = nil
+        await perform(jobID: jobID, flag: jobFlag, url: url, duration: max(media.duration, total), override: params, deleteSource: true)
+        if activeJobID == jobID {
+            window?.delegate = nil
+            window?.close()
+            window = nil
+        }
+    }
+
+    /// 面板正忙时后台完成自动导出,避免占用或打断用户当前窗口
+    private func runHeadlessExport(url: URL, params: RecordExportParams, fallbackDuration: Double = 0, deleteSource: Bool) async {
+        let media = await Self.loadMedia(url: url)
+        let dur = media.duration > 0.01 ? media.duration : fallbackDuration
+        await perform(jobID: UUID(), flag: Flag(), url: url, duration: dur, override: params, deleteSource: deleteSource)
     }
 
     // MARK: - 载入
 
-    private func load(url: URL) async {
-        self.url = url
-        flag = Flag()
-        sidecar = RecordDataStore.load(for: url)
+    private func applyLoadedMedia(_ media: LoadedMedia) {
+        url = media.url
+        sidecar = media.sidecar
+        duration = media.duration
+        sourceSize = media.sourceSize
+    }
+
+    private static func loadMedia(url: URL) async -> LoadedMedia {
+        let sidecar = RecordDataStore.load(for: url)
         let asset = AVURLAsset(url: url)
         var seconds = ((try? await asset.load(.duration)) ?? .zero).seconds
-        sourceSize = .zero
+        var srcSize = CGSize.zero
         if let t = try? await asset.loadTracks(withMediaType: .video).first {
             let n = (try? await t.load(.naturalSize)) ?? .zero
             let p = (try? await t.load(.preferredTransform)) ?? .identity
             let r = CGRect(origin: .zero, size: n).applying(p)
-            sourceSize = CGSize(width: abs(r.width), height: abs(r.height))
+            srcSize = CGSize(width: abs(r.width), height: abs(r.height))
             // 录制掉帧时视频轨短于容器,预估与裁剪都按视频轨算
             let vd = ((try? await t.load(.timeRange))?.duration.seconds) ?? 0
             if vd > 0.01, vd < seconds { seconds = vd }
         }
-        duration = seconds
+        return LoadedMedia(url: url, sidecar: sidecar, duration: seconds, sourceSize: srcSize)
     }
 
     // MARK: - 界面
@@ -147,6 +207,7 @@ final class RecordExportController: NSObject {
         let w = EscClosableWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 680),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
+        w.delegate = self
         w.title = L10n.t("编辑并导出", "Edit & Export")
         w.collectionBehavior = [.moveToActiveSpace]
         let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 680))
@@ -422,20 +483,28 @@ final class RecordExportController: NSObject {
 
     @objc private func containerChanged() { selectContainer(containerSeg?.selectedSegment ?? 0) }
 
-    /// 切到 GIF 时,原始分辨率的 GIF 动辄几十 MB:顺手降到 854 宽
+    /// 切到 GIF 时,若选了原始分辨率则优先按 GIF 配置宽度降低体积
     private func selectContainer(_ index: Int) {
         containerSeg?.selectedSegment = index
         if index == 2, lastContainerIndex != 2, (widthSeg?.selectedSegment ?? 0) == 0 {
-            widthSeg?.selectedSegment = 3
+            let gifW = ConfigStore.shared.config.snap.record.gif.width
+            if gifW > 0 {
+                widthSeg?.selectedSegment = 3
+            }
         }
         lastContainerIndex = index
         refresh()
     }
 
-    private func currentParams() -> RecordExportParams {
+    private func currentParams(range: (Double, Double)? = nil) -> RecordExportParams {
         var p = RecordExportParams()
-        p.start = Double(startField?.stringValue.trimmingCharacters(in: .whitespaces) ?? "") ?? 0
-        p.end = Double(endField?.stringValue.trimmingCharacters(in: .whitespaces) ?? "")
+        if let range {
+            p.start = range.0
+            p.end = range.1
+        } else {
+            p.start = Double(startField?.stringValue.trimmingCharacters(in: .whitespaces) ?? "") ?? 0
+            p.end = Double(endField?.stringValue.trimmingCharacters(in: .whitespaces) ?? "")
+        }
         p.width = [0, 1920, 1280, 854][max(widthSeg?.selectedSegment ?? 0, 0)]
         p.quality = ["high", "medium", "low"][max(qualitySeg?.selectedSegment ?? 0, 0)]
         p.container = Self.containers[min(max(containerSeg?.selectedSegment ?? 0, 0), 2)]
@@ -446,6 +515,8 @@ final class RecordExportController: NSObject {
         p.click = ConfigStore.shared.config.snap.record.click
         p.clicks = sidecar?.clicks ?? []
         p.micEnabled = sidecar?.micEnabled ?? false
+        p.systemAudioEnabled = sidecar?.systemAudioEnabled
+        p.cameraOffset = sidecar?.cameraOffset ?? 0
         if (cameraSwitch?.state ?? .off) == .on, let cam = sidecar?.camera, let videoURL = url {
             let camURL = RecordDataStore.cameraURL(for: videoURL)
             if FileManager.default.fileExists(atPath: camURL.path) {
@@ -464,19 +535,47 @@ final class RecordExportController: NSObject {
     @objc private func refresh() {
         sysLabel?.stringValue = "\(Int(((sysSlider?.doubleValue ?? 1) * 100).rounded()))%"
         micLabel?.stringValue = "\(Int(((micSlider?.doubleValue ?? 1) * 100).rounded()))%"
-        let p = currentParams()
-        // 摄像头开关在没录到摄像头时置灰
-        cameraSwitch?.isEnabled = sidecar?.camera != nil && !isExporting
-        // GIF 没有声音、没有码率档位
         let running = isExporting
+        // 摄像头开关在没录到摄像头时置灰
+        cameraSwitch?.isEnabled = sidecar?.camera != nil && !running
+
+        let rangeCheck = RecordExportUtil.validateRange(
+            startText: startField?.stringValue ?? "",
+            endText: endField?.stringValue ?? "",
+            duration: duration)
+        let validRange: (Double, Double)
+        switch rangeCheck {
+        case .valid(let s, let e):
+            validRange = (s, e)
+            if !running {
+                statusLabel?.textColor = Theme.muted
+                statusLabel?.stringValue = L10n.t("调整参数后导出", "Adjust parameters, then export")
+            }
+            exportButton?.isEnabled = !running
+        case .invalid(let msg):
+            let p = currentParams()
+            gifFpsSeg?.isEnabled = p.isGIF && !running
+            qualitySeg?.isEnabled = !p.isGIF && !running
+            sysSlider?.isEnabled = !p.isGIF && !running && sidecar?.systemAudioEnabled != false
+            micSlider?.isEnabled = !p.isGIF && !running && sidecar?.micEnabled != false
+            infoLabel?.textColor = Theme.muted
+            infoLabel?.stringValue = "--"
+            statusLabel?.textColor = Theme.danger
+            statusLabel?.stringValue = msg
+            exportButton?.isEnabled = false
+            return
+        }
+
+        let p = currentParams(range: validRange)
+        // GIF 没有声音、没有码率档位
         gifFpsSeg?.isEnabled = p.isGIF && !running
         qualitySeg?.isEnabled = !p.isGIF && !running
-        sysSlider?.isEnabled = !p.isGIF && !running
-        micSlider?.isEnabled = !p.isGIF && !running
-        let clipCount = p.clicks.filter { $0.t >= p.start && $0.t <= (p.end ?? duration) }.count
+        sysSlider?.isEnabled = !p.isGIF && !running && sidecar?.systemAudioEnabled != false
+        micSlider?.isEnabled = !p.isGIF && !running && sidecar?.micEnabled != false
+        let clipCount = p.clicks.filter { $0.t >= validRange.0 && $0.t <= validRange.1 }.count
         let target = RecordExportUtil.targetSize(source: sourceSize.width > 0 ? sourceSize : CGSize(width: 1920, height: 1080),
                                                  width: p.width)
-        let span = max((p.end ?? duration) - p.start, 0)
+        let span = max(validRange.1 - validRange.0, 0)
         var parts: [String] = []
         parts.append(L10n.t("成品 \(Int(target.width))×\(Int(target.height))",
                             "Output \(Int(target.width))×\(Int(target.height))"))
@@ -516,11 +615,28 @@ final class RecordExportController: NSObject {
     // MARK: - 导出
 
     @objc private func startExport() {
-        guard url != nil, task == nil else { return }
+        guard let url, !isExporting else { return }
+        guard case .valid(let s, let e) = RecordExportUtil.validateRange(
+            startText: startField?.stringValue ?? "",
+            endText: endField?.stringValue ?? "",
+            duration: duration) else {
+            refresh()
+            NSSound.beep()
+            return
+        }
+        let params = currentParams(range: (s, e))
+        let jobID = UUID()
+        let jobFlag = Flag()
+        let capturedDuration = duration
+        activeJobID = jobID
+        flag = jobFlag
         task = Task { @MainActor in
-            await perform()
-            task = nil
-            setRunning(false)
+            await perform(jobID: jobID, flag: jobFlag, url: url, duration: capturedDuration, override: params, deleteSource: false)
+            if self.activeJobID == jobID {
+                self.task = nil
+                self.activeJobID = nil
+                self.setRunning(false)
+            }
         }
     }
 
@@ -529,8 +645,20 @@ final class RecordExportController: NSObject {
         flag.set()
         task?.cancel()
         task = nil
+        activeJobID = nil
         setRunning(false)
+        window?.delegate = nil
         window?.close()
+        window = nil
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if activeJobID != nil || task != nil {
+            flag.set()
+            task?.cancel()
+            task = nil
+            activeJobID = nil
+        }
         window = nil
     }
 
@@ -544,15 +672,18 @@ final class RecordExportController: NSObject {
         [clickSwitch, markSwitch, clipboardSwitch].forEach { $0?.isEnabled = !on }
         cameraSwitch?.isEnabled = !on && sidecar?.camera != nil
         [sysSlider, micSlider].forEach { $0?.isEnabled = !on }
-        if on { statusLabel?.stringValue = L10n.t("正在导出…", "Exporting…") }
-        else { refresh() }
+        if on {
+            statusLabel?.textColor = Theme.muted
+            statusLabel?.stringValue = L10n.t("正在导出…", "Exporting…")
+        } else {
+            refresh()
+        }
     }
 
     /// override 给自动流程用:直接按传入参数导出,不经面板控件回读(面板档位表达不了任意宽度)。
-    /// deleteSource 只在「直接录 GIF」时为 true:成品出来后删掉中间视频,失败则保留它。
-    private func perform(override: RecordExportParams? = nil, deleteSource: Bool = false) async {
-        guard let url else { return }
-        let params = override ?? currentParams()
+    /// deleteSource 只在「直接录 GIF」时为 true:成品出来后删掉中间视频,失败/取消则保留它。
+    private func perform(jobID: UUID, flag: Flag, url: URL, duration capturedDuration: Double,
+                         override params: RecordExportParams, deleteSource: Bool) async {
         let dir = (ConfigStore.shared.config.snap.saveDir as NSString).expandingTildeInPath
         let dirURL = URL(fileURLWithPath: dir, isDirectory: true)
         try? FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
@@ -560,15 +691,18 @@ final class RecordExportController: NSObject {
         let ext = params.isGIF ? "gif" : params.container
         let dest = RecordUtil.uniqueURL(in: deleteSource ? url.deletingLastPathComponent() : dirURL,
                                         stem: deleteSource ? stem : "\(stem)-edit", ext: ext)
-        setRunning(true)
-        let flag = self.flag
+        let ownsUI = activeJobID == jobID
+        if ownsUI { setRunning(true) }
         let progress: @Sendable (Double) -> Void = { v in
-            Task { @MainActor in RecordExportController.shared.setProgress(v) }
+            Task { @MainActor in
+                guard RecordExportController.shared.activeJobID == jobID else { return }
+                RecordExportController.shared.setProgress(v)
+            }
         }
         do {
             let out: URL
             if params.isGIF {
-                out = try await exportGIF(source: url, params: params, to: dest,
+                out = try await exportGIF(source: url, duration: capturedDuration, params: params, to: dest,
                                           progress: progress, isCancelled: { flag.value })
             } else {
                 out = try await RecordExport.export(source: url, params: params, to: dest,
@@ -579,32 +713,46 @@ final class RecordExportController: NSObject {
                 try? FileManager.default.removeItem(at: url)
                 RecordDataStore.remove(for: url)
             }
-            let d = max((params.end ?? duration) - params.start, 0)
-            RecordHistory.shared.add(url: out, duration: d, isGIF: params.isGIF,
+            let clamped = RecordExportUtil.clampRange(span: capturedDuration, start: params.start, end: params.end)
+            let fallbackDur = max(clamped.1 - clamped.0, 0)
+            let actualDur: Double
+            if params.isGIF {
+                actualDur = fallbackDur
+            } else {
+                let probed = ((try? await AVURLAsset(url: out).load(.duration)) ?? .zero).seconds
+                actualDur = probed.isFinite && probed > 0.01 ? probed : fallbackDur
+            }
+            RecordHistory.shared.add(url: out, duration: actualDur, isGIF: params.isGIF,
                                      source: deleteSource ? nil : url)
             let title = params.isGIF ? L10n.t("GIF 已导出", "GIF exported") : L10n.t("导出完成", "Export finished")
-            RecordNotify.saved(out, duration: d, interrupted: false, title: title)
-            statusLabel?.stringValue = title
+            RecordNotify.saved(out, duration: actualDur, interrupted: false, title: title)
+            if activeJobID == jobID { statusLabel?.stringValue = title }
         } catch RecordExportError.cancelled {
-            statusLabel?.stringValue = L10n.t("已取消", "Cancelled")
+            if deleteSource {
+                RecordHistory.shared.add(url: url, duration: capturedDuration)
+            }
+            if activeJobID == jobID { statusLabel?.stringValue = L10n.t("已取消", "Cancelled") }
         } catch GIFError.cancelled {
-            statusLabel?.stringValue = L10n.t("已取消", "Cancelled")
+            if deleteSource {
+                RecordHistory.shared.add(url: url, duration: capturedDuration)
+            }
+            if activeJobID == jobID { statusLabel?.stringValue = L10n.t("已取消", "Cancelled") }
         } catch {
-            statusLabel?.stringValue = error.localizedDescription
+            if activeJobID == jobID { statusLabel?.stringValue = error.localizedDescription }
             if deleteSource {
                 // 自动 GIF 失败:保留原视频并记进「最近录制」,别让文件找不到
-                RecordHistory.shared.add(url: url, duration: duration)
-                RecordNotify.saved(url, duration: duration, interrupted: false)
+                RecordHistory.shared.add(url: url, duration: capturedDuration)
+                RecordNotify.saved(url, duration: capturedDuration, interrupted: false)
             } else {
                 RecordNotify.fallback(url, text: error.localizedDescription)
             }
         }
-        setRunning(false)
+        if activeJobID == jobID { setRunning(false) }
     }
 
     /// GIF:没有需要烧进画面的东西时直接从源视频抽帧(裁剪 + 缩放由 RecordGIF 完成);
     /// 有涟漪 / 水印 / 摄像头时先合成一段临时 MP4,再从它抽帧 —— 这样 GIF 里也能看到点击位置。
-    private func exportGIF(source: URL, params: RecordExportParams, to dest: URL,
+    private func exportGIF(source: URL, duration: Double, params: RecordExportParams, to dest: URL,
                            progress: @escaping @Sendable (Double) -> Void,
                            isCancelled: @escaping @Sendable () -> Bool) async throws -> URL {
         let end = params.end ?? duration

@@ -160,14 +160,18 @@ final class RecordModule: PopBarModule {
 
     func menuItems() -> [NSMenuItem] {
         let title: String
-        if RecordSession.shared.isRecording {
+        if RecordSession.shared.isFinishing {
+            title = L10n.t("正在保存录制…", "Saving Recording…")
+        } else if RecordSession.shared.isRecording {
             title = L10n.t("停止录制", "Stop Recording")
         } else if RecordSession.shared.isCountingDown {
             title = L10n.t("取消录屏倒计时", "Cancel Countdown")
         } else {
             title = L10n.t("录屏", "Record Screen")
         }
-        return [AppRouter.menuItem(title, hotkey: ConfigStore.shared.config.hotkeys.record) { AppRouter.recordToggle() }]
+        let item = AppRouter.menuItem(title, hotkey: ConfigStore.shared.config.hotkeys.record) { AppRouter.recordToggle() }
+        if RecordSession.shared.isFinishing { item.isEnabled = false }
+        return [item]
     }
 
     func start() { RecordNotify.prepare() }

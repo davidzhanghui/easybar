@@ -24,7 +24,7 @@ enum SnapCapture {
             }) else { return nil }
             return (d, s)
         }
-        return try await withThrowingTaskGroup(of: SnapDisplayShot.self) { group in
+        return try await withThrowingTaskGroup(of: SnapDisplayShot?.self) { group in
             for (display, screen) in targets {
                 let scale = screen.backingScaleFactor
                 let size = screen.frame.size
@@ -35,12 +35,14 @@ enum SnapCapture {
                     cfg.height = Int(size.height * scale)
                     cfg.showsCursor = false
                     cfg.captureResolution = .best
-                    let img = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
-                    return SnapDisplayShot(screen: screen, image: img, scale: scale)
+                    let img = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
+                    return img.map { SnapDisplayShot(screen: screen, image: $0, scale: scale) }
                 }
             }
             var shots: [SnapDisplayShot] = []
-            for try await s in group { shots.append(s) }
+            for try await s in group {
+                if let s { shots.append(s) }
+            }
             return shots
         }
     }
