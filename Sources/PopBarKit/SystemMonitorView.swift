@@ -340,8 +340,17 @@ private struct BatteryTile: View {
             lines.append(L10n.t("容量 \(s.capacityNow) / \(s.capacityFull) mAh(设计 \(s.capacityDesign) mAh)",
                                 "Capacity \(s.capacityNow) / \(s.capacityFull) mAh (design \(s.capacityDesign) mAh)"))
         }
-        lines.append(L10n.t("健康 \(pct(s.batteryHealth)) · 循环 \(s.batteryCycles) 次",
-                            "Health \(pct(s.batteryHealth)) · \(s.batteryCycles) cycles"))
+        if s.hasOfficialBatteryHealth {
+            lines.append(L10n.t("最大容量 \(pct(s.batteryHealth))（系统）· 循环 \(s.batteryCycles) 次",
+                                "Max capacity \(pct(s.batteryHealth)) (system) · \(s.batteryCycles) cycles"))
+            if Int(s.batteryHealthRaw.rounded()) != Int(s.batteryHealth.rounded()) {
+                lines.append(L10n.t("原始容量比 \(pct(s.batteryHealthRaw))（含电池健康管理限容）",
+                                    "Raw capacity ratio \(pct(s.batteryHealthRaw)) (incl. Battery Health Management)"))
+            }
+        } else {
+            lines.append(L10n.t("健康 \(pct(s.batteryHealth)) · 循环 \(s.batteryCycles) 次",
+                                "Health \(pct(s.batteryHealth)) · \(s.batteryCycles) cycles"))
+        }
         if s.batteryTemp > 0 { lines.append(L10n.t("温度 ", "Temperature ") + String(format: "%.1f°", s.batteryTemp)) }
         if s.batteryVoltage > 0 {
             lines.append(String(format: L10n.t("电压 %.2fV · 功率 %+.1fW", "Voltage %.2fV · Power %+.1fW"),
@@ -367,9 +376,11 @@ private struct DiskTile: View {
     let s: StatusSnapshot
 
     var body: some View {
-        HUDTile(title: L10n.t("磁盘", "Disk"), accent: SysTheme.disk,
-                help: L10n.t("读取 \(rate(s.diskRead)) · 写入 \(rate(s.diskWrite))",
-                             "Read \(rate(s.diskRead)) · Write \(rate(s.diskWrite))")) {
+        HUDTile(title: L10n.t("磁盘", "Disk"),
+                accent: SysTheme.disk,
+                trailing: smartSummary,
+                trailingColor: smartColor,
+                help: tip) {
             let used = s.diskTotal > s.diskAvail ? s.diskTotal - s.diskAvail : 0
             let usedFrac = frac(used: used, total: s.diskTotal)
             Text(L10n.t("可用 ", "Free ") + bytes(s.diskAvail))
@@ -393,6 +404,51 @@ private struct DiskTile: View {
                 .padding(.top, 6)
             FootRow(left: L10n.t("读 ", "R ") + rate(s.diskRead), right: L10n.t("写 ", "W ") + rate(s.diskWrite))
         }
+    }
+
+    private var smartSummary: String? {
+        guard s.hasDiskSmart else { return nil }
+        return L10n.t("累计写 \(bytes(s.diskBytesWritten)) · 损耗 \(s.diskWearPercent)%",
+                      "TBW \(bytes(s.diskBytesWritten)) · \(s.diskWearPercent)% wear")
+    }
+
+    private var smartColor: Color {
+        if s.diskCriticalWarning != 0 || s.diskMediaErrors > 0 || s.diskWearPercent >= 90 {
+            return .red
+        }
+        if s.diskWearPercent >= 50 {
+            return .orange
+        }
+        return SysTheme.secondary
+    }
+
+    private var tip: String {
+        let used = s.diskTotal > s.diskAvail ? s.diskTotal - s.diskAvail : 0
+        let usedPct = frac(used: used, total: s.diskTotal) * 100
+        var lines: [String] = [
+            L10n.t("可用 \(bytes(s.diskAvail)) / 共 \(bytes(s.diskTotal))（已用 \(pct(usedPct))）",
+                   "Free \(bytes(s.diskAvail)) of \(bytes(s.diskTotal)) (\(pct(usedPct)) used)"),
+            L10n.t("实时读取 \(rate(s.diskRead)) · 写入 \(rate(s.diskWrite))",
+                   "Read \(rate(s.diskRead)) · Write \(rate(s.diskWrite))"),
+        ]
+        if s.hasDiskSmart {
+            if !s.diskModel.isEmpty { lines.append(s.diskModel) }
+            lines.append(L10n.t("累计写入 \(bytes(s.diskBytesWritten)) · 累计读取 \(bytes(s.diskBytesRead))",
+                                "Total written \(bytes(s.diskBytesWritten)) · Total read \(bytes(s.diskBytesRead))"))
+            let remaining = max(0, 100 - s.diskWearPercent)
+            lines.append(L10n.t("损耗程度 \(s.diskWearPercent)%（剩余寿命 \(remaining)%）· 备用块 \(s.diskAvailableSpare)%",
+                                "Wear \(s.diskWearPercent)% (\(remaining)% life left) · Spare \(s.diskAvailableSpare)%"))
+            var meta = L10n.t("通电 \(s.diskPowerOnHours) 小时", "Power-on \(s.diskPowerOnHours) hrs")
+            if s.diskTemp > 0 {
+                meta += L10n.t(" · 温度 \(s.diskTemp)°", " · Temp \(s.diskTemp)°")
+            }
+            lines.append(meta)
+            if s.diskCriticalWarning != 0 || s.diskMediaErrors > 0 {
+                lines.append(L10n.t("异常告警：警告标记 \(s.diskCriticalWarning) · 介质错误 \(s.diskMediaErrors)",
+                                    "Warning: flag \(s.diskCriticalWarning) · media errors \(s.diskMediaErrors)"))
+            }
+        }
+        return lines.joined(separator: "\n")
     }
 }
 
@@ -755,6 +811,8 @@ struct CardBackground: View {
 private struct HUDTile<Content: View>: View {
     let title: String
     let accent: Color
+    var trailing: String? = nil
+    var trailingColor: Color = SysTheme.secondary
     /// 悬停提示:放不进卡片的明细
     var help: String? = nil
     @ViewBuilder var content: Content
@@ -767,6 +825,12 @@ private struct HUDTile<Content: View>: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(SysTheme.secondary)
                 Spacer(minLength: 0)
+                if let trailing, !trailing.isEmpty {
+                    Text(trailing)
+                        .font(.system(size: 10).monospacedDigit())
+                        .foregroundStyle(trailingColor)
+                        .lineLimit(1)
+                }
             }
             .padding(.bottom, 7)
             content

@@ -137,4 +137,86 @@ final class SystemMonitorTests: XCTestCase {
         }
         XCTAssertEqual(store.config.language, "en", "同秒内外部等长改动不应被误判为自身写入")
     }
+
+    @MainActor
+    func testBatteryHealthPrefersOfficialCapacityAndFallsBackToRaw() {
+        let official = SystemMonitorModel.resolveBatteryHealth(officialPct: 100, rawPercent: 91.75)
+        XCTAssertEqual(official.display, 100)
+        XCTAssertTrue(official.isOfficial)
+
+        let missing = SystemMonitorModel.resolveBatteryHealth(officialPct: nil, rawPercent: 91.75)
+        XCTAssertEqual(missing.display, 91.75)
+        XCTAssertFalse(missing.isOfficial)
+
+        let zero = SystemMonitorModel.resolveBatteryHealth(officialPct: 0, rawPercent: 88.5)
+        XCTAssertEqual(zero.display, 88.5)
+        XCTAssertFalse(zero.isOfficial)
+
+        let over = SystemMonitorModel.resolveBatteryHealth(officialPct: 105, rawPercent: 95.0)
+        XCTAssertEqual(over.display, 95.0)
+        XCTAssertFalse(over.isOfficial)
+    }
+
+    @MainActor
+    func testApplyNVMeSmartPopulatesSnapshotAndClampsUnsafeDoubles() {
+        var snap = StatusSnapshot()
+
+        // valid == 0 应忽略
+        var invalid = CMNVMeSmart()
+        invalid.valid = 0
+        invalid.percentage_used = 42
+        invalid.bytes_written = 123_456
+        SystemMonitorModel.applyNVMeSmart(invalid, to: &snap)
+        XCTAssertFalse(snap.hasDiskSmart)
+        XCTAssertEqual(snap.diskWearPercent, 0)
+        XCTAssertEqual(snap.diskBytesWritten, 0)
+
+        // 正常有效读数
+        var valid = CMNVMeSmart()
+        valid.valid = 1
+        valid.percentage_used = 7
+        valid.available_spare = 98
+        valid.bytes_written = 12_345_678_901_234.0
+        valid.bytes_read = 23_456_789_012_345.0
+        valid.power_on_hours = 1234
+        valid.temperature_celsius = 36
+        valid.critical_warning = 0
+        valid.media_errors = 0
+        withUnsafeMutableBytes(of: &valid.model) { raw in
+            let bytes = Array("APPLE SSD AP0512Z".utf8)
+            for (i, b) in bytes.enumerated() where i < raw.count - 1 {
+                raw[i] = b
+            }
+        }
+        SystemMonitorModel.applyNVMeSmart(valid, to: &snap)
+        XCTAssertTrue(snap.hasDiskSmart)
+        XCTAssertEqual(snap.diskWearPercent, 7)
+        XCTAssertEqual(snap.diskAvailableSpare, 98)
+        XCTAssertEqual(snap.diskBytesWritten, 12_345_678_901_234)
+        XCTAssertEqual(snap.diskBytesRead, 23_456_789_012_345)
+        XCTAssertEqual(snap.diskPowerOnHours, 1234)
+        XCTAssertEqual(snap.diskTemp, 36)
+        XCTAssertEqual(snap.diskModel, "APPLE SSD AP0512Z")
+
+        // NaN / 负数 / 超大值不应崩溃且应安全钳制
+        var unsafe = CMNVMeSmart()
+        unsafe.valid = 1
+        unsafe.bytes_written = .nan
+        unsafe.bytes_read = -500
+        unsafe.percentage_used = -3
+        unsafe.available_spare = -1
+        SystemMonitorModel.applyNVMeSmart(unsafe, to: &snap)
+        XCTAssertEqual(snap.diskBytesWritten, 0)
+        XCTAssertEqual(snap.diskBytesRead, 0)
+        XCTAssertEqual(snap.diskWearPercent, 0)
+        XCTAssertEqual(snap.diskAvailableSpare, 0)
+
+        var huge = CMNVMeSmart()
+        huge.valid = 1
+        huge.bytes_written = 1e30
+        huge.bytes_read = .infinity
+        SystemMonitorModel.applyNVMeSmart(huge, to: &snap)
+        XCTAssertEqual(snap.diskBytesWritten, UInt64(9e18))
+        XCTAssertEqual(snap.diskBytesRead, 0)
+    }
 }

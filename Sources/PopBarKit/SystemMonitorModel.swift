@@ -101,6 +101,8 @@ struct StatusSnapshot: Equatable {
     var dcInWatts: Double = 0
     var batteryLevel: Double = 0
     var batteryHealth: Double = 100
+    var batteryHealthRaw: Double = 100
+    var hasOfficialBatteryHealth: Bool = false
     var batteryCycles: Int = 0
     var hasBattery: Bool = false
     var isCharging: Bool = false
@@ -119,6 +121,16 @@ struct StatusSnapshot: Equatable {
     var diskAvail: UInt64 = 0
     var diskRead: Double = 0
     var diskWrite: Double = 0
+    var hasDiskSmart: Bool = false
+    var diskBytesWritten: UInt64 = 0
+    var diskBytesRead: UInt64 = 0
+    var diskWearPercent: Int = 0
+    var diskAvailableSpare: Int = 0
+    var diskPowerOnHours: UInt64 = 0
+    var diskTemp: Int = 0
+    var diskCriticalWarning: UInt8 = 0
+    var diskMediaErrors: UInt64 = 0
+    var diskModel: String = ""
     var netDown: Double = 0
     var netUp: Double = 0
     var netIface: String = ""
@@ -152,6 +164,7 @@ private final class MonitorSampler: @unchecked Sendable {
         var battery: CMBatterySample
         var disk: CMDiskSample
         var net: CMNetCounters
+        var nvmeSmart: CMNVMeSmart?
         var procsDiskioTotal: UInt64
         var driveFailing: Int32
         var uptimeSec: Double
@@ -176,6 +189,8 @@ private final class MonitorSampler: @unchecked Sendable {
     private var prevProcAt: Date?
     private var pathCache: [ProcIdentity: String?] = [:]
     private var hadPrevProcs = false
+    private var lastSmartAt: Date?
+    private var cachedSmart: CMNVMeSmart?
 
     init() {
         rawBuf = .allocate(capacity: 1)
@@ -272,6 +287,17 @@ private final class MonitorSampler: @unchecked Sendable {
             groups = ProcessGrouping.group(rows, paths: paths)
         }
 
+        if slow {
+            let now = Date()
+            if lastSmartAt == nil || now.timeIntervalSince(lastSmartAt!) >= 60.0 {
+                var s = CMNVMeSmart()
+                if cm_read_nvme_smart(&s) != 0 {
+                    cachedSmart = s
+                }
+                lastSmartAt = now
+            }
+        }
+
         return Result(
             cpu: rawBuf.pointer(to: \.cpu)!.pointee,
             memory: rawBuf.pointer(to: \.memory)!.pointee,
@@ -281,6 +307,7 @@ private final class MonitorSampler: @unchecked Sendable {
             battery: rawBuf.pointer(to: \.battery)!.pointee,
             disk: rawBuf.pointer(to: \.disk)!.pointee,
             net: rawBuf.pointer(to: \.net)!.pointee,
+            nvmeSmart: slow ? cachedSmart : nil,
             procsDiskioTotal: rawBuf.pointer(to: \.procs.diskio_total)!.pointee,
             driveFailing: rawBuf.pointer(to: \.drive_failing)!.pointee,
             uptimeSec: rawBuf.pointer(to: \.uptime_sec)!.pointee,
@@ -385,6 +412,35 @@ final class SystemMonitorModel: ObservableObject {
     private var gpuTempHist: [(Date, Double)] = []
     private var display = StatusSnapshot()
     private var wifiIfaceName: String?
+    private var officialBatteryHealth: Int?
+    private var lastOfficialBatteryHealthAt: Date?
+    private var batteryHealthTask: Task<Void, Never>?
+
+    static func resolveBatteryHealth(officialPct: Int?, rawPercent: Double) -> (display: Double, isOfficial: Bool) {
+        if let officialPct, (1...100).contains(officialPct) {
+            return (Double(officialPct), true)
+        }
+        return (rawPercent, false)
+    }
+
+    static func applyNVMeSmart(_ smart: CMNVMeSmart, to snap: inout StatusSnapshot) {
+        guard smart.valid != 0 else { return }
+        snap.hasDiskSmart = true
+        snap.diskBytesWritten = clampNonNegativeDoubleToUInt64(smart.bytes_written)
+        snap.diskBytesRead = clampNonNegativeDoubleToUInt64(smart.bytes_read)
+        snap.diskWearPercent = max(0, Int(smart.percentage_used))
+        snap.diskAvailableSpare = max(0, Int(smart.available_spare))
+        snap.diskPowerOnHours = smart.power_on_hours
+        snap.diskTemp = Int(smart.temperature_celsius)
+        snap.diskCriticalWarning = smart.critical_warning
+        snap.diskMediaErrors = smart.media_errors
+        snap.diskModel = cChars(smart.model).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func clampNonNegativeDoubleToUInt64(_ v: Double) -> UInt64 {
+        guard v.isFinite, v > 0 else { return 0 }
+        return UInt64(min(v, 9e18))
+    }
 
     func start() {
         guard !running else { return }
@@ -405,12 +461,52 @@ final class SystemMonitorModel: ObservableObject {
         running = false
         task?.cancel()
         task = nil
+        batteryHealthTask?.cancel()
+        batteryHealthTask = nil
         sampler?.invalidate()
         sampler = nil
         lastPoll = nil
         lastProc = nil
         lastSlow = nil
         resetRateBaselines()
+    }
+
+    private func refreshOfficialBatteryHealthIfNeeded(now: Date) {
+        guard batteryHealthTask == nil else { return }
+        let cooldown: TimeInterval = officialBatteryHealth != nil ? 600 : 60
+        if let last = lastOfficialBatteryHealthAt, now.timeIntervalSince(last) < cooldown {
+            return
+        }
+        batteryHealthTask = Task { [weak self] in
+            let out = await Shell.run(
+                Shell.Request(
+                    "/usr/sbin/system_profiler",
+                    ["SPPowerDataType", "-json"],
+                    timeout: 8,
+                    maxOutput: 2 << 20
+                )
+            )
+            let maxPct: Int?
+            if out.ok, !out.truncated,
+               let json = try? JSONSerialization.jsonObject(with: out.stdout) as? [String: Any] {
+                maxPct = MacCheckEngine.parseSystemBatteryHealth(from: json["SPPowerDataType"] as? [[String: Any]]).maxCapacityPct
+            } else {
+                maxPct = nil
+            }
+            guard let self else { return }
+            self.batteryHealthTask = nil
+            guard !Task.isCancelled else { return }
+            self.lastOfficialBatteryHealthAt = Date()
+            if let maxPct, (1...100).contains(maxPct) {
+                self.officialBatteryHealth = maxPct
+                if self.running, self.display.hasBattery {
+                    let resolved = Self.resolveBatteryHealth(officialPct: maxPct, rawPercent: self.display.batteryHealthRaw)
+                    self.display.batteryHealth = resolved.display
+                    self.display.hasOfficialBatteryHealth = resolved.isOfficial
+                    self.snap = self.display
+                }
+            }
+        }
     }
 
     private func resetRateBaselines() {
@@ -509,7 +605,13 @@ final class SystemMonitorModel: ObservableObject {
         if r.slow {
             next.hasBattery = r.battery.has_battery != 0
             next.batteryLevel = r.battery.level_percent
-            next.batteryHealth = r.battery.health_percent
+            next.batteryHealthRaw = r.battery.health_percent
+            let resolvedHealth = Self.resolveBatteryHealth(
+                officialPct: officialBatteryHealth,
+                rawPercent: r.battery.health_percent
+            )
+            next.batteryHealth = resolvedHealth.display
+            next.hasOfficialBatteryHealth = resolvedHealth.isOfficial
             next.batteryCycles = Int(r.battery.cycle_count)
             next.isCharging = r.battery.is_charging != 0
             next.isAC = r.battery.is_ac != 0
@@ -522,6 +624,12 @@ final class SystemMonitorModel: ObservableObject {
             next.capacityNow = Int(r.battery.cur_capacity_mah)
             next.capacityFull = Int(r.battery.max_capacity_mah)
             next.capacityDesign = Int(r.battery.design_capacity_mah)
+            if next.hasBattery {
+                refreshOfficialBatteryHealthIfNeeded(now: now)
+            }
+            if let smart = r.nvmeSmart {
+                Self.applyNVMeSmart(smart, to: &next)
+            }
         }
 
         next.diskTotal = r.disk.total_bytes
@@ -606,7 +714,7 @@ final class SystemMonitorModel: ObservableObject {
             thermalState: thermal,
             diskIODelta: diskDelta,
             uptimeSec: r.uptimeSec,
-            driveFailing: r.driveFailing != 0
+            driveFailing: r.driveFailing != 0 || (next.hasDiskSmart && (next.diskCriticalWarning != 0 || next.diskMediaErrors > 0))
         )
         next.primed = true
 
