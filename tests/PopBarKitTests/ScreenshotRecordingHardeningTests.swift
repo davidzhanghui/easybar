@@ -282,6 +282,109 @@ final class ScreenshotRecordingHardeningTests: XCTestCase {
         XCTAssertTrue(SnapHistory.entries().isEmpty)
     }
 
+    func testSnapHistoryTrashAllMovesToTrashAndPreventsZombieWrite() {
+        var cfg = ConfigStore.shared.config
+        cfg.snap.history.enabled = true
+        try? ConfigStore.shared.save(cfg)
+
+        let img = makeSolidImage(width: 100, height: 100, rgb: (0.1, 0.6, 0.3))
+        SnapHistory.add(img, scale: 2)
+        SnapHistory.flush()
+        XCTAssertEqual(SnapHistory.entries().count, 1)
+
+        // 再发起一次异步写入并立即 trashAll，验证在途写入被拦截
+        SnapHistory.add(img, scale: 2)
+        let exp = expectation(description: "trashAll completion")
+        var result: SnapHistory.ClearResult?
+        SnapHistory.trashAll { r in
+            result = r
+            exp.fulfill()
+        }
+        wait(for: [exp], timeout: 5.0)
+        XCTAssertEqual(result?.trashedCount, 1)
+        XCTAssertEqual(result?.failedCount, 0)
+        XCTAssertTrue(SnapHistory.entries().isEmpty)
+    }
+
+    @MainActor
+    func testRecordHistoryTrashAllRemovesFilesSidecarsAndSkipsProtected() async throws {
+        let fm = FileManager.default
+        let h = RecordHistory.shared
+        h.clear()
+
+        let normalVid = tempConfigDir.appendingPathComponent("normal.mov")
+        let offlineVid = tempConfigDir.appendingPathComponent("offline.mov")
+        let activeVid = tempConfigDir.appendingPathComponent("active-rec.mov")
+
+        try Data("normal-data".utf8).write(to: normalVid)
+        try Data("active-data".utf8).write(to: activeVid)
+
+        for v in [normalVid, offlineVid, activeVid] {
+            var sc = RecordSidecar()
+            sc.videoPath = v.path
+            RecordDataStore.save(sc, for: v)
+            try Data("cam".utf8).write(to: RecordDataStore.cameraURL(for: v))
+        }
+
+        h.add(url: normalVid, duration: 3.0)
+        h.add(url: offlineVid, duration: 2.0)
+        h.add(url: activeVid, duration: 1.0)
+        RecordDataStore.protect(for: activeVid)
+        defer { RecordDataStore.unprotect(for: activeVid) }
+
+        let result = await h.trashAllAsync()
+        XCTAssertEqual(result.removedCount, 2)
+        XCTAssertEqual(result.trashedFileCount, 1)
+        XCTAssertEqual(result.skippedProtectedCount, 1)
+        XCTAssertEqual(result.failedCount, 0)
+
+        XCTAssertFalse(fm.fileExists(atPath: normalVid.path))
+        XCTAssertFalse(fm.fileExists(atPath: RecordDataStore.directory(for: normalVid).path))
+        XCTAssertFalse(fm.fileExists(atPath: RecordDataStore.directory(for: offlineVid).path))
+        XCTAssertTrue(fm.fileExists(atPath: activeVid.path))
+        XCTAssertTrue(fm.fileExists(atPath: RecordDataStore.directory(for: activeVid).path))
+        XCTAssertEqual(h.entries.map(\.path), [activeVid.path])
+    }
+
+    @MainActor
+    func testMediaPreviewStateNavigationAndRemoval() {
+        let state = MediaPreviewState()
+        let snap1 = SnapHistory.Entry(url: URL(fileURLWithPath: "/tmp/s1.png"), date: Date(timeIntervalSince1970: 10), scale: 2, pixelSize: CGSize(width: 200, height: 100))
+        let snap2 = SnapHistory.Entry(url: URL(fileURLWithPath: "/tmp/s2.png"), date: Date(timeIntervalSince1970: 20), scale: 2, pixelSize: CGSize(width: 400, height: 200))
+        let video = RecordEntry(path: "/tmp/v1.mov", createdAt: 30, duration: 12, bytes: 1024, isGIF: false)
+        let gif = RecordEntry(path: "/tmp/g1.gif", createdAt: 40, duration: 4, bytes: 512, isGIF: false)
+
+        let items: [MediaPreviewItem] = [.screenshot(snap1), .screenshot(snap2), .recording(video), .recording(gif)]
+        XCTAssertTrue(items[0].isScreenshot)
+        XCTAssertTrue(items[2].isVideo)
+        XCTAssertTrue(items[3].isGIF)
+
+        state.set(items: items, selectedIndex: 0)
+        XCTAssertFalse(state.canStepPrevious)
+        XCTAssertTrue(state.canStepNext)
+        state.zoomMode = .actual
+        state.step(-1)
+        XCTAssertEqual(state.index, 0)
+        XCTAssertEqual(state.zoomMode, .actual)
+
+        state.step(1)
+        XCTAssertEqual(state.index, 1)
+        XCTAssertEqual(state.zoomMode, .fit)
+        XCTAssertEqual(state.current, .screenshot(snap2))
+
+        XCTAssertTrue(state.removeItem(path: "/tmp/s1.png"))
+        XCTAssertEqual(state.index, 0)
+        XCTAssertEqual(state.current, .screenshot(snap2))
+
+        XCTAssertTrue(state.removeItem(path: "/tmp/s2.png"))
+        XCTAssertEqual(state.index, 0)
+        XCTAssertEqual(state.current, .recording(video))
+
+        XCTAssertTrue(state.removeItem(path: "/tmp/v1.mov"))
+        XCTAssertFalse(state.removeItem(path: "/tmp/g1.gif"))
+        XCTAssertTrue(state.items.isEmpty)
+    }
+
     // MARK: - 04 / 06 / 07 / 11 / 12: 录屏合并、回调隔离、音轨与相机对齐
 
     func testMergeSegmentsSuccessAndFailurePreservation() async throws {

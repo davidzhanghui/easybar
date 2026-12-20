@@ -421,6 +421,8 @@ struct ClipboardRow: View {
 struct SnapPage: View {
     @State private var entries: [SnapHistory.Entry] = []
     @State private var historyOn = ConfigStore.shared.config.snap.history.enabled
+    @State private var confirmClear = false
+    @State private var isCleaning = false
     private let snapChanged = NotificationCenter.default.publisher(for: SnapHistory.didChange)
     private let cols = [GridItem(.adaptive(minimum: 190), spacing: 14)]
 
@@ -428,6 +430,12 @@ struct SnapPage: View {
         DSPageShell(L10n.t("截屏", "Screenshot"),
                     subtitle: L10n.t("快捷键 \(KeyCombo.display(ConfigStore.shared.config.hotkeys.snap))；框选后可标注、贴图、长截屏",
                                      "Shortcut \(KeyCombo.display(ConfigStore.shared.config.hotkeys.snap)); annotate, pin or scroll after selecting")) {
+            if historyOn && !entries.isEmpty {
+                DSButton(L10n.t("一键清理", "Clear All"), icon: "trash-2", kind: .ghost) {
+                    confirmClear = true
+                }
+                .disabled(isCleaning)
+            }
             DSButton(L10n.t("刷新", "Refresh"), icon: "refresh-cw", kind: .ghost) { reload() }
             DSButton(L10n.t("设置", "Settings"), icon: "settings", kind: .ghost) { AppRouter.openSettings(.media) }
             DSButton(L10n.t("截屏", "Capture"), icon: "scan", kind: .primary) {
@@ -452,12 +460,42 @@ struct SnapPage: View {
                     .dsCardBackground()
             } else {
                 LazyVGrid(columns: cols, spacing: 14) {
-                    ForEach(entries, id: \.url) { e in SnapTile(entry: e) { reload() } }
+                    ForEach(entries, id: \.url) { e in
+                        SnapTile(entry: e, onPreview: {
+                            MediaPreviewWindow.shared.showScreenshot(e, in: entries)
+                        }, onChange: {
+                            reload()
+                        })
+                    }
                 }
             }
         }
+        .alert(L10n.t("一键清理所有截图？", "Clear all screenshots?"), isPresented: $confirmClear) {
+            Button(L10n.t("取消", "Cancel"), role: .cancel) {}
+            Button(L10n.t("移入废纸篓", "Move to Trash"), role: .destructive) { cleanAll() }
+        } message: {
+            Text(L10n.t("将把当前 \(entries.count) 张历史截图移入废纸篓，需要时可在废纸篓中恢复。",
+                        "Moves \(entries.count) screenshots to the Trash. You can restore them from the Trash if needed."))
+        }
         .onAppear(perform: reload)
         .onReceive(snapChanged) { _ in reload() }
+    }
+
+    private func cleanAll() {
+        MediaPreviewWindow.shared.closeIfShowingScreenshots()
+        isCleaning = true
+        SnapHistory.trashAll { result in
+            isCleaning = false
+            reload()
+            if result.failedCount > 0 {
+                NSSound.beep()
+                let detail = result.firstError?.localizedDescription ?? ""
+                FloatingBarController.shared.showResult(
+                    L10n.t("已移入废纸篓 \(result.trashedCount) 张，\(result.failedCount) 张失败：",
+                           "Moved \(result.trashedCount) to Trash, \(result.failedCount) failed: ") + detail
+                )
+            }
+        }
     }
 
     static func load(_ e: SnapHistory.Entry) -> CGImage? {
@@ -485,6 +523,7 @@ struct SnapPage: View {
 
 struct SnapTile: View {
     let entry: SnapHistory.Entry
+    let onPreview: () -> Void
     let onChange: () -> Void
     @State private var hovering = false
     @State private var thumb: NSImage?
@@ -510,8 +549,7 @@ struct SnapTile: View {
                             NSWorkspace.shared.activateFileViewerSelecting([entry.url])
                         }
                         DSIconButton("trash-2", tint: DS.danger, help: L10n.t("删除", "Delete"), size: 26) {
-                            try? FileManager.default.trashItem(at: entry.url, resultingItemURL: nil)
-                            onChange()
+                            trashTile()
                         }
                     }
                     .padding(3)
@@ -539,9 +577,14 @@ struct SnapTile: View {
         .contentShape(Rectangle())
         .animation(.easeOut(duration: 0.12), value: hovering)
         .onHover { hovering = $0 }
-        // 双击用默认应用打开原图
-        .onTapGesture(count: 2) { NSWorkspace.shared.open(entry.url) }
+        // 单击弹窗预览
+        .onTapGesture { onPreview() }
         .contextMenu {
+            Button(L10n.t("预览", "Preview")) { onPreview() }
+            Button(L10n.t("用默认应用打开", "Open in Default App")) {
+                NSWorkspace.shared.open(entry.url)
+            }
+            Divider()
             Button(L10n.t("复制", "Copy")) {
                 if let img = SnapPage.load(entry) { SnapOutput.copy(img, scale: entry.scale) }
             }
@@ -553,15 +596,27 @@ struct SnapTile: View {
             }
             Divider()
             Button(L10n.t("移入废纸篓", "Move to Trash"), role: .destructive) {
-                try? FileManager.default.trashItem(at: entry.url, resultingItemURL: nil)
-                onChange()
+                trashTile()
             }
         }
-        .help(L10n.t("双击打开", "Double-click to open"))
+        .help(L10n.t("点击预览", "Click to preview"))
         .task(id: entry.url) {
             let url = entry.url
             let cg = await Task.detached(priority: .userInitiated) { SnapTile.downsample(url, maxPixel: 520) }.value
             if let cg { withAnimation(.easeOut(duration: 0.15)) { thumb = NSImage(cgImage: cg, size: .zero) } }
+        }
+    }
+
+    private func trashTile() {
+        do {
+            if FileManager.default.fileExists(atPath: entry.url.path) {
+                try FileManager.default.trashItem(at: entry.url, resultingItemURL: nil)
+            }
+            MediaPreviewWindow.shared.handleItemRemoved(path: entry.url.path)
+            onChange()
+        } catch {
+            NSSound.beep()
+            FloatingBarController.shared.showResult(L10n.t("移入废纸篓失败：", "Failed to move to Trash: ") + error.localizedDescription)
         }
     }
 
@@ -588,6 +643,8 @@ struct SnapTile: View {
 struct RecordPage: View {
     @State private var entries: [RecordEntry] = RecordHistory.shared.entries
     @State private var sessionState: RecordState = RecordSession.shared.state
+    @State private var confirmClear = false
+    @State private var isCleaning = false
     private let changed = NotificationCenter.default.publisher(for: RecordHistory.didChange)
     private let stateChanged = NotificationCenter.default.publisher(for: RecordSession.stateChanged)
 
@@ -601,10 +658,19 @@ struct RecordPage: View {
         }
     }
 
+    private var onlineEntries: [RecordEntry] { entries.filter { !$0.isOffline } }
+    private var onlineTotalBytes: Int64 { onlineEntries.reduce(0) { $0 + $1.bytes } }
+
     var body: some View {
         DSPageShell(L10n.t("录屏", "Recording"),
                     subtitle: L10n.t("快捷键 \(KeyCombo.display(ConfigStore.shared.config.hotkeys.record))；录制中再按一次停止",
                                      "Shortcut \(KeyCombo.display(ConfigStore.shared.config.hotkeys.record)); press again to stop")) {
+            if !entries.isEmpty {
+                DSButton(L10n.t("一键清理", "Clear All"), icon: "trash-2", kind: .ghost) {
+                    confirmClear = true
+                }
+                .disabled(isCleaning)
+            }
             DSButton(L10n.t("刷新", "Refresh"), icon: "refresh-cw", kind: .ghost) { reload() }
             DSButton(L10n.t("设置", "Settings"), icon: "settings", kind: .ghost) { AppRouter.openSettings(.media) }
             DSButton(recordButtonTitle,
@@ -626,28 +692,72 @@ struct RecordPage: View {
                 VStack(spacing: 0) {
                     ForEach(Array(entries.enumerated()), id: \.element.path) { i, e in
                         if i > 0 { DSDivider(inset: 14) }
-                        RecordRow(entry: e)
+                        RecordRow(entry: e) {
+                            MediaPreviewWindow.shared.showRecording(e, in: entries)
+                        }
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
                 .dsCardBackground()
-                HStack {
-                    Spacer()
-                    DSButton(L10n.t("清空列表", "Clear List"), kind: .ghost) {
-                        let a = NSAlert()
-                        a.messageText = L10n.t("清空录制列表？", "Clear recording list?")
-                        a.informativeText = L10n.t("仅清空列表记录，不会删除磁盘上的视频文件。", "Only clears the list; video files on disk are kept.")
-                        a.addButton(withTitle: L10n.t("清空列表", "Clear List"))
-                        a.addButton(withTitle: L10n.t("取消", "Cancel"))
-                        NSApp.activateForUI()
-                        if a.runModal() == .alertFirstButtonReturn { RecordHistory.shared.clear() }
-                    }
+            }
+        }
+        .alert(L10n.t("一键清理录屏记录？", "Clear all recordings?"), isPresented: $confirmClear) {
+            if !onlineEntries.isEmpty {
+                Button(L10n.t("移入废纸篓并清空", "Move to Trash & Clear"), role: .destructive) {
+                    cleanAll(trashFiles: true)
                 }
+                Button(L10n.t("仅清空列表", "Clear List Only")) {
+                    cleanAll(trashFiles: false)
+                }
+            } else {
+                Button(L10n.t("清空列表", "Clear List"), role: .destructive) {
+                    cleanAll(trashFiles: true)
+                }
+            }
+            Button(L10n.t("取消", "Cancel"), role: .cancel) {}
+        } message: {
+            if !onlineEntries.isEmpty {
+                let sizeText = ByteCountFormatter.string(fromByteCount: onlineTotalBytes, countStyle: .file)
+                Text(L10n.t("共 \(entries.count) 条记录（含 \(onlineEntries.count) 个磁盘文件，约 \(sizeText)）。可将其连同旁挂数据移入废纸篓（支持恢复），或仅清空列表保留视频文件。",
+                            "\(entries.count) entries (\(onlineEntries.count) files on disk, about \(sizeText)). Move files and sidecar data to the Trash (recoverable), or clear only the list."))
+            } else {
+                Text(L10n.t("共 \(entries.count) 条离线记录，清空后将移除列表记录及对应旁挂缓存。",
+                            "\(entries.count) offline entries. Clearing removes list entries and their sidecar cache."))
             }
         }
         .onAppear(perform: reload)
         .onReceive(changed) { _ in entries = RecordHistory.shared.entries }
         .onReceive(stateChanged) { _ in sessionState = RecordSession.shared.state }
+    }
+
+    private func cleanAll(trashFiles: Bool) {
+        MediaPreviewWindow.shared.closeIfShowingRecordings()
+        guard trashFiles else {
+            RecordHistory.shared.clear()
+            return
+        }
+        isCleaning = true
+        Task { @MainActor in
+            let result = await RecordHistory.shared.trashAllAsync()
+            isCleaning = false
+            if result.failedCount > 0 || result.skippedProtectedCount > 0 {
+                var parts: [String] = []
+                parts.append(L10n.t("已清理 \(result.removedCount) 条", "Cleared \(result.removedCount)"))
+                if result.skippedProtectedCount > 0 {
+                    parts.append(L10n.t("跳过 \(result.skippedProtectedCount) 条录制中会话", "skipped \(result.skippedProtectedCount) active"))
+                }
+                if result.failedCount > 0 {
+                    parts.append(L10n.t("\(result.failedCount) 条失败", "\(result.failedCount) failed"))
+                }
+                let sep = L10n.isEnglish ? ", " : "，"
+                var msg = parts.joined(separator: sep)
+                if let err = result.firstError {
+                    msg += L10n.t("：", ": ") + err.localizedDescription
+                }
+                if result.failedCount > 0 { NSSound.beep() }
+                FloatingBarController.shared.showResult(msg)
+            }
+        }
     }
 
     /// 刷新时不删除离线或未完成会话的旁挂数据
@@ -660,6 +770,7 @@ struct RecordPage: View {
 
 struct RecordRow: View {
     let entry: RecordEntry
+    let onPreview: () -> Void
     @State private var thumb: NSImage?
     @State private var hovering = false
 
@@ -704,7 +815,7 @@ struct RecordRow: View {
                         RecordHistory.shared.remove(path: entry.path)
                     }
                 } else {
-                    DSIconButton("play", help: L10n.t("打开", "Open"), size: 26) { NSWorkspace.shared.open(entry.url) }
+                    DSIconButton("play", help: L10n.t("预览播放", "Preview"), size: 26) { onPreview() }
                     // 导出永远从原始录屏出发:导出成品点这里会打开它的原始文件;原始文件已删就不给入口
                     if let src = exportSource {
                         DSIconButton("wand-sparkles",
@@ -727,13 +838,16 @@ struct RecordRow: View {
         .background(hovering ? DS.hover : .clear)
         .animation(.easeOut(duration: 0.1), value: hovering)
         .onHover { hovering = $0 }
-        .onTapGesture(count: 2) { if !entry.isOffline { NSWorkspace.shared.open(entry.url) } }
+        .onTapGesture { if !entry.isOffline { onPreview() } }
+        .help(entry.isOffline ? L10n.t("文件已离线", "File offline") : L10n.t("点击预览", "Click to preview"))
         .contextMenu {
             if entry.isOffline {
                 Button(L10n.t("重新关联文件…", "Relink File…")) { relinkFile() }
                 Button(L10n.t("移除记录", "Remove Entry")) { RecordHistory.shared.remove(path: entry.path) }
             } else {
-                Button(L10n.t("打开", "Open")) { NSWorkspace.shared.open(entry.url) }
+                Button(L10n.t("预览", "Preview")) { onPreview() }
+                Button(L10n.t("用默认应用打开", "Open in Default App")) { NSWorkspace.shared.open(entry.url) }
+                Divider()
                 if let src = exportSource {
                     Button(entry.isExported ? L10n.t("从原始录屏重新导出…", "Re-export from the original…")
                                             : L10n.t("编辑并导出…", "Edit & Export…")) {
@@ -758,6 +872,7 @@ struct RecordRow: View {
     }
 
     private func trashFile() {
+        MediaPreviewWindow.shared.handleItemRemoved(path: entry.path)
         do {
             try RecordHistory.shared.trashEntry(path: entry.path)
         } catch {

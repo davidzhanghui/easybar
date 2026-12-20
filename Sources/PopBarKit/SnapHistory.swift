@@ -6,11 +6,17 @@ import PopBarDesign
 
 /// 截图历史:默认关闭;PNG 存在 Application Support/EasyBar/Snaps,文件名带 @Nx 记录缩放
 enum SnapHistory {
-    struct Entry {
+    struct Entry: Equatable {
         let url: URL
         let date: Date
         let scale: CGFloat
         let pixelSize: CGSize
+    }
+
+    struct ClearResult {
+        let trashedCount: Int
+        let failedCount: Int
+        let firstError: Error?
     }
 
     static let didChange = Notification.Name("PopBarSnapHistoryChanged")
@@ -124,6 +130,34 @@ enum SnapHistory {
             }
             DispatchQueue.main.async {
                 NotificationCenter.default.post(name: didChange, object: nil)
+            }
+        }
+    }
+
+    /// 将历史目录中的所有截图移入废纸篓（可恢复），并递增代次阻止在途写入回写
+    static func trashAll(completion: (@MainActor (ClearResult) -> Void)? = nil) {
+        _ = bumpGeneration()
+        let dir = Self.dir
+        queue.async {
+            let fm = FileManager.default
+            let names = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0.hasSuffix(".png") }
+            var trashedCount = 0
+            var failedCount = 0
+            var firstError: Error?
+            for n in names {
+                let url = dir.appendingPathComponent(n)
+                do {
+                    try fm.trashItem(at: url, resultingItemURL: nil)
+                    trashedCount += 1
+                } catch {
+                    failedCount += 1
+                    if firstError == nil { firstError = error }
+                }
+            }
+            let result = ClearResult(trashedCount: trashedCount, failedCount: failedCount, firstError: firstError)
+            Task { @MainActor in
+                NotificationCenter.default.post(name: didChange, object: nil)
+                completion?(result)
             }
         }
     }

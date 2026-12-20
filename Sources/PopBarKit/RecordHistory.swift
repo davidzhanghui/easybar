@@ -71,6 +71,14 @@ final class RecordHistory {
         NotificationCenter.default.post(name: Self.didChange, object: self)
     }
 
+    struct TrashAllResult {
+        let removedCount: Int
+        let trashedFileCount: Int
+        let skippedProtectedCount: Int
+        let failedCount: Int
+        let firstError: Error?
+    }
+
     /// 移入废纸篓成功后才移除历史与旁挂数据;废纸篓操作失败则保持记录与旁挂完整
     func trashEntry(path: String) throws {
         let url = URL(fileURLWithPath: path)
@@ -81,6 +89,63 @@ final class RecordHistory {
         entries.removeAll { $0.path == path }
         save()
         NotificationCenter.default.post(name: Self.didChange, object: self)
+    }
+
+    nonisolated private static func trashEntriesOnDisk(_ snapshot: [RecordEntry])
+        -> (removedPaths: Set<String>, trashedFileCount: Int, skippedProtectedCount: Int, failedCount: Int, firstError: Error?) {
+        let fm = FileManager.default
+        var removedPaths: Set<String> = []
+        var trashedFileCount = 0
+        var skippedProtectedCount = 0
+        var failedCount = 0
+        var firstError: Error?
+
+        for entry in snapshot {
+            if RecordDataStore.isProtected(key: RecordDataStore.key(for: entry.url)) {
+                skippedProtectedCount += 1
+                continue
+            }
+            if fm.fileExists(atPath: entry.path) {
+                do {
+                    try fm.trashItem(at: entry.url, resultingItemURL: nil)
+                    trashedFileCount += 1
+                } catch {
+                    failedCount += 1
+                    if firstError == nil { firstError = error }
+                    continue
+                }
+            }
+            _ = RecordDataStore.trash(for: entry.url)
+            removedPaths.insert(entry.path)
+        }
+        return (removedPaths, trashedFileCount, skippedProtectedCount, failedCount, firstError)
+    }
+
+    /// 批量将当前记录对应的视频文件及旁挂目录移入废纸篓，跳过受保护的活跃录制会话
+    func trashAllAsync() async -> TrashAllResult {
+        let snapshot = entries
+        guard !snapshot.isEmpty else {
+            return TrashAllResult(removedCount: 0, trashedFileCount: 0, skippedProtectedCount: 0, failedCount: 0, firstError: nil)
+        }
+        let disk = await Task.detached(priority: .userInitiated) {
+            Self.trashEntriesOnDisk(snapshot)
+        }.value
+
+        let beforeCount = entries.count
+        if !disk.removedPaths.isEmpty {
+            entries.removeAll { disk.removedPaths.contains($0.path) }
+            if entries.count != beforeCount {
+                save()
+            }
+            NotificationCenter.default.post(name: Self.didChange, object: self)
+        }
+        return TrashAllResult(
+            removedCount: max(0, beforeCount - entries.count),
+            trashedFileCount: disk.trashedFileCount,
+            skippedProtectedCount: disk.skippedProtectedCount,
+            failedCount: disk.failedCount,
+            firstError: disk.firstError
+        )
     }
 
     /// 重新关联原片路径(含迁移 sidecar / camera.mov)
