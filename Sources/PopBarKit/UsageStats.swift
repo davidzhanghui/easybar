@@ -81,14 +81,17 @@ final class UsageStats {
         asked2.insert(top.id)
         UserDefaults.standard.set(Array(asked2), forKey: "PopBarSuggestedIDs")
 
+        let displayName = BuiltinActions.catalog.first(where: { $0.id == top.id })?.title
+            ?? ConfigStore.shared.config.extensions.first(where: { "ext.\($0.id)" == top.id || $0.id == top.id })?.name
+            ?? top.id
         let a = NSAlert()
-        a.messageText = L10n.t("把「\(top.id)」固定到主工具条？",
-                               "Pin \(top.id) to the main bar?")
+        a.messageText = L10n.t("把「\(displayName)」固定到主工具条？",
+                               "Pin “\(displayName)” to the main bar?")
         a.informativeText = L10n.t(
             "这个动作最近用了 \(top.count) 次。固定后会更靠前，排序可在「设置 → 浮动条」里调整。",
-            "Used \(top.count) times recently. Pinning puts it first; reorder anytime in Preferences.")
+            "You’ve used this action \(top.count) times recently. Pinning moves it to the front; you can reorder actions anytime in Settings → Bar.")
         a.addButton(withTitle: L10n.t("固定", "Pin"))
-        a.addButton(withTitle: L10n.t("不了", "No"))
+        a.addButton(withTitle: L10n.t("不了", "Not Now"))
         NSApp.activateForUI()
         guard a.runModal() == .alertFirstButtonReturn else { return }
 

@@ -130,13 +130,13 @@ enum PrintOffice {
             return .failure(.message(L10n.t("没有可用的转换工具：请安装 LibreOffice（免费）或 \(need)",
                                             "No converter available: install LibreOffice (free) or \(need)")))
         }
-        return .failure(.message(L10n.t("转换失败：", "Conversion failed: ") + errs.joined(separator: ";")))
+        return .failure(.message(L10n.t("转换失败：", "Conversion failed: ") + errs.joined(separator: L10n.semicolonSeparator)))
     }
 
     /// LibreOffice 无头转换。用独立的用户配置目录:用户正开着 LibreOffice 时也不会冲突(否则会静默失败)
     static func convertSoffice(_ soffice: String, src: URL, to out: URL) -> Result<Void, PrintError> {
         let fm = FileManager.default
-        let work = fm.temporaryDirectory.appendingPathComponent("popbar-lo-\(UUID().uuidString)", isDirectory: true)
+        let work = fm.temporaryDirectory.appendingPathComponent("easybar-lo-\(UUID().uuidString)", isDirectory: true)
         try? fm.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: work) }
         let profile = PrintStorage.directory.appendingPathComponent("lo-profile", isDirectory: true)

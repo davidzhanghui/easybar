@@ -533,7 +533,7 @@ struct MCTouchIDTestView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(L10n.t("调用 macOS LocalAuthentication 验证 Touch ID 传感器是否正常工作。",
-                        "Invoke macOS LocalAuthentication to verify the Touch ID sensor."))
+                        "Uses macOS authentication to verify that the Touch ID sensor works."))
                 .font(DS.body).foregroundStyle(DS.muted)
 
             if !available {
@@ -606,7 +606,7 @@ struct MCTouchIDTestView: View {
                 } else {
                     let code = (error as? LAError)?.code
                     if code == .userCancel || code == .systemCancel || code == .appCancel {
-                        message = L10n.t("已取消验证，可点击上方按钮重新尝试", "Verification cancelled; click above to try again")
+                        message = L10n.t("已取消验证，可点击上方按钮重新尝试", "Verification canceled; click above to try again")
                     } else {
                         let msg = error?.localizedDescription ?? L10n.t("指纹识别未通过，请重试", "Fingerprint not recognized; try again")
                         message = msg
@@ -822,19 +822,30 @@ struct MCTrackpadTestView: View {
                        tone: model.quadrants.count == 4 ? .success : .neutral)
                 DSChip(L10n.t("手势 \(model.gestures.count)/3", "Gestures \(model.gestures.count)/3"),
                        tone: !model.gestures.isEmpty ? .success : .neutral)
-                DSChip(L10n.t("最多 \(model.maxFingers) 指", "Max \(model.maxFingers)F"),
+                DSChip(L10n.t("最多 \(model.maxFingers) 指", "Max \(model.maxFingers) fingers"),
                        tone: model.maxFingers >= 2 ? .success : .neutral)
                 DSChip(L10n.t("Force Touch", "Force Touch"), tone: model.sawForceClick ? .success : .neutral)
-                DSChip(String(format: L10n.t("压力 %.0f%%", "Press %.0f%%"), model.livePressure * 100), tone: .accent)
+                DSChip(String(format: L10n.t("压力 %.0f%%", "Pressure %.0f%%"), model.livePressure * 100), tone: .accent)
             }
 
             DSDivider(inset: 0)
             HStack(spacing: 10) {
                 DSButton(L10n.t("跟手 / 手势 / 压感均正常", "Trackpad Normal"), icon: "check", kind: .primary) {
+                    let gestureText: String = {
+                        if model.gestures.isEmpty { return L10n.t("未测", "None") }
+                        return model.gestures.sorted().map { token in
+                            switch token {
+                            case "scroll": return L10n.t("滚动", "Scroll")
+                            case "magnify": return L10n.t("缩放", "Pinch")
+                            case "rotate": return L10n.t("旋转", "Rotate")
+                            default: return token
+                            }
+                        }.joined(separator: L10n.listSeparator)
+                    }()
                     let details: [MCDetailPair] = [
                         .init(L10n.t("跟手轨迹采样", "Track Points"), "\(model.trail.count)"),
                         .init(L10n.t("四象限点击", "Corner Clicks"), "\(model.quadrants.count) / 4"),
-                        .init(L10n.t("识别多指手势", "Gestures Detected"), model.gestures.isEmpty ? L10n.t("未测", "None") : model.gestures.sorted().joined(separator: "、")),
+                        .init(L10n.t("识别多指手势", "Gestures Detected"), gestureText),
                         .init(L10n.t("最多同时指触", "Max Fingers"), "\(model.maxFingers)"),
                         .init("Force Touch", model.sawForceClick ? L10n.t("已触发", "Triggered") : L10n.t("未触发", "Not triggered")),
                     ]
@@ -843,7 +854,7 @@ struct MCTrackpadTestView: View {
                         category: .interactive,
                         title: MCInteractiveKind.trackpad.title,
                         status: .pass,
-                        summary: L10n.t("跟手轨迹、点击、多指手势与压感响应正常", "Tracking, clicks, gestures and pressure verified"),
+                        summary: L10n.t("跟手轨迹、点击、多指手势与压感响应正常", "Tracking, clicks, gestures, and pressure verified"),
                         details: details
                     ))
                 }
@@ -1107,7 +1118,7 @@ struct MCStressTestView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(L10n.t("启动全核高强度计算 30 秒，先记录静置基线温度，再借助 CMetrics 实时观测算力吞吐、CPU 温度与风扇转速。",
-                        "Records idle temperature baseline, then runs a 30-second all-core load monitoring throughput, live temperature and fan RPM via CMetrics."))
+                        "Records an idle temperature baseline, then runs a 30-second all-core load while monitoring throughput, temperature, and fan speed."))
                 .font(DS.body).foregroundStyle(DS.muted)
 
             HStack(spacing: 16) {
@@ -1308,7 +1319,7 @@ final class MCDiskSpeedModel: ObservableObject {
         let w = writeMBps ?? 0
         let r = readMBps ?? 0
         let slow = (w > 0 && w < 250) || (r > 0 && r < 250)
-        let cacheTag = directIOApplied ? "F_NOCACHE + fsync" : L10n.t("绕过页缓存失败（含缓存影响）", "F_NOCACHE unavailable")
+        let cacheTag = directIOApplied ? L10n.t("绕过页缓存 + fsync", "cache bypassed + fsync") : L10n.t("绕过页缓存失败（含缓存影响）", "cache bypass unavailable")
         return MCCheckItem(
             id: MCInteractiveKind.diskSpeed.resultID,
             category: .interactive,
@@ -1332,7 +1343,7 @@ struct MCDiskSpeedTestView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text(L10n.t("绕过系统页缓存执行真实落盘读写测速，结束后自动清理临时测试文件。",
-                            "Direct F_NOCACHE + fsync benchmark; cleans up temporary test files automatically."))
+                            "Measures direct disk read/write speed while bypassing the page cache; temporary test files are cleaned up automatically."))
                     .font(DS.body).foregroundStyle(DS.muted)
                 Spacer()
                 DSSegmented(selection: $model.sizeMB, options: [(512, "512 MB"), (1024, "1 GB")])
@@ -1588,11 +1599,11 @@ struct MCPortsLiveTestView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text(L10n.t("请将 U 盘、雷电硬盘盒、SD 卡或扩展坞依次插入每个物理接口，系统通过 IOKit 事件实时捕获设备名与协商速率。",
-                            "Plug a USB drive, Thunderbolt enclosure, SD card or hub into each port. Devices and link speeds appear in real time via IOKit."))
+                            "Plug a USB drive, Thunderbolt enclosure, SD card, or hub into each port. Devices and link speeds appear in real time."))
                     .font(DS.body).foregroundStyle(DS.muted)
                 Spacer()
                 HStack(spacing: 8) {
-                    DSChip(L10n.t("已检出接入 \(model.attachCount) 次", "\(model.attachCount) plug-ins"), tone: model.attachCount > 0 ? .success : .neutral)
+                    DSChip(L10n.t("已检出接入 \(model.attachCount) 次", L10n.plural(model.attachCount, "connection")), tone: model.attachCount > 0 ? .success : .neutral)
                     if !model.events.isEmpty {
                         DSButton(L10n.t("清除", "Clear"), kind: .ghost) { model.clearLog() }
                     }
@@ -1618,7 +1629,7 @@ struct MCPortsLiveTestView: View {
                             Text(ev.deviceName).font(DS.body).foregroundStyle(DS.text).lineLimit(1)
                             Spacer()
                             DSChip(ev.busTag, tone: .accent)
-                            Text(ev.time.formatted(date: .omitted, time: .standard))
+                            Text(L10n.formatDate(ev.time, date: .omitted, time: .standard))
                                 .font(DS.mono).foregroundStyle(DS.faint)
                         }
                         .padding(.horizontal, 12).padding(.vertical, 8)
@@ -1631,17 +1642,17 @@ struct MCPortsLiveTestView: View {
             HStack(spacing: 10) {
                 DSButton(L10n.t("所有接口正常", "All Ports Normal"), icon: "check", kind: .primary) {
                     model.stop()
-                    let attached = model.events.filter(\.isAttach).map { "\($0.deviceName)（\($0.busTag)）" }
-                    var details: [MCDetailPair] = [.init(L10n.t("检测到接入次数", "Plug-in Events"), "\(model.attachCount)")]
+                    let attached = model.events.filter(\.isAttach).map { L10n.t("\($0.deviceName)（\($0.busTag)）", "\($0.deviceName) (\($0.busTag))") }
+                    var details: [MCDetailPair] = [.init(L10n.t("检测到接入次数", "Connections"), "\(model.attachCount)")]
                     if !attached.isEmpty {
-                        details.append(.init(L10n.t("接入设备记录", "Connected Log"), attached.prefix(8).joined(separator: "；")))
+                        details.append(.init(L10n.t("接入设备记录", "Connected Log"), attached.prefix(8).joined(separator: L10n.semicolonSeparator)))
                     }
                     onComplete(MCCheckItem(
                         id: MCInteractiveKind.portsLive.resultID,
                         category: .interactive,
                         title: MCInteractiveKind.portsLive.title,
                         status: .pass,
-                        summary: L10n.t("实测检测到 \(model.attachCount) 次外设接入，接口工作正常", "Verified \(model.attachCount) hot-plug events"),
+                        summary: L10n.t("实测检测到 \(model.attachCount) 次外设接入，接口工作正常", "Verified \(L10n.plural(model.attachCount, "connection"))"),
                         details: details
                     ))
                 }

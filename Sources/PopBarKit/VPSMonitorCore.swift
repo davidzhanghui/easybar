@@ -22,6 +22,13 @@ struct VPSLink: Codable, Equatable, Identifiable, Sendable {
 
     var displayName: String {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if n == "__AUTO__" {
+            return L10n.t("自动", "Auto")
+        }
+        if n.hasPrefix("__AUTO__:") {
+            let port = String(n.dropFirst("__AUTO__:".count))
+            return port.isEmpty ? L10n.t("自动", "Auto") : L10n.t("自动 \(port)", "Auto \(port)")
+        }
         return n.isEmpty ? L10n.t("未命名链接", "Unnamed link") : n
     }
 
@@ -191,10 +198,10 @@ struct VPSRemoteSnapshot: Codable, Equatable, Sendable {
     var securityWarnings: [String] {
         var out: [String] = []
         if !sshKeyOnly {
-            out.append(L10n.t("SSH 密码登录未关闭", "SSH password login is on"))
+            out.append(L10n.t("SSH 密码登录未关闭", "SSH password login is enabled"))
         }
         if sshX11 == "yes" {
-            out.append(L10n.t("SSH X11 转发开启", "SSH X11 forwarding is on"))
+            out.append(L10n.t("SSH X11 转发开启", "SSH X11 forwarding is enabled"))
         }
         if !firewallRunning {
             out.append(L10n.t("防火墙未启用", "Firewall is not active"))
@@ -203,12 +210,12 @@ struct VPSRemoteSnapshot: Codable, Equatable, Sendable {
             out.append(L10n.t("fail2ban 未运行", "fail2ban is not running"))
         }
         if let pending {
-            if pending > 0 { out.append(L10n.t("\(pending) 个待更新", "\(pending) updates pending")) }
+            if pending > 0 { out.append(L10n.t("\(pending) 个待更新", "\(L10n.plural(pending, "update")) pending")) }
         } else {
             out.append(L10n.t("补丁状态未知", "Update status unknown"))
         }
         if !xrayConfigMode.isEmpty, xrayConfigMode != "600" {
-            out.append(L10n.t("Xray 配置权限 \(xrayConfigMode)", "Xray config mode \(xrayConfigMode)"))
+            out.append(L10n.t("Xray 配置权限 \(xrayConfigMode)", "Xray config permissions too open (\(xrayConfigMode))"))
         }
         if !autoUpdatesOn {
             out.append(L10n.t("自动更新未启用", "Automatic updates are off"))
@@ -251,7 +258,7 @@ struct VPSRemoteSnapshot: Codable, Equatable, Sendable {
     /// 负载层面的提醒，和“安全”分开显示。
     var loadWarnings: [String] {
         var out: [String] = []
-        if cpuPercent >= 90 { out.append(L10n.t("CPU 占用高", "CPU is high")) }
+        if cpuPercent >= 90 { out.append(L10n.t("CPU 占用高", "High CPU usage")) }
         if memPercent >= 95 { out.append(L10n.t("内存接近耗尽", "Memory is nearly full")) }
         if diskPercent >= 90 { out.append(L10n.t("磁盘接近写满", "Disk is nearly full")) }
         return out
@@ -493,7 +500,7 @@ enum VPSReportBuilder {
     }
 
     static func make(_ result: VPSHostResult) -> String {
-        let sep = L10n.isEnglish ? ": " : "："
+        let sep = L10n.colonSeparator
         func bullet(_ key: String, _ value: String) -> String { "- \(key)\(sep)\(value)" }
         func heading(_ title: String) -> String { "## \(title)" }
         let actions = actionItems(for: result)
@@ -503,14 +510,14 @@ enum VPSReportBuilder {
         out.append("")
         out.append(bullet(L10n.t("主机", "Host"), result.host.displayName))
         out.append(bullet("SSH Host", result.host.sshAlias))
-        out.append(bullet(L10n.t("检查时间", "Checked"), date.string(from: result.checkedAt)))
+        out.append(bullet(L10n.t("检查时间", "Checked"), L10n.formatDate(result.checkedAt, date: .abbreviated, time: .standard)))
         out.append(bullet(L10n.t("状态", "Status"),
                           result.online ? L10n.t("在线", "Online") : L10n.t("离线", "Offline")))
         if let r = result.remote {
             out.append(bullet(L10n.t("系统", "OS"), "\(r.osName) · \(r.kernel)"))
             out.append(bullet(L10n.t("安全评分", "Security score"), "\(r.securityScore)/100"))
         }
-        out.append(bullet(L10n.t("待处理", "Action items"), "\(actions.count) \(L10n.t("项", "item(s)"))"))
+        out.append(bullet(L10n.t("待处理", "Action items"), L10n.t("\(actions.count) 项", L10n.plural(actions.count, "item"))))
         if let ms = result.latencyMs, result.online {
             out.append(bullet("SSH " + L10n.t("延迟", "latency"), "\(ms) ms"))
         }
@@ -519,12 +526,12 @@ enum VPSReportBuilder {
         }
 
         out.append("")
-        out.append(heading(L10n.t("待处理（优先处理）", "Action Items (priority)")))
+        out.append(heading(L10n.t("待处理（优先处理）", "Action Items (Prioritized)")))
         if actions.isEmpty {
             out.append("- " + L10n.t("未发现需要处理的问题。", "No issues found."))
         } else {
             out.append("- " + L10n.t("共 \(actions.count) 项；建议按顺序处理。修复前先备份配置，命令按实际发行版和服务用户调整。",
-                                      "\(actions.count) item(s); handle in order. Back up configs first and adapt commands to the distro and service user."))
+                                      "\(L10n.plural(actions.count, "item")); handle in order. Back up configs first and adapt commands to the distro and service user."))
             for (index, action) in actions.enumerated() {
                 out.append("")
                 out.append("\(index + 1). [\(action.severity.label)] \(action.title)")
@@ -537,14 +544,14 @@ enum VPSReportBuilder {
             out.append("")
             out.append(heading(L10n.t("建议", "Suggestion")))
             out.append("- " + L10n.t("先在终端确认 `ssh \(result.host.sshAlias)` 可以登录；检查网络、密钥、known_hosts 和服务器防火墙。",
-                                      "First make sure `ssh \(result.host.sshAlias)` works in Terminal. Check network, keys, known_hosts and the server firewall."))
+                                      "First make sure `ssh \(result.host.sshAlias)` works in Terminal. Check network, keys, known_hosts, and the server firewall."))
             return out.joined(separator: "\n")
         }
 
         out.append("")
         out.append(heading(L10n.t("性能", "Performance")))
         out.append(bullet(L10n.t("运行时长", "Uptime"), uptime(r.uptime)))
-        out.append(bullet("CPU", "\(pct(r.cpuPercent)) · load \(load(r.load)) · \(r.cores) \(L10n.t("核", "cores"))"))
+        out.append(bullet("CPU", "\(pct(r.cpuPercent)) · \(L10n.t("负载", "load")) \(load(r.load)) · \(L10n.t("\(r.cores) 核", L10n.plural(r.cores, "core")))"))
         out.append(bullet(L10n.t("内存", "Memory"),
                           "\(bytes(r.memUsedKB)) / \(bytes(r.memTotalKB)) (\(pct(r.memPercent)))"))
         if r.swapTotalKB > 0 {
@@ -556,17 +563,20 @@ enum VPSReportBuilder {
                           "\(bytes(r.diskUsedKB)) / \(bytes(r.diskTotalKB)) (\(pct(r.diskPercent)))"))
 
         out.append("")
-        out.append(heading(L10n.t("安全详情", "Security details")))
-        let ssh = r.sshKeyOnly ? L10n.t("密钥登录", "key only") : L10n.t("密码登录", "password")
+        out.append(heading(L10n.t("安全详情", "Security Details")))
+        let ssh = r.sshKeyOnly ? L10n.t("密钥登录", "key-only") : L10n.t("密码登录", "password")
         out.append(bullet("SSH", "\(ssh) · X11 \(r.sshX11) · MaxAuthTries \(r.sshMaxAuth) · root \(r.sshRoot)"))
-        out.append(bullet("fail2ban", "\(r.fail2ban) · \(L10n.t("封禁", "banned")) \(r.fail2banBanned) · \(r.fail2banJails)"))
-        out.append(bullet(L10n.t("防火墙", "Firewall"), "\(r.firewallKind) \(r.firewall)"))
+        var f2bParts = [r.fail2ban, L10n.t("已封禁 \(r.fail2banBanned)", "\(r.fail2banBanned) banned")]
+        if !r.fail2banJails.isEmpty { f2bParts.append(r.fail2banJails) }
+        out.append(bullet("fail2ban", f2bParts.joined(separator: " · ")))
+        let fwText = r.firewallKind.isEmpty ? r.firewall : "\(r.firewallKind) \(r.firewall)"
+        out.append(bullet(L10n.t("防火墙", "Firewall"), fwText))
         out.append(bullet(L10n.t("待更新", "Pending updates"), pendingText(r.pending)))
         let auto = r.autoUpdatesOn ? L10n.t("已启用", "enabled")
             : (r.autoUpdates == "unknown" ? L10n.t("未知", "unknown") : L10n.t("未启用", "off"))
-        out.append(bullet(L10n.t("自动更新", "Auto updates"), auto))
+        out.append(bullet(L10n.t("自动更新", "Automatic updates"), auto))
         out.append(bullet(L10n.t("时间同步", "Time sync"), r.timeSynced ? L10n.t("正常", "yes") : r.timeSync))
-        out.append(bullet(L10n.t("需要重启", "Reboot"), yesNo(r.needReboot)))
+        out.append(bullet(L10n.t("需要重启", "Reboot required"), yesNo(r.needReboot)))
         if !r.xrayConfig.isEmpty {
             out.append(bullet("Xray " + L10n.t("配置", "config"),
                               "\(r.xrayConfig) · \(r.xrayConfigMode) · \(r.xrayConfigOwner)"))
@@ -580,7 +590,7 @@ enum VPSReportBuilder {
         out.append(bullet("Xray", "\(r.xrayActive) · \(shortVersion(r.xrayVersion))"))
         if !r.xrayPorts.isEmpty {
             out.append(bullet(L10n.t("监听端口", "Listening ports"),
-                              r.xrayPorts.map(String.init).joined(separator: ", ")))
+                              r.xrayPorts.map(String.init).joined(separator: L10n.listSeparator)))
         }
         if let tcp = result.tcp {
             let value = tcp.ok
@@ -600,7 +610,7 @@ enum VPSReportBuilder {
                     if speed.state == .ok, let mb = speed.megabytesPerSecond {
                         value += String(format: " · %.1f MB/s", mb)
                     } else {
-                        value += " · " + L10n.t("测速失败", "speed failed")
+                        value += " · " + L10n.t("测速失败", "speed test failed")
                     }
                 }
                 out.append(bullet(l.name, value))
@@ -614,9 +624,9 @@ enum VPSReportBuilder {
         out.append("")
         out.append(heading(L10n.t("备注", "Notes")))
         out.append("- " + L10n.t("本报告不包含 UUID、私钥或完整订阅链接，只包含节点地址和测试结果。",
-                                  "This report does not contain UUIDs, private keys or full subscription links; only endpoint addresses and test results."))
+                                  "This report does not contain UUIDs, private keys, or full subscription links; only endpoint addresses and test results."))
         out.append("- " + L10n.t("修改 SSH、防火墙或 Xray 配置前先备份；重启服务后再验证端口与连通性。",
-                                  "Back up SSH, firewall and Xray configs before changes; restart services and verify ports and connectivity afterward."))
+                                  "Back up SSH, firewall, and Xray configs before changes; restart services and verify ports and connectivity afterward."))
         return out.joined(separator: "\n")
     }
 
@@ -627,7 +637,7 @@ enum VPSReportBuilder {
                 title: L10n.t("SSH 连接失败", "SSH connection failed"),
                 current: result.error ?? L10n.t("无法连接服务器", "Cannot reach the server"),
                 suggestion: L10n.t("先在终端执行 `ssh \(result.host.sshAlias)`，检查网络、密钥权限、known_hosts 和服务器防火墙。",
-                                   "Run `ssh \(result.host.sshAlias)` in Terminal; check network, key permissions, known_hosts and the server firewall.")
+                                   "Run `ssh \(result.host.sshAlias)` in Terminal; check network, key permissions, known_hosts, and the server firewall.")
             )]
         }
 
@@ -663,7 +673,7 @@ enum VPSReportBuilder {
                 severity: .high,
                 title: L10n.t("防火墙未启用", "Firewall is not active"),
                 current: L10n.t("检测到的防火墙类型为 \(r.firewallKind.isEmpty ? "未知" : r.firewallKind)，当前状态 \(r.firewall)。",
-                                "Firewall type \(r.firewallKind.isEmpty ? "unknown" : r.firewallKind), state \(r.firewall)."),
+                                "Detected firewall: \(r.firewallKind.isEmpty ? "unknown" : r.firewallKind), state: \(r.firewall)."),
                 suggestion: L10n.t("确认已放行 SSH 和代理端口后启用防火墙，例如 `\(command)`；再检查 `ufw status` 或 `firewall-cmd --list-all`。",
                                    "Allow SSH and proxy ports first, then enable the firewall, e.g. `\(command)`; verify with `ufw status` or `firewall-cmd --list-all`.")
             ))
@@ -676,7 +686,7 @@ enum VPSReportBuilder {
                 severity: .high,
                 title: L10n.t("fail2ban 未运行", "fail2ban is not running"),
                 current: L10n.t("systemd 状态为 \(r.fail2ban)，SSH 暴力破解不会被自动封禁。",
-                                "systemd state is \(r.fail2ban); SSH brute force will not be banned."),
+                                "systemd state is \(r.fail2ban); SSH brute-force attempts will not be banned."),
                 suggestion: L10n.t("执行 `\(install) && sudo systemctl enable --now fail2ban`，确认 `/etc/fail2ban/jail.local` 的 backend 为 systemd，journalmatch 使用本机 SSH 单元，并用测试 IP 验证封禁。",
                                    "Run `\(install) && sudo systemctl enable --now fail2ban`; set backend to systemd in `/etc/fail2ban/jail.local`, use the local SSH unit in journalmatch, and verify a test ban.")
             ))
@@ -687,9 +697,9 @@ enum VPSReportBuilder {
                 : "sudo apt-get update && sudo apt-get -y upgrade"
             out.append(ActionItem(
                 severity: .medium,
-                title: L10n.t("\(pending) 个系统更新未安装", "\(pending) system updates pending"),
+                title: L10n.t("\(pending) 个系统更新未安装", "\(L10n.plural(pending, "system update")) pending"),
                 current: L10n.t("包管理器检测到 \(pending) 个待更新包；系统为 \(r.osName)。",
-                                "Package manager reports \(pending) pending updates on \(r.osName)."),
+                                "Package manager reports \(L10n.plural(pending, "pending update")) on \(r.osName)."),
                 suggestion: L10n.t("先备份关键配置，再执行 `\(update)`；如果更新内核或 systemd，完成后重启并复查端口。",
                                    "Back up key configs, run `\(update)`, and reboot if the kernel or systemd changed; verify ports afterward.")
             ))
@@ -710,7 +720,7 @@ enum VPSReportBuilder {
                 current: L10n.t("\(r.xrayConfig) 的权限为 \(r.xrayConfigMode)，属主 \(r.xrayConfigOwner)；REALITY 私钥可能被本机其他用户读取。",
                                 "\(r.xrayConfig) has mode \(r.xrayConfigMode), owner \(r.xrayConfigOwner); the REALITY private key may be readable by other local users."),
                 suggestion: L10n.t("先执行 `systemctl cat xray` 确认运行用户，然后在服务器执行 `sudo chown <运行用户>:<组> \(r.xrayConfig) && sudo chmod 600 \(r.xrayConfig)`，再重启 xray 并确认端口仍在监听。",
-                                   "Run `systemctl cat xray` to find the service user, then `sudo chown <user>:<group> \(r.xrayConfig) && sudo chmod 600 \(r.xrayConfig)`, restart xray and verify the port still listens.")
+                                   "Run `systemctl cat xray` to find the service user, then `sudo chown <user>:<group> \(r.xrayConfig) && sudo chmod 600 \(r.xrayConfig)`, restart xray, and verify the port is still listening.")
             ))
         }
         if !r.autoUpdatesOn {
@@ -723,7 +733,7 @@ enum VPSReportBuilder {
                 current: L10n.t("自动更新状态为 \(r.autoUpdates)。",
                                 "Automatic update state is \(r.autoUpdates)."),
                 suggestion: L10n.t("执行 `\(command)`，并确认只启用安全更新源；不要配置自动重启生产服务。",
-                                   "Run `\(command)` and restrict it to security origins; do not enable automatic reboots of production services.")
+                                   "Run `\(command)` and enable security updates only; do not configure automatic reboots of production services.")
             ))
         }
         if !r.timeSynced {
@@ -743,7 +753,7 @@ enum VPSReportBuilder {
                 current: L10n.t("检测到 reboot-required 标记。",
                                 "A reboot-required marker is present."),
                 suggestion: L10n.t("在维护窗口执行 `sudo reboot`，重启后确认服务、端口和本报告中的检查项。",
-                                   "Reboot in a maintenance window, then verify services, ports and the checks in this report.")
+                                   "Reboot in a maintenance window, then verify services, ports, and the checks in this report.")
             ))
         }
         if let eol = r.eolNote {
@@ -752,7 +762,7 @@ enum VPSReportBuilder {
                 title: L10n.t("操作系统已 EOL", "Operating system is EOL"),
                 current: eol,
                 suggestion: L10n.t("尽快 attach Ubuntu Pro/ESM 或升级到受支持的发行版；升级前备份 Xray 配置、证书和防火墙规则。",
-                                   "Attach Ubuntu Pro/ESM or upgrade to a supported release; back up Xray configs, certificates and firewall rules first.")
+                                   "Attach Ubuntu Pro/ESM or upgrade to a supported release; back up Xray configs, certificates, and firewall rules first.")
             ))
         }
         if !r.xrayRunning {
@@ -772,7 +782,7 @@ enum VPSReportBuilder {
                 current: L10n.t("\(tcp.host):\(tcp.port) 连接失败\(tcp.error.map { "：\($0)" } ?? "")。",
                                 "Connection to \(tcp.host):\(tcp.port) failed\(tcp.error.map { ": \($0)" } ?? "")."),
                 suggestion: L10n.t("检查服务器 `ss -lntp`、Xray 监听地址、云厂商安全组和本机防火墙；确认端口没有被运营商或防火墙拦截。",
-                                   "Check `ss -lntp`, Xray listen address, cloud security groups and the local firewall; make sure the port is not blocked.")
+                                   "Check `ss -lntp`, Xray listen address, cloud security groups, and the local firewall; make sure the port is not blocked.")
             ))
         }
         for link in result.vlessChecks {
@@ -797,14 +807,14 @@ enum VPSReportBuilder {
                 current: L10n.t("客户端文件和 Xray inbound 配置都没有解析出可测试链接。",
                                 "Neither the client file nor the Xray inbound configs produced a testable link."),
                 suggestion: L10n.t("检查 `/root/vless-client.txt` 或 `/root/xray-client.txt`；如果从 Xray 配置生成，确认 inbound 的 realitySettings 包含 publicKey、serverNames 和 shortIds。",
-                                   "Check `/root/vless-client.txt` or `/root/xray-client.txt`; if generated from Xray configs, ensure realitySettings has publicKey, serverNames and shortIds.")
+                                   "Check `/root/vless-client.txt` or `/root/xray-client.txt`; if generated from Xray configs, ensure realitySettings has publicKey, serverNames, and shortIds.")
             ))
         }
         if r.cpuPercent >= 90 {
             out.append(ActionItem(
                 severity: .medium,
                 title: L10n.t("CPU 使用率过高", "CPU usage is high"),
-                current: "\(pct(r.cpuPercent)) · load \(load(r.load)) · \(r.cores) \(L10n.t("核", "cores"))",
+                current: "\(pct(r.cpuPercent)) · \(L10n.t("负载", "load")) \(load(r.load)) · \(L10n.t("\(r.cores) 核", L10n.plural(r.cores, "core")))",
                 suggestion: L10n.t("执行 `top -b -n1 -o %CPU | head -20` 找出高占用进程；确认不是挖矿或异常 Xray 流量。",
                                    "Run `top -b -n1 -o %CPU | head -20` to find the top process; check for miners or abnormal Xray traffic.")
             ))
@@ -815,7 +825,7 @@ enum VPSReportBuilder {
                 title: L10n.t("内存接近耗尽", "Memory is nearly full"),
                 current: "\(bytes(r.memUsedKB)) / \(bytes(r.memTotalKB)) (\(pct(r.memPercent)))",
                 suggestion: L10n.t("执行 `ps aux --sort=-%mem | head -20`，检查泄漏进程、容器和 Xray 内存；必要时增加 swap 或升配。",
-                                   "Run `ps aux --sort=-%mem | head -20`; check for leaks, containers and Xray memory; add swap or resize if needed.")
+                                   "Run `ps aux --sort=-%mem | head -20`; check for leaks, containers, and Xray memory; add swap or resize if needed.")
             ))
         }
         if r.diskPercent >= 90 {
@@ -824,7 +834,7 @@ enum VPSReportBuilder {
                 title: L10n.t("磁盘接近写满", "Disk is nearly full"),
                 current: "\(bytes(r.diskUsedKB)) / \(bytes(r.diskTotalKB)) (\(pct(r.diskPercent)))",
                 suggestion: L10n.t("执行 `df -h` 和 `sudo du -xh --max-depth=1 / | sort -h | tail -20`，优先清理日志、Docker 镜像和旧内核。",
-                                   "Run `df -h` and `sudo du -xh --max-depth=1 / | sort -h | tail -20`; clean logs, Docker images and old kernels first.")
+                                   "Run `df -h` and `sudo du -xh --max-depth=1 / | sort -h | tail -20`; clean logs, Docker images, and old kernels first.")
             ))
         }
         return out.sorted { $0.severity.rawValue < $1.severity.rawValue }
@@ -837,12 +847,6 @@ enum VPSReportBuilder {
     private static func sshService(_ osID: String) -> String {
         ["ubuntu", "debian"].contains(osID.lowercased()) ? "ssh" : "sshd"
     }
-
-    private static let date: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return f
-    }()
 
     private static func bytes(_ kb: Int64) -> String {
         let f = ByteCountFormatter()

@@ -285,7 +285,7 @@ struct MacCheckPage: View {
         DSPageShell(
             L10n.t("硬件验机", "Mac Check"),
             subtitle: L10n.t("纯本地离线硬件体检、NVMe 寿命、MDM 风险排查与交互测试",
-                             "Offline hardware inspection, NVMe SMART wear, MDM checks and interactive tests")
+                             "Offline hardware inspection, NVMe SMART wear, MDM checks, and interactive tests")
         ) {
             if let toast = model.toastMessage {
                 DSChip(toast, tone: model.toastTone, icon: model.toastTone == .success ? "check" : "triangle-alert")
@@ -617,7 +617,7 @@ struct MacCheckPage: View {
                                 DSIconTile(kind.icon, color: res.map { statusTint($0.status) } ?? DS.accent, size: 32)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(kind.title).font(DS.font(13.5, .semibold)).foregroundStyle(DS.text)
-                                    Text(kind.needsFullscreen ? L10n.t("全屏接管测试", "Fullscreen test") : L10n.t("面板内测试", "Inline test"))
+                                    Text(kind.needsFullscreen ? L10n.t("全屏接管测试", "Full-screen test") : L10n.t("面板内测试", "Inline test"))
                                         .font(DS.small).foregroundStyle(DS.faint)
                                 }
                                 Spacer()
@@ -691,7 +691,7 @@ struct MacCheckPage: View {
                     DSDivider(inset: 0)
                     HStack(spacing: 8) {
                         DSChip(L10n.t("推荐甜点档", "Sweet Spot"), tone: .accent, icon: "star")
-                        Text("\(sweet.name)（\(sweet.params) · \(sweet.examples)）")
+                        Text(L10n.t("\(sweet.name)（\(sweet.params) · \(sweet.examples)）", "\(sweet.name) (\(sweet.params) · \(sweet.examples))"))
                             .font(DS.caption).foregroundStyle(DS.text)
                             .lineLimit(1)
                     }
@@ -802,7 +802,7 @@ struct MacCheckPage: View {
                                         }
                                     }
                                     HStack(spacing: 10) {
-                                        Text(snap.savedAt.formatted(date: .abbreviated, time: .shortened))
+                                        Text(L10n.formatDate(snap.savedAt, date: .abbreviated, time: .shortened))
                                             .font(DS.small).foregroundStyle(DS.muted)
                                         if let c = snap.batteryCycles {
                                             Text(L10n.t("电池循环 \(c) 次", "\(c) cycles")).font(DS.small).foregroundStyle(DS.muted)
@@ -845,7 +845,7 @@ struct MacCheckPage: View {
                             if !diffs.isEmpty {
                                 DSDivider(inset: 0)
                                 HStack(spacing: 8) {
-                                    Text(L10n.t("与当前对比", "vs. Now"))
+                                    Text(L10n.t("与当前对比", "vs. Current"))
                                         .font(DS.font(11, .semibold)).foregroundStyle(DS.faint)
                                     ForEach(diffs, id: \.label) { d in
                                         DSChip("\(d.label) \(d.text)", tone: d.tone)
@@ -962,13 +962,13 @@ private struct MCExportMenuButton: View {
 
     private func showMenu() {
         let menu = ContextMenu.build([
-            ContextMenu.Item(L10n.t("导出 PNG 长图", "Export Long Image (PNG)"), "image") {
+            ContextMenu.Item(L10n.t("导出 PNG 长图", "Export as PNG Image"), "image") {
                 onSelect(.png)
             },
-            ContextMenu.Item(L10n.t("导出矢量 PDF", "Export Vector PDF"), "file-text") {
+            ContextMenu.Item(L10n.t("导出矢量 PDF", "Export as PDF"), "file-text") {
                 onSelect(.pdf)
             },
-            ContextMenu.Item(L10n.t("导出 Markdown 文档", "Export Markdown (.md)"), "code") {
+            ContextMenu.Item(L10n.t("导出 Markdown 文档", "Export as Markdown (.md)"), "code") {
                 onSelect(.markdown)
             },
         ])

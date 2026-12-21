@@ -93,19 +93,19 @@ enum DevTools {
                   icon: "terminal",
                   menu: { c in
             ContextMenu.build([
-                ContextMenu.Item(L10n.t("HTML 转义 → 替换", "HTML escape → Replace"), "code") {
+                ContextMenu.Item(L10n.t("HTML 转义 → 替换", "Escape HTML → Replace"), "code") {
                     TextReplacer.replaceInline(htmlEscape(c.text))
                 },
-                ContextMenu.Item(L10n.t("HTML 反转义 → 替换", "HTML unescape → Replace"), "code") {
+                ContextMenu.Item(L10n.t("HTML 反转义 → 替换", "Unescape HTML → Replace"), "code") {
                     TextReplacer.replaceInline(htmlUnescape(c.text))
                 },
-                ContextMenu.Item(L10n.t("Unicode 转义 → 替换", "Unicode escape → Replace"), "type") {
+                ContextMenu.Item(L10n.t("Unicode 转义 → 替换", "Escape Unicode → Replace"), "type") {
                     TextReplacer.replaceInline(unicodeEscape(c.text))
                 },
-                ContextMenu.Item(L10n.t("Unicode 反转义 → 替换", "Unicode unescape → Replace"), "type") {
+                ContextMenu.Item(L10n.t("Unicode 反转义 → 替换", "Unescape Unicode → Replace"), "type") {
                     TextReplacer.replaceInline(unicodeUnescape(c.text))
                 },
-                ContextMenu.Item(L10n.t("SHA256 → 复制", "SHA256 → Copy"), "hash") {
+                ContextMenu.Item(L10n.t("SHA-256 → 复制", "SHA-256 → Copy"), "hash") {
                     PasteboardGuard.write(sha256(c.text))
                 },
                 ContextMenu.Item(L10n.t("MD5 → 复制", "MD5 → Copy"), "hash") {
@@ -116,12 +116,12 @@ enum DevTools {
                         MainActor.assumeIsolated { ResultCard.shared.show(title: "JWT", text: d, anchor: c.bounds, mono: true) }
                     }
                 },
-                ContextMenu.Item(L10n.t("JSON 格式化 → 替换", "JSON pretty → Replace"), "braces") {
+                ContextMenu.Item(L10n.t("JSON 格式化 → 替换", "Format JSON → Replace"), "braces") {
                     if let s = ActionRegistry.jsonPretty(c.text) {
                         TextReplacer.replaceInline(s)
                     }
                 },
-                ContextMenu.Item(L10n.t("JSON 压缩 → 替换", "JSON minify → Replace"), "braces") {
+                ContextMenu.Item(L10n.t("JSON 压缩 → 替换", "Minify JSON → Replace"), "braces") {
                     if let s = ActionRegistry.jsonMinified(c.text) {
                         TextReplacer.replaceInline(s)
                     }

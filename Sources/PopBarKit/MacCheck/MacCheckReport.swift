@@ -201,7 +201,7 @@ enum MCReportMarkdown {
         let counts = MCReportContent.statusCounts(for: report)
         let interactive = MCReportContent.interactiveEntries(for: report)
         let interactiveSum = MCReportContent.interactiveSummary(for: report)
-        let generatedText = report.generatedAt.formatted(date: .abbreviated, time: .shortened)
+        let generatedText = L10n.formatDate(report.generatedAt, date: .abbreviated, time: .shortened)
 
         lines.append("# " + L10n.t("EasyBar 硬件验机报告", "EasyBar Hardware Inspection Report"))
         lines.append("")
@@ -214,12 +214,13 @@ enum MCReportMarkdown {
             }
             return ""
         }()
-        lines.append("> **" + L10n.t("综合评分", "Score") + "**：\(report.score) / 100（\(report.gradeLabel)\(scoreScopeNote)）")
-        lines.append("> **" + L10n.t("检测概览", "Summary") + "**：" + L10n.t(
+        let sep = L10n.colonSeparator
+        lines.append("> **" + L10n.t("综合评分", "Score") + "**\(sep)\(report.score) / 100" + L10n.t("（\(report.gradeLabel)\(scoreScopeNote)）", " (\(report.gradeLabel)\(scoreScopeNote))"))
+        lines.append("> **" + L10n.t("检测概览", "Summary") + "**\(sep)" + L10n.t(
             "正常 \(counts.pass) · 注意 \(counts.warning) · 严重 \(counts.critical) · 其他 \(counts.other)（共 \(counts.total) 项；\(interactiveSum.compactText())）",
-            "\(counts.pass) Passed · \(counts.warning) Warning · \(counts.critical) Critical · \(counts.other) Other (\(counts.total) items total; \(interactiveSum.compactText()))"
+            "\(counts.pass) Passed · \(counts.warning) Warning · \(counts.critical) Critical · \(counts.other) Other (\(L10n.plural(counts.total, "item")) total; \(interactiveSum.compactText()))"
         ))
-        lines.append("> **" + L10n.t("生成时间", "Generated") + "**：\(generatedText) · EasyBar v\(report.appVersion) · " + L10n.t("纯本地离线检测", "Offline Local Inspection"))
+        lines.append("> **" + L10n.t("生成时间", "Generated") + "**\(sep)\(generatedText) · EasyBar v\(report.appVersion) · " + L10n.t("纯本地离线检测", "Offline Local Inspection"))
 
         if let profile = report.profile {
             lines.append("")
@@ -242,7 +243,7 @@ enum MCReportMarkdown {
             lines.append("")
             for item in report.criticalRisks {
                 let reason = (item.riskNotice ?? item.summary).replacingOccurrences(of: "\n", with: " ")
-                lines.append("- **\(item.title)**（\(item.status.label)）：\(reason)")
+                lines.append(L10n.t("- **\(item.title)**（\(item.status.label)）：\(reason)", "- **\(item.title)** (\(item.status.label)): \(reason)"))
             }
         }
 
@@ -255,14 +256,14 @@ enum MCReportMarkdown {
                 lines.append("### \(section.category.title)")
                 for item in section.items {
                     lines.append("")
-                    lines.append("#### \(item.title)（\(item.status.label)）")
+                    lines.append(L10n.t("#### \(item.title)（\(item.status.label)）", "#### \(item.title) (\(item.status.label))"))
                     if !item.summary.isEmpty {
                         lines.append("")
                         lines.append(item.summary)
                     }
                     if let notice = item.riskNotice, !notice.isEmpty, notice != item.summary {
                         lines.append("")
-                        lines.append("> **\(L10n.t("风险提示", "Risk Notice"))**：\(notice)")
+                        lines.append("> **\(L10n.t("风险提示", "Risk Notice"))**\(sep)\(notice)")
                     }
                     if !item.details.isEmpty {
                         lines.append("")
@@ -279,7 +280,7 @@ enum MCReportMarkdown {
         lines.append("")
         lines.append("## " + L10n.t("硬件交互测试", "Interactive Hardware Tests"))
         lines.append("")
-        lines.append(interactiveSum.compactText() + "：")
+        lines.append(interactiveSum.compactText() + sep)
         lines.append("")
         lines.append("| " + L10n.t("测试项目", "Test") + " | " + L10n.t("状态", "Status") + " | " + L10n.t("结果摘要", "Summary") + " |")
         lines.append("| --- | --- | --- |")
@@ -292,10 +293,10 @@ enum MCReportMarkdown {
         let detailedTests = interactive.compactMap(\.item).filter { !$0.details.isEmpty || ($0.riskNotice?.isEmpty == false) }
         for item in detailedTests {
             lines.append("")
-            lines.append("### \(item.title)（\(item.status.label)）")
+            lines.append(L10n.t("### \(item.title)（\(item.status.label)）", "### \(item.title) (\(item.status.label))"))
             if let notice = item.riskNotice, !notice.isEmpty, notice != item.summary {
                 lines.append("")
-                lines.append("> **\(L10n.t("风险提示", "Risk Notice"))**：\(notice)")
+                lines.append("> **\(L10n.t("风险提示", "Risk Notice"))**\(sep)\(notice)")
             }
             if !item.details.isEmpty {
                 lines.append("")
@@ -318,10 +319,10 @@ enum MCReportMarkdown {
             ))
             if let sweet = ai.sweetSpot {
                 lines.append("")
-                lines.append("- **" + L10n.t("推荐甜点档", "Sweet Spot") + "**：\(sweet.name)（\(sweet.params) · \(sweet.examples)）")
+                lines.append("- **" + L10n.t("推荐甜点档", "Sweet Spot") + "**\(sep)\(sweet.name)" + L10n.t("（\(sweet.params) · \(sweet.examples)）", " (\(sweet.params) · \(sweet.examples))"))
             }
             if !ai.isAppleSilicon {
-                lines.append("- **" + L10n.t("架构提醒", "Architecture Note") + "**：" + L10n.t(
+                lines.append("- **" + L10n.t("架构提醒", "Architecture Note") + "**\(sep)" + L10n.t(
                     "当前为 Intel 架构，缺少统一内存与 Apple GPU 加速，本地推理速度会明显偏慢，建议优先尝试 8B 以内小模型",
                     "Intel Mac lacks unified memory and Apple GPU acceleration; stick to models under 8B"
                 ))
@@ -568,8 +569,8 @@ struct MCReportDocumentView: View {
 
             // 页脚
             HStack {
-                Text(L10n.t("生成时间：\(report.generatedAt.formatted(date: .abbreviated, time: .shortened))",
-                            "Generated: \(report.generatedAt.formatted(date: .abbreviated, time: .shortened))"))
+                Text(L10n.t("生成时间：\(L10n.formatDate(report.generatedAt, date: .abbreviated, time: .shortened))",
+                            "Generated: \(L10n.formatDate(report.generatedAt, date: .abbreviated, time: .shortened))"))
                 Spacer()
                 Text("EasyBar v\(report.appVersion) · " + L10n.t("纯本地离线检测", "Offline Local Inspection"))
             }

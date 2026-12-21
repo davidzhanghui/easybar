@@ -87,7 +87,7 @@ final class AppBackupManager: ObservableObject {
             statusTone = .success
             statusMessage = L10n.t(
                 "已备份到「\(url.lastPathComponent)」（共 \(manifest.fileCount) 个文件）",
-                "Backed up to “\(url.lastPathComponent)” (\(manifest.fileCount) files)"
+                "Backed up to “\(url.lastPathComponent)” (\(L10n.plural(manifest.fileCount, "file")))"
             )
             lastBackupFileURL = url
         } catch {
@@ -131,7 +131,7 @@ final class AppBackupManager: ObservableObject {
             if let prev = result.previousBackupURL {
                 statusMessage = L10n.t(
                     "已恢复备份；原有数据已保留为「\(prev.lastPathComponent)」",
-                    "Backup restored; previous data kept as “\(prev.lastPathComponent)”"
+                    "Backup restored. Previous data was saved as “\(prev.lastPathComponent)”"
                 )
             } else {
                 statusMessage = L10n.t("已恢复备份", "Backup restored")

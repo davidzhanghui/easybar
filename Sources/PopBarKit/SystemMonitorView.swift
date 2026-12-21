@@ -222,7 +222,7 @@ private struct GPUTile: View {
         if !s.gpuName.isEmpty { lines.append(s.gpuName) }
         lines.append(s.hasGPUUtil ? L10n.t("占用率 \(pct(s.gpuPercent))", "Utilization \(pct(s.gpuPercent))")
                                   : L10n.t("本机未提供 GPU 占用率", "GPU utilization unavailable on this Mac"))
-        if s.gpuMem > 0 { lines.append(L10n.t("显存占用 \(bytes(s.gpuMem))", "Memory in use \(bytes(s.gpuMem))")) }
+        if s.gpuMem > 0 { lines.append(L10n.t("显存占用 \(bytes(s.gpuMem))", "GPU memory in use \(bytes(s.gpuMem))")) }
         if s.hasGPUPower { lines.append(L10n.t("GPU 功耗 \(watts(s.gpuWatts))", "GPU power \(watts(s.gpuWatts))")) }
         if s.aneWatts + s.dramWatts > 0 {
             lines.append(String(format: L10n.t("神经网络引擎 %.2fW · 内存 %.2fW", "Neural Engine %.2fW · DRAM %.2fW"),
@@ -280,7 +280,7 @@ private struct BatteryTile: View {
                     BatteryRing(percent: s.batteryHealth)
                 }
                 Text(L10n.t("健康 \(pct(s.batteryHealth)) · \(s.batteryCycles) 循环",
-                            "Health \(pct(s.batteryHealth)) · \(s.batteryCycles) cycles")
+                            "Health \(pct(s.batteryHealth)) · \(L10n.plural(s.batteryCycles, "cycle"))")
                      + (s.batteryTemp > 0 ? " · " + temp(s.batteryTemp) : ""))
                     .font(.system(size: 11))
                     .foregroundStyle(SysTheme.secondary)
@@ -299,7 +299,7 @@ private struct BatteryTile: View {
                     .foregroundStyle(SysTheme.secondary)
                     .padding(.top, 2)
                 if s.topPowerName != "—" {
-                    Text(L10n.t("\(s.topPowerName) CPU 最高", "\(s.topPowerName) highest CPU"))
+                    Text(L10n.t("\(s.topPowerName) CPU 最高", "Top CPU: \(s.topPowerName)"))
                         .font(.system(size: 11))
                         .foregroundStyle(SysTheme.secondary)
                         .lineLimit(1)
@@ -318,17 +318,17 @@ private struct BatteryTile: View {
         }
         if !s.isAC, w >= 0.1 {
             let t = s.timeToEmpty > 0 ? L10n.t(" · 约剩 \(hm(s.timeToEmpty))", " · \(hm(s.timeToEmpty)) left") : ""
-            return L10n.t("放电 ", "Draining ") + watts(w) + t
+            return L10n.t("放电 ", "Discharging ") + watts(w) + t
         }
         if s.isAC, s.adapterWatts > 0 {
             if s.topPowerName != "—" {
                 return L10n.t("适配器 \(s.adapterWatts)W · \(s.topPowerName) CPU 最高",
-                              "\(s.adapterWatts)W adapter · \(s.topPowerName) top CPU")
+                              "\(s.adapterWatts)W adapter · Top CPU: \(s.topPowerName)")
             }
             return L10n.t("适配器 \(s.adapterWatts)W", "\(s.adapterWatts)W adapter")
         }
         if s.topPowerName != "—" {
-            return L10n.t("\(s.topPowerName) CPU 最高", "\(s.topPowerName) highest CPU")
+            return L10n.t("\(s.topPowerName) CPU 最高", "Top CPU: \(s.topPowerName)")
         }
         return L10n.t("正在统计进程 CPU…", "Sampling process CPU…")
     }
@@ -342,16 +342,16 @@ private struct BatteryTile: View {
         }
         if s.hasOfficialBatteryHealth {
             lines.append(L10n.t("最大容量 \(pct(s.batteryHealth))（系统）· 循环 \(s.batteryCycles) 次",
-                                "Max capacity \(pct(s.batteryHealth)) (system) · \(s.batteryCycles) cycles"))
+                                "Maximum capacity \(pct(s.batteryHealth)) (macOS) · \(L10n.plural(s.batteryCycles, "cycle"))"))
             if Int(s.batteryHealthRaw.rounded()) != Int(s.batteryHealth.rounded()) {
                 lines.append(L10n.t("原始容量比 \(pct(s.batteryHealthRaw))（含电池健康管理限容）",
-                                    "Raw capacity ratio \(pct(s.batteryHealthRaw)) (incl. Battery Health Management)"))
+                                    "Raw capacity ratio \(pct(s.batteryHealthRaw)) (including Battery Health Management)"))
             }
         } else {
             lines.append(L10n.t("健康 \(pct(s.batteryHealth)) · 循环 \(s.batteryCycles) 次",
-                                "Health \(pct(s.batteryHealth)) · \(s.batteryCycles) cycles"))
+                                "Health \(pct(s.batteryHealth)) · \(L10n.plural(s.batteryCycles, "cycle"))"))
         }
-        if s.batteryTemp > 0 { lines.append(L10n.t("温度 ", "Temperature ") + String(format: "%.1f°", s.batteryTemp)) }
+        if s.batteryTemp > 0 { lines.append(L10n.t("温度 ", "Temperature ") + String(format: "%.1f°C", s.batteryTemp)) }
         if s.batteryVoltage > 0 {
             lines.append(String(format: L10n.t("电压 %.2fV · 功率 %+.1fW", "Voltage %.2fV · Power %+.1fW"),
                                 s.batteryVoltage, s.batteryWatts))
@@ -360,15 +360,15 @@ private struct BatteryTile: View {
         if s.timeToFull > 0 { lines.append(L10n.t("预计 \(hm(s.timeToFull)) 充满", "Full in \(hm(s.timeToFull))")) }
         if s.adapterWatts > 0 { lines.append(L10n.t("电源适配器 \(s.adapterWatts)W", "Power adapter \(s.adapterWatts)W")) }
         if s.topPowerName != "—" {
-            lines.append(L10n.t("\(s.topPowerName) CPU 最高", "\(s.topPowerName) highest CPU"))
+            lines.append(L10n.t("\(s.topPowerName) CPU 最高", "Top CPU: \(s.topPowerName)"))
         }
         return lines.joined(separator: "\n")
     }
 
     private var state: String {
         if s.isCharging { return L10n.t("充电中", "Charging") }
-        if s.isAC { return s.batteryLevel >= 99 ? L10n.t("已充满", "Full") : L10n.t("电源适配器", "On AC") }
-        return L10n.t("未充电", "On battery")
+        if s.isAC { return s.batteryLevel >= 99 ? L10n.t("已充满", "Full") : L10n.t("电源适配器", "Plugged In") }
+        return L10n.t("未充电", "On Battery")
     }
 }
 
@@ -409,7 +409,7 @@ private struct DiskTile: View {
     private var smartSummary: String? {
         guard s.hasDiskSmart else { return nil }
         return L10n.t("累计写 \(bytes(s.diskBytesWritten)) · 损耗 \(s.diskWearPercent)%",
-                      "TBW \(bytes(s.diskBytesWritten)) · \(s.diskWearPercent)% wear")
+                      "Written \(bytes(s.diskBytesWritten)) · \(s.diskWearPercent)% wear")
     }
 
     private var smartColor: Color {
@@ -438,14 +438,14 @@ private struct DiskTile: View {
             let remaining = max(0, 100 - s.diskWearPercent)
             lines.append(L10n.t("损耗程度 \(s.diskWearPercent)%（剩余寿命 \(remaining)%）· 备用块 \(s.diskAvailableSpare)%",
                                 "Wear \(s.diskWearPercent)% (\(remaining)% life left) · Spare \(s.diskAvailableSpare)%"))
-            var meta = L10n.t("通电 \(s.diskPowerOnHours) 小时", "Power-on \(s.diskPowerOnHours) hrs")
+            var meta = L10n.t("通电 \(s.diskPowerOnHours) 小时", "Power-on \(L10n.plural(Int(s.diskPowerOnHours), "hr"))")
             if s.diskTemp > 0 {
-                meta += L10n.t(" · 温度 \(s.diskTemp)°", " · Temp \(s.diskTemp)°")
+                meta += L10n.t(" · 温度 \(s.diskTemp)°C", " · Temp \(s.diskTemp)°C")
             }
             lines.append(meta)
             if s.diskCriticalWarning != 0 || s.diskMediaErrors > 0 {
                 lines.append(L10n.t("异常告警：警告标记 \(s.diskCriticalWarning) · 介质错误 \(s.diskMediaErrors)",
-                                    "Warning: flag \(s.diskCriticalWarning) · media errors \(s.diskMediaErrors)"))
+                                    "SMART warning: critical flag \(s.diskCriticalWarning) · media errors \(s.diskMediaErrors)"))
             }
         }
         return lines.joined(separator: "\n")
@@ -526,7 +526,7 @@ private struct TempTile: View {
     private var left: String {
         guard !s.fans.isEmpty else { return peak }
         let rpm = s.fans.map { String(format: "%.0f", $0.rpm) }.joined(separator: "/")
-        return L10n.t("风扇 ", "Fan ") + rpm + " rpm"
+        return L10n.t("风扇 ", s.fans.count == 1 ? "Fan " : "Fans ") + rpm + " RPM"
     }
 
     private var right: String {
@@ -545,7 +545,7 @@ private struct TempTile: View {
             }
         }
         if s.systemWatts > 0 { lines.append(L10n.t("整机功耗 ", "System power ") + watts(s.systemWatts)) }
-        if s.dcInWatts > 0 { lines.append(L10n.t("电源输入 ", "DC in ") + watts(s.dcInWatts)) }
+        if s.dcInWatts > 0 { lines.append(L10n.t("电源输入 ", "Power input ") + watts(s.dcInWatts)) }
         return lines.joined(separator: "\n")
     }
 }
@@ -672,7 +672,7 @@ private struct ProcessSection: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 10))
                 .foregroundStyle(SysTheme.secondary)
-            TextField(L10n.t("搜索应用、PID 或路径", "Search app, PID or path"), text: $query)
+            TextField(L10n.t("搜索应用、PID 或路径", "Search app, PID, or path"), text: $query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 11))
                 .onExitCommand { query.isEmpty ? onClose() : (query = "") }   // Esc:先清空,再关闭

@@ -161,7 +161,7 @@ enum PrintCUPS {
                                            "The printer is not accepting jobs (paused or rejecting)"))
         case 0x040b, 0x040c:
             if let u = rsp.unsupported, !u.attrs.isEmpty {
-                return .message(L10n.t("打印机不支持该参数：", "Unsupported option: ") + u.attrs.keys.sorted().joined(separator: "、"))
+                return .message(L10n.t("打印机不支持该参数：", "Unsupported option: ") + u.attrs.keys.sorted().joined(separator: L10n.listSeparator))
             }
             return .status(rsp.status, rsp.statusMessage)
         default: return .status(rsp.status, rsp.statusMessage)
@@ -244,8 +244,8 @@ enum PrintCUPS {
 
     static func pause(_ printer: String) -> PrintError? {
         if printerOp(IPP_OP_PAUSE_PRINTER, printer,
-                     extra: [op("printer-state-message", .text(L10n.t("由 PopBar 暂停", "Paused by PopBar")))]) == nil { return nil }
-        return cli("/usr/sbin/cupsdisable", ["-r", "PopBar", printer])
+                     extra: [op("printer-state-message", .text(L10n.t("由 EasyBar 暂停", "Paused by EasyBar")))]) == nil { return nil }
+        return cli("/usr/sbin/cupsdisable", ["-r", "EasyBar", printer])
     }
 
     static func resume(_ printer: String) -> PrintError? {

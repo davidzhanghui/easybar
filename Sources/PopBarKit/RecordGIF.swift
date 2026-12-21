@@ -14,8 +14,8 @@ enum GIFError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .noVideo: return L10n.t("文件里没有可导出的视频轨", "No video track to export")
-        case .cancelled: return L10n.t("已取消", "Cancelled")
-        case .writeFailed: return L10n.t("GIF 写入失败", "Failed to write GIF")
+        case .cancelled: return L10n.t("已取消", "Canceled")
+        case .writeFailed: return L10n.t("GIF 写入失败", "Failed to save GIF")
         }
     }
 }

@@ -262,17 +262,17 @@ extension ProcessText {
         if hasPlist, let label {
             return SourceInfo(kind: .launchdLabel,
                               summary: L10n.t("launchd 通过 \(label) 启动或维持这个进程。",
-                                              "launchd starts or keeps this process alive through \(label)."),
+                                              "Started or kept alive by launchd via \(label)."),
                               compact: L10n.t("由系统后台服务管理", "Managed by launchd"))
         }
         if parent?.pid == 1 {
             return SourceInfo(kind: .launchd,
-                              summary: L10n.t("由系统后台服务管理。", "Managed by the system background service (launchd)."),
+                              summary: L10n.t("由系统后台服务管理。", "Managed by launchd (macOS service manager)."),
                               compact: L10n.t("由系统后台服务管理", "Managed by launchd"))
         }
         if ancestors.contains(where: { $0.name == "sshd" || $0.name.hasPrefix("sshd-") }) {
             return SourceInfo(kind: .ssh,
-                              summary: L10n.t("通过 SSH 远程登录启动。", "Started from a remote SSH login."),
+                              summary: L10n.t("通过 SSH 远程登录启动。", "Started via a remote SSH session."),
                               compact: L10n.t("SSH 远程登录", "SSH login"))
         }
         if let si = ancestors.lastIndex(where: { shellNames.contains($0.name) }) {
@@ -284,10 +284,15 @@ extension ProcessText {
                 if n.pid != 1, !wrapperNames.contains(n.name) { term = n; break }
                 j -= 1
             }
-            let tname = term.map { $0.appName ?? $0.name } ?? L10n.t("终端", "a terminal")
+            if let term {
+                let tname = term.appName ?? term.name
+                return SourceInfo(kind: .shell,
+                                  summary: L10n.t("由终端 \(tname) 启动。", "Started from \(tname)."),
+                                  compact: L10n.t("由 \(tname) 启动", "Started from \(tname)"))
+            }
             return SourceInfo(kind: .shell,
-                              summary: L10n.t("由终端 \(tname) 启动。", "Started from the terminal \(tname)."),
-                              compact: L10n.t("由 \(tname) 启动", "Started by \(tname)"))
+                              summary: L10n.t("由终端启动。", "Started from a terminal."),
+                              compact: L10n.t("由终端启动", "Started from a terminal"))
         }
         if let parent {
             let pname = parent.appName ?? parent.name
@@ -297,7 +302,7 @@ extension ProcessText {
         }
         return SourceInfo(kind: .unknown,
                           summary: L10n.t("没能确认明确来源，可能是进程已脱离父进程，或受系统权限限制。",
-                                          "No clear source could be confirmed: the process may have detached from its parent, or system permissions limit what can be read."),
+                                          "Couldn’t confirm the launch source. The process may have detached from its parent, or system permissions may restrict inspection."),
                           compact: L10n.t("来源未知", "Unknown source"))
     }
 
@@ -315,7 +320,7 @@ extension ProcessText {
                            "\(a.appName ?? a.name) (PID \(a.pid)) in the launch chain"),
                     a.appName ?? a.name)
         }
-        return (.possible, group.exePath ?? L10n.t("无", "none"), nil)
+        return (.possible, group.exePath ?? L10n.t("无", "None"), nil)
     }
 }
 
@@ -443,20 +448,20 @@ enum ProcessInspector {
         // 警告
         if let b = mainBSD {
             if b.pbi_uid == 0 { d.warnings.append(L10n.t("进程正在以 root 身份运行。", "The process is running as root.")) }
-            if b.pbi_status == 4 { d.warnings.append(L10n.t("进程已暂停。", "The process is stopped.")) }
-            if b.pbi_status == 5 { d.warnings.append(L10n.t("进程已是僵尸状态，无法自行退出。", "The process is a zombie and cannot exit by itself.")) }
+            if b.pbi_status == 4 { d.warnings.append(L10n.t("进程已暂停。", "The process is suspended.")) }
+            if b.pbi_status == 5 { d.warnings.append(L10n.t("进程已是僵尸状态，无法自行退出。", "This is a zombie process waiting for its parent to reap it.")) }
         }
         if d.publicPortPIDs.count > 0 { d.warnings.append(L10n.t("进程正在监听公开网络接口。", "The process is listening on a public network interface.")) }
         if d.preventsSleep { d.warnings.append(L10n.t("进程正在阻止系统睡眠。", "The process is preventing system sleep.")) }
-        if dyld { d.warnings.append(L10n.t("进程设置了 DYLD 调试或注入变量。", "The process sets DYLD debug or injection variables.")) }
+        if dyld { d.warnings.append(L10n.t("进程设置了 DYLD 调试或注入变量。", "This process has DYLD debug or injection environment variables set.")) }
         if let p = d.rawPath, !FileManager.default.fileExists(atPath: p) {
-            d.warnings.append(L10n.t("程序文件在运行中被替换，通常是更新造成的。", "The program file was replaced while running, usually by an update."))
+            d.warnings.append(L10n.t("程序文件在运行中被替换，通常是更新造成的。", "The executable was replaced while this process was running, usually due to an update."))
         }
         if let s = d.started, Date().timeIntervalSince(s) > 90 * 86400 {
             d.warnings.append(L10n.t("进程已连续运行超过 90 天。", "The process has been running for over 90 days."))
         }
         if d.source.kind == .unknown {
-            d.warnings.append(L10n.t("没有识别到明确的启动来源或管理器。", "No clear launch source or manager was identified."))
+            d.warnings.append(L10n.t("没有识别到明确的启动来源或管理器。", "Couldn’t identify a launch source or service manager."))
         }
         return d
     }

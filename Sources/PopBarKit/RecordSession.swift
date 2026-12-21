@@ -175,8 +175,8 @@ enum MicPermission {
         a.messageText = L10n.t("需要「麦克风」权限", "Microphone Permission Required")
         a.informativeText = L10n.t(
             "录屏带麦克风需要麦克风权限。\n请在 系统设置 → 隐私与安全性 → 麦克风 中允许 EasyBar。",
-            "Recording with microphone needs microphone access.\nPlease allow EasyBar in System Settings → Privacy & Security → Microphone.")
-        a.addButton(withTitle: L10n.t("打开设置", "Open Settings"))
+            "Microphone access is required to record microphone audio.\nAllow EasyBar in System Settings → Privacy & Security → Microphone.")
+        a.addButton(withTitle: L10n.t("打开系统设置", "Open System Settings"))
         a.addButton(withTitle: L10n.t("取消", "Cancel"))
         NSApp.activateForUI()
         if a.runModal() == .alertFirstButtonReturn,
@@ -356,7 +356,7 @@ enum RecordNotify {
     static func saved(_ url: URL, duration: TimeInterval, interrupted: Bool, title: String? = nil) {
         let size = RecordUtil.fileSize(url)
         let detail = "\(RecordUtil.durationText(duration)) · \(RecordUtil.byteText(size))"
-        let titleText = title ?? (interrupted ? L10n.t("录制已中断，已保存", "Recording interrupted, saved")
+        let titleText = title ?? (interrupted ? L10n.t("录制已中断，已保存", "Recording interrupted — partial video saved")
                                              : L10n.t("录屏已保存", "Recording saved"))
         prepare()
         let wait = captureEndedAt.map { postCaptureDelay - Date().timeIntervalSince($0) } ?? 0
@@ -432,7 +432,7 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
             if !FileManager.default.fileExists(atPath: url.path) {
                 Task { @MainActor in
                     NSSound.beep()
-                    FloatingBarController.shared.showResult(L10n.t("文件不存在或已被移动", "File not found or was moved"))
+                    FloatingBarController.shared.showResult(L10n.t("文件不存在或已被移动", "File not found or has been moved"))
                 }
             } else {
                 switch action {
@@ -469,7 +469,7 @@ enum RecordStartError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .targetWindowClosed:
-            return L10n.t("目标窗口已关闭或不可用，请重新选择录屏区域", "Target window was closed or unavailable; please select again")
+            return L10n.t("目标窗口已关闭或不可用，请重新选择录屏区域", "The target window is closed or unavailable. Please select a recording area again.")
         }
     }
 }
@@ -1177,7 +1177,7 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
             NSSound.beep()
             let fallbackTarget = temp ?? dest ?? URL(fileURLWithPath: NSHomeDirectory())
             RecordNotify.fallback(fallbackTarget,
-                                  text: L10n.t("录屏合并或写入失败，原始片段已保留", "Failed to save recording; raw segments were preserved"))
+                                  text: L10n.t("录屏合并或写入失败，原始片段已保留", "Couldn’t save recording. Original segments were kept."))
             return
         }
 
@@ -1512,7 +1512,7 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
         }
         Task { @MainActor in
             RecordNotify.fallback(URL(fileURLWithPath: NSHomeDirectory()),
-                                  text: L10n.t("录屏保存目录不可用，已改存到桌面", "Recording folder unavailable; saved to Desktop"))
+                                  text: L10n.t("录屏保存目录不可用，已改存到桌面", "Recording folder unavailable; saving to Desktop instead"))
         }
         return fm.homeDirectoryForCurrentUser.appendingPathComponent("Desktop", isDirectory: true)
     }
@@ -1527,7 +1527,7 @@ final class RecordSession: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
             let a = NSAlert()
             a.messageText = L10n.t("磁盘空间不足", "Low Disk Space")
             a.informativeText = String(
-                format: L10n.t("剩余约 %@,录制可能提前中断。", "About %@ free; recording may stop early."),
+                format: L10n.t("剩余约 %@，录制可能提前中断。", "Only about %@ of disk space is available. Recording may stop early."),
                 RecordUtil.byteText(free))
             a.addButton(withTitle: L10n.t("继续", "Continue"))
             a.addButton(withTitle: L10n.t("取消", "Cancel"))

@@ -13,9 +13,9 @@ enum RecordExportError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .sourceMissing: return L10n.t("源文件不存在或已被移动", "Source file is missing or was moved")
+        case .sourceMissing: return L10n.t("源文件不存在或已被移动", "Source file not found or has been moved")
         case .noVideo: return L10n.t("文件里没有可导出的视频轨", "No video track to export")
-        case .cancelled: return L10n.t("已取消", "Cancelled")
+        case .cancelled: return L10n.t("已取消", "Canceled")
         case .writeFailed(let s): return s.isEmpty ? L10n.t("导出失败", "Export failed") : s
         }
     }
@@ -111,13 +111,13 @@ enum RecordExportUtil {
             return .invalid(L10n.t("开始时间不能小于 0", "Start time cannot be negative"))
         }
         if start >= duration {
-            return .invalid(L10n.t("开始时间必须小于视频总长", "Start time must be less than video duration"))
+            return .invalid(L10n.t("开始时间必须小于视频总长", "Start time must be less than the video duration"))
         }
         if end <= start {
-            return .invalid(L10n.t("结束时间必须大于开始时间", "End time must be greater than start time"))
+            return .invalid(L10n.t("结束时间必须大于开始时间", "End time must be after start time"))
         }
         if end > duration + 0.05 {
-            return .invalid(L10n.t("结束时间超出视频总长", "End time exceeds video duration"))
+            return .invalid(L10n.t("结束时间超出视频总长", "End time exceeds the video duration"))
         }
         return .valid(start: start, end: min(end, duration))
     }

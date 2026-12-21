@@ -18,7 +18,7 @@ struct MediaSettings: View {
 
     /// 重新枚举麦克风 / 摄像头（插拔设备后列表才会更新）
     private func refreshDevices() {
-        let def = ("", L10n.t("系统默认", "System default"))
+        let def = ("", L10n.t("系统默认", "System Default"))
         mics = [def] + MicPermission.devices().map { ($0.id, $0.name) }
         cameras = [def] + CameraPermission.devices().map { ($0.id, $0.name) }
     }
@@ -45,7 +45,7 @@ struct MediaSettings: View {
                 DSToggle(isOn: e.bind(\.snap.showMagnifier))
             }
             DSDivider()
-            DSSettingRow(L10n.t("截图历史", "History"), subtitle: L10n.t("保存在本机 Application Support/EasyBar/Snaps", "Kept in Application Support/EasyBar/Snaps")) {
+            DSSettingRow(L10n.t("截图历史", "History"), subtitle: L10n.t("保存在本机 Application Support/EasyBar/Snaps", "Saved in Application Support/EasyBar/Snaps")) {
                 HStack(spacing: 8) {
                     if e.c.snap.history.enabled { DSNumberField(value: e.bind(\.snap.history.limit), range: 1...200, suffix: L10n.t("张", "")) }
                     DSToggle(isOn: e.bind(\.snap.history.enabled))
@@ -58,7 +58,7 @@ struct MediaSettings: View {
                 DSSegmented(selection: e.bind(\.snap.record.fps), options: [(30, "30"), (60, "60")])
             }
             DSDivider()
-            DSSettingRow(L10n.t("清晰度", "Scale"), subtitle: L10n.t("2x 为 Retina 原生像素，录制中修改将于下次生效", "2x keeps Retina pixels; changes apply to the next recording")) {
+            DSSettingRow(L10n.t("清晰度", "Scale"), subtitle: L10n.t("2x 为 Retina 原生像素，录制中修改将于下次生效", "2x captures native Retina resolution; changes apply to the next recording")) {
                 DSSegmented(selection: e.bind(\.snap.record.scale), options: [(1, "1x"), (2, "2x")])
             }
             DSDivider()
@@ -102,15 +102,15 @@ struct MediaSettings: View {
                 DSNumberField(value: e.bind(\.snap.record.maxDuration), range: 0...7200, suffix: L10n.t("秒", "s"))
             }
             DSDivider()
-            DSSettingRow(L10n.t("倒计时", "Countdown"), subtitle: L10n.t("确认选区后先倒数，留出切换窗口的时间", "Time to switch windows before recording")) {
-                DSSegmented(selection: e.bind(\.snap.record.countdown), options: [(0, "0"), (3, "3"), (5, "5"), (10, "10")])
+            DSSettingRow(L10n.t("倒计时", "Countdown"), subtitle: L10n.t("确认选区后先倒数，留出切换窗口的时间", "Delay (in seconds) before recording starts so you can switch windows")) {
+                DSSegmented(selection: e.bind(\.snap.record.countdown), options: [(0, L10n.t("关", "Off")), (3, "3s"), (5, "5s"), (10, "10s")])
             }
             DSDivider()
             DSSettingRow(L10n.t("窗口跟随", "Follow Window"), subtitle: L10n.t("录制窗口时，窗口移动后选区跟着走", "Region follows the window when it moves")) {
                 DSToggle(isOn: e.bind(\.snap.record.windowFollow))
             }
             DSDivider()
-            DSSettingRow(L10n.t("录完复制到剪贴板", "Copy on Finish")) { DSToggle(isOn: e.bind(\.snap.record.copyToClipboard)) }
+            DSSettingRow(L10n.t("录完复制到剪贴板", "Copy After Recording")) { DSToggle(isOn: e.bind(\.snap.record.copyToClipboard)) }
             DSDivider()
             HStack {
                 Spacer()
@@ -137,7 +137,7 @@ struct MediaSettings: View {
                 DSToggle(isOn: e.bind(\.snap.record.click.recordClicks))
             }
             DSDivider()
-            DSSettingRow(L10n.t("点击涟漪", "Click Ripple"), subtitle: L10n.t("导出时在每次点击处画扩散圆环", "Draw a ring at each click on export")) {
+            DSSettingRow(L10n.t("点击涟漪", "Click Ripple"), subtitle: L10n.t("导出时在每次点击处画扩散圆环", "Draw an expanding ring at each click on export")) {
                 DSToggle(isOn: e.bind(\.snap.record.click.enabled))
             }
             if e.c.snap.record.click.enabled {
@@ -153,7 +153,7 @@ struct MediaSettings: View {
                 }
             }
             DSDivider()
-            DSSettingRow(L10n.t("摄像头画中画", "Camera PiP"), subtitle: L10n.t("录制时显示预览窗，导出时叠加到成品上", "Preview while recording; composited on export")) {
+            DSSettingRow(L10n.t("摄像头画中画", "Camera PiP"), subtitle: L10n.t("录制时显示预览窗，导出时叠加到成品上", "Shows a preview while recording and composites it on export")) {
                 DSToggle(isOn: Binding(get: { e.c.snap.record.camera.enabled }, set: { v in
                     Task { @MainActor in
                         if v, !(await CameraPermission.ensure()) { return }
@@ -171,7 +171,7 @@ struct MediaSettings: View {
                 }
                 DSDivider()
                 DSSettingRow(L10n.t("位置", "Position")) {
-                    DSSegmented(selection: e.bind(\.snap.record.camera.position), options: corners)
+                    DSMenuPicker(selection: e.bind(\.snap.record.camera.position), options: corners, width: 150)
                 }
                 DSDivider()
                 DSSettingRow(L10n.t("大小", "Size")) {
@@ -198,7 +198,7 @@ struct MediaSettings: View {
                 }
                 DSDivider()
                 DSSettingRow(L10n.t("位置", "Position")) {
-                    DSSegmented(selection: e.bind(\.snap.record.watermark.position), options: corners)
+                    DSMenuPicker(selection: e.bind(\.snap.record.watermark.position), options: corners, width: 150)
                 }
                 DSDivider()
                 DSSettingRow(L10n.t("不透明度", "Opacity")) {
@@ -253,8 +253,8 @@ struct MediaSettings: View {
     }
 
     private var corners: [(String, String)] {
-        [("bottomRight", L10n.t("右下", "BR")), ("bottomLeft", L10n.t("左下", "BL")),
-         ("topRight", L10n.t("右上", "TR")), ("topLeft", L10n.t("左上", "TL"))]
+        [("bottomRight", L10n.t("右下", "Bottom Right")), ("bottomLeft", L10n.t("左下", "Bottom Left")),
+         ("topRight", L10n.t("右上", "Top Right")), ("topLeft", L10n.t("左上", "Top Left"))]
     }
 
     private func stopMicTest() {

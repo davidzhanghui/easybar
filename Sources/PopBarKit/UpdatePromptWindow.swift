@@ -94,7 +94,7 @@ private struct UpdatePromptView: View {
                         .foregroundStyle(DS.text)
                     Text(L10n.t(
                         "EasyBar \(release.version) 已下载完毕并可以使用（当前 \(cur)）。要立刻安装并重启 EasyBar 吗？",
-                        "EasyBar \(release.version) has been downloaded and verified (current \(cur)). Install and relaunch now?"
+                        "EasyBar \(release.version) has been downloaded and verified (currently \(cur)). Install and relaunch now?"
                     ))
                     .font(DS.font(13))
                     .foregroundStyle(DS.text2)
@@ -178,7 +178,7 @@ private struct UpdatePromptView: View {
                 Spacer()
                 DSButton(
                     updater.installOnQuitArmed
-                        ? L10n.t("已安排退出时安装", "Scheduled for Quit")
+                        ? L10n.t("已安排退出时安装", "Will Install on Quit")
                         : L10n.t("退出应用时安装", "Install on Quit"),
                     kind: .secondary
                 ) {

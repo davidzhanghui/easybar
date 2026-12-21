@@ -78,7 +78,7 @@ struct AgentPage: View {
                 .padding(.horizontal, 10)
                 .frame(height: 30)
             } else {
-                DSButton(L10n.t("检查更新", "Check Updates"), icon: "refresh-cw", kind: .secondary, iconSpacing: 5) {
+                DSButton(L10n.t("检查更新", "Check for Updates"), icon: "refresh-cw", kind: .secondary, iconSpacing: 5) {
                     model.refreshAll(checkRemote: true, triggerAutoUpdate: model.autoUpdate)
                 }
                 .disabled(model.isAnyUpdating)
@@ -151,7 +151,7 @@ struct AgentPage: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         DSSegmented(selection: $processFilter, options: filterOptions)
                     }
-                    DSSearchField(L10n.t("搜索项目、PID、目录或命令", "Search project, PID, path or command"), text: $query)
+                    DSSearchField(L10n.t("搜索项目、PID、目录或命令", "Search project, PID, path, or command"), text: $query)
                 }
 
                 if model.processes.isEmpty {
@@ -468,7 +468,7 @@ private struct AgentCLIRow: View {
             if !state.installed {
                 DSChip(L10n.t("未安装", "Not Installed"), tone: .neutral)
             } else if state.hasUpdate, let latest = state.latestVersionText {
-                DSChip(L10n.t("可升级", "Update"), tone: .warning, icon: "arrow-up")
+                DSChip(L10n.t("可升级", "Update Available"), tone: .warning, icon: "arrow-up")
                     .dsFastHelp(L10n.t("可升级至 \(latest)", "Update available: \(latest)"))
             } else if state.isUpToDate {
                 DSChip(L10n.t("最新", "Latest"), tone: .success, icon: "check")
@@ -525,7 +525,7 @@ private struct AgentCLIRow: View {
                         .dsFastHelp(L10n.t("安装 \(state.kind.displayName)", "Install \(state.kind.displayName)"))
                 } else if state.hasUpdate {
                     DSButton(L10n.t("立即更新", "Update"), icon: "download", kind: .primary, action: onUpdateOrInstall)
-                        .dsFastHelp(L10n.t("覆盖更新 \(state.kind.displayName) 至最新版本", "Update \(state.kind.displayName) to latest version"))
+                        .dsFastHelp(L10n.t("覆盖更新 \(state.kind.displayName) 至最新版本", "Update \(state.kind.displayName) to the latest version"))
                 } else {
                     DSButton(L10n.t("检查", "Check"), icon: "refresh-cw", kind: .secondary, action: onCheck)
                         .dsFastHelp(L10n.t("检查 \(state.kind.displayName) 是否有新版本", "Check for \(state.kind.displayName) updates"))
@@ -548,7 +548,7 @@ private struct AgentCLIRow: View {
                 .disabled(!canRestart)
 
             // 列 3：在访达中显示
-            DSIconButton("folder-open", help: L10n.t("在访达中显示", "Reveal in Finder"), size: iconSize, action: onRevealBinary)
+            DSIconButton("folder-open", help: L10n.t("在访达中显示", "Show in Finder"), size: iconSize, action: onRevealBinary)
                 .disabled(!state.installed)
 
             // 列 4：复制命令路径
@@ -643,7 +643,7 @@ private struct AgentProcessRow: View {
             HStack(spacing: 14) {
                 metricColumn(label: "CPU", value: String(format: "%.1f%%", item.cpuPercent))
                 metricColumn(label: L10n.t("内存", "RAM"), value: ProcessText.bytes(item.memoryBytes))
-                metricColumn(label: L10n.t("时长", "Up"), value: ProcessText.compactDuration(item.uptimeSeconds))
+                metricColumn(label: L10n.t("时长", "Uptime"), value: ProcessText.compactDuration(item.uptimeSeconds))
             }
 
             HStack(spacing: 4) {
@@ -652,7 +652,9 @@ private struct AgentProcessRow: View {
                 } else {
                     if item.cwd != nil || item.role == .desktopApp {
                         DSIconButton("folder-open",
-                                     help: L10n.t("打开工作区目录", "Open workspace directory"),
+                                     help: item.role == .desktopApp
+                                        ? L10n.t("在访达中显示应用", "Show app in Finder")
+                                        : L10n.t("打开工作区目录", "Open workspace folder"),
                                      size: 26,
                                      action: onRevealCWD)
                     } else {
@@ -667,7 +669,7 @@ private struct AgentProcessRow: View {
                         .disabled(!canRestartDesktop)
 
                     if confirmForce {
-                        DSButton(L10n.t("强杀", "Kill"), icon: "square", kind: .danger) {
+                        DSButton(item.role == .desktopApp ? L10n.t("强制退出", "Force Quit") : L10n.t("强杀", "Force Stop"), icon: "square", kind: .danger) {
                             confirmForce = false
                             onStop(true)
                         }
@@ -679,7 +681,7 @@ private struct AgentProcessRow: View {
                                      tint: DS.danger,
                                      help: item.role == .desktopApp
                                         ? L10n.t("退出桌面应用；再次点击可强制结束", "Quit desktop app; click again to force quit")
-                                        : L10n.t("温和结束进程（SIGTERM）；再次点击可强杀", "Stop process (SIGTERM)"),
+                                        : L10n.t("温和结束进程（SIGTERM）；再次点击可强杀", "Stop process (SIGTERM); click again to force stop"),
                                      size: 26) {
                             onStop(false)
                             confirmForce = true

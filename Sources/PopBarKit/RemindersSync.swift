@@ -4,7 +4,7 @@ import PopBarCore
 import PopBarPlatform
 import PopBarDesign
 
-/// 与系统「提醒事项」「日历」的桥:共用一个 EKEventStore,各自在「PopBar」列表 / 日历里读写。
+/// 与系统「提醒事项」「日历」的桥:共用一个 EKEventStore,各自在「EasyBar」列表 / 日历里读写。
 @MainActor
 enum SystemStore {
     static let store = EKEventStore()
@@ -25,9 +25,9 @@ enum SystemStore {
         }
     }
 
-    /// 「PopBar」列表 / 日历;不存在就建在默认账户(优先 iCloud)下
+    /// 「EasyBar」列表 / 日历;不存在就建在默认账户(优先 iCloud)下
     static func popbarCalendar(_ type: EKEntityType) -> EKCalendar? {
-        let name = "PopBar"
+        let name = "EasyBar"
         if let c = store.calendars(for: type).first(where: { $0.title == name && $0.allowsContentModifications }) {
             return c
         }
@@ -39,7 +39,7 @@ enum SystemStore {
                 ?? store.sources.first else { return nil }
         c.source = source
         do { try store.saveCalendar(c, commit: true) } catch {
-            NSLog("PopBar: 创建「PopBar」日历失败: \(error)")
+            NSLog("EasyBar: 创建「EasyBar」日历失败: \(error)")
             return nil
         }
         return c
@@ -49,14 +49,14 @@ enum SystemStore {
     static func showDenied(_ type: EKEntityType) {
         let reminders = type == .reminder
         let a = NSAlert()
-        a.messageText = reminders ? L10n.t("没有「提醒事项」权限", "Reminders access denied")
-                                  : L10n.t("没有「日历」权限", "Calendar access denied")
+        a.messageText = reminders ? L10n.t("没有「提醒事项」权限", "Reminders Access Required")
+                                  : L10n.t("没有「日历」权限", "Calendar Access Required")
         a.informativeText = reminders
-            ? L10n.t("请在 系统设置 → 隐私与安全性 → 提醒事项 中允许 PopBar,然后重新打开这个开关。",
-                     "Allow PopBar in System Settings → Privacy & Security → Reminders, then turn this on again.")
-            : L10n.t("请在 系统设置 → 隐私与安全性 → 日历 中允许 PopBar,然后重新打开这个开关。",
-                     "Allow PopBar in System Settings → Privacy & Security → Calendars, then turn this on again.")
-        a.addButton(withTitle: L10n.t("打开设置", "Open Settings"))
+            ? L10n.t("请在 系统设置 → 隐私与安全性 → 提醒事项 中允许 EasyBar，然后重新打开这个开关。",
+                     "Allow EasyBar in System Settings → Privacy & Security → Reminders, then turn this option back on.")
+            : L10n.t("请在 系统设置 → 隐私与安全性 → 日历 中允许 EasyBar，然后重新打开这个开关。",
+                     "Allow EasyBar in System Settings → Privacy & Security → Calendars, then turn this option back on.")
+        a.addButton(withTitle: L10n.t("打开系统设置", "Open System Settings"))
         a.addButton(withTitle: L10n.t("取消", "Cancel"))
         NSApp.activateForUI()
         if a.runModal() == .alertFirstButtonReturn,
@@ -66,7 +66,7 @@ enum SystemStore {
     }
 }
 
-/// 今日待办 ⇄ 提醒事项「PopBar」列表的双向同步。
+/// 今日待办 ⇄ 提醒事项「EasyBar」列表的双向同步。
 /// 对账规则在 ReminderSync.plan(纯逻辑,有单测);这里只负责取快照、执行动作、落盘。
 @MainActor
 final class RemindersSync {

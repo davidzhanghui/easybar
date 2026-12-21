@@ -135,7 +135,7 @@ for path in ["/root/vless-client.txt", "/root/xray-client.txt"]:
         parsed = urlparse(url)
         name = unquote(parsed.fragment).strip()
         if not name:
-            name = f"自动 {parsed.port}" if parsed.port else "自动"
+            name = f"__AUTO__:{parsed.port}" if parsed.port else "__AUTO__"
         items.append({"name": name, "url": url})
 
 if not items:
@@ -209,7 +209,7 @@ if not items:
                     if sid:
                         q.append(("sid", str(sid)))
                     q += [("type", "tcp"), ("headerType", "none")]
-                    name = f"自动 {port}"
+                    name = f"__AUTO__:{port}"
                     url = f"vless://{uid}@__HOST__:{port}?{urlencode(q)}#{quote(name)}"
                     items.append({"name": name, "url": url})
 
@@ -242,7 +242,7 @@ printf 'OK=1\n'
             return .offline(host, error: reason)
         }
         guard let remote = VPSRemoteParser.parse(out.text) else {
-            return .offline(host, error: L10n.t("远程输出无法解析", "Could not parse the remote output"))
+            return .offline(host, error: L10n.t("远程输出无法解析", "Couldn’t parse the remote output"))
         }
 
         let dest = await destination
@@ -360,7 +360,7 @@ enum VPSXrayTester {
     static func run(_ endpoint: VLESSEndpoint) async -> VLESSCheck {
         switch await startSession(endpoint) {
         case .failure(.noBinary):
-            return .skipped(L10n.t("未找到本地 xray，只检查了端口", "Local xray not found; checked the port only"),
+            return .skipped(L10n.t("未找到本地 xray，只检查了端口", "Local xray not found; checked TCP port only"),
                             endpoint: endpoint.display)
         case .failure(.failed(let message)):
             return VLESSCheck(state: .failed, latencyMs: nil, message: message, endpoint: endpoint.display)
@@ -424,10 +424,10 @@ enum VPSXrayTester {
     private static func startSession(_ endpoint: VLESSEndpoint) async -> Result<XraySession, XrayStartError> {
         guard let binary = findBinary() else { return .failure(.noBinary) }
         guard let port = freePort() else {
-            return .failure(.failed(L10n.t("无法分配本地测试端口", "Could not allocate a local test port")))
+            return .failure(.failed(L10n.t("无法分配本地测试端口", "Couldn’t allocate a local test port")))
         }
         let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("PopBarVPS-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("EasyBarVPS-\(UUID().uuidString)", isDirectory: true)
         let config = dir.appendingPathComponent("config.json")
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -438,17 +438,17 @@ enum VPSXrayTester {
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: config.path)
         } catch {
             try? FileManager.default.removeItem(at: dir)
-            return .failure(.failed(L10n.t("无法写入临时配置", "Could not write the temporary config")))
+            return .failure(.failed(L10n.t("无法写入临时配置", "Couldn’t write the temporary config")))
         }
         let spawned = Shell.spawnDetached(binary, ["run", "-c", config.path])
         guard case .success(let pid) = spawned else {
             try? FileManager.default.removeItem(at: dir)
-            return .failure(.failed(L10n.t("本地 xray 启动失败", "Could not start local xray")))
+            return .failure(.failed(L10n.t("本地 xray 启动失败", "Couldn’t start local xray")))
         }
         guard await waitForPort(port) else {
             stop(pid)
             try? FileManager.default.removeItem(at: dir)
-            return .failure(.failed(L10n.t("本地 xray 未就绪", "Local xray did not become ready")))
+            return .failure(.failed(L10n.t("本地 xray 未就绪", "Timed out waiting for local xray to start")))
         }
         return .success(XraySession(pid: pid, port: port, dir: dir))
     }

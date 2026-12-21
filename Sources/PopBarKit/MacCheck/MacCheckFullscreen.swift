@@ -291,11 +291,11 @@ final class MCKeyboardEngine: ObservableObject {
             .init(L10n.t("已测按键", "Keys Tested"), "\(tested.count) / \(total)"),
         ]
         if !manualConfirmed.isEmpty {
-            let names = MCKeyboardLayout.allKeys.filter { manualConfirmed.contains($0.code) }.map(\.label).joined(separator: "、")
+            let names = MCKeyboardLayout.allKeys.filter { manualConfirmed.contains($0.code) }.map(\.label).joined(separator: L10n.listSeparator)
             details.append(.init(L10n.t("手动确认", "Manual Confirm"), names))
         }
         if !stuck.isEmpty {
-            let names = MCKeyboardLayout.allKeys.filter { stuck.contains($0.code) }.map(\.label).joined(separator: "、")
+            let names = MCKeyboardLayout.allKeys.filter { stuck.contains($0.code) }.map(\.label).joined(separator: L10n.listSeparator)
             details.append(.init(L10n.t("疑似卡键", "Suspected Stuck Keys"), names))
             return MCCheckItem(
                 id: MCInteractiveKind.keyboard.resultID,
@@ -339,7 +339,7 @@ struct MCKeyboardTestView: View {
             VStack(spacing: 24) {
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(L10n.t("全屏键盘逐键测试", "Fullscreen Keyboard Test"))
+                        Text(L10n.t("全屏键盘逐键测试", "Full-Screen Keyboard Test"))
                             .font(.system(size: 22, weight: .bold))
                             .foregroundStyle(.white)
                         Text(L10n.t("依次按下每个按键进行点亮；若系统快捷键占用了某键，可直接鼠标点击该键位手动确认；长按 Esc 1 秒以上可快速结束",
@@ -559,7 +559,7 @@ struct MCScreenTestView: View {
             .init(L10n.t("已浏览测试画面", "Patterns Viewed"), "\(visited.count) / \(total)"),
         ]
         if !flaggedTitles.isEmpty {
-            details.append(.init(L10n.t("标记异常画面", "Flagged Patterns"), flaggedTitles.joined(separator: "；")))
+            details.append(.init(L10n.t("标记异常画面", "Flagged Patterns"), flaggedTitles.joined(separator: L10n.semicolonSeparator)))
             onFinish(MCCheckItem(
                 id: MCInteractiveKind.screen.resultID,
                 category: .interactive,

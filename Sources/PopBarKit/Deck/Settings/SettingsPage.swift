@@ -10,7 +10,7 @@ enum SettingsGroup: CaseIterable {
 
     var title: String {
         switch self {
-        case .basics: return L10n.t("常规", "General")
+        case .basics: return L10n.t("常规", "Basics")
         case .selection: return L10n.t("划词", "Selection")
         case .features: return L10n.t("功能", "Features")
         }
@@ -33,7 +33,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: return L10n.t("通用", "General")
-        case .selection: return L10n.t("取词", "Selection")
+        case .selection: return L10n.t("取词", "Text Capture")
         case .bar: return L10n.t("浮动条", "Bar")
         case .ai: return L10n.t("翻译与 AI", "Translate & AI")
         case .hotkeys: return L10n.t("快捷键", "Shortcuts")
@@ -42,7 +42,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .extensions: return L10n.t("扩展", "Extensions")
         case .modules: return L10n.t("模块", "Modules")
         case .today: return L10n.t("待办", "To-Do")
-        case .media: return L10n.t("截屏与录屏", "Capture")
+        case .media: return L10n.t("截屏与录屏", "Screen Capture")
         case .about: return L10n.t("关于", "About")
         }
     }
@@ -50,22 +50,22 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     /// 页头副标题：一句话说明这一页管什么
     var summary: String {
         switch self {
-        case .general: return L10n.t("语言、外观、启动方式、数据备份与配置文件", "Language, appearance, launch, backups and the config file")
+        case .general: return L10n.t("语言、外观、启动方式、数据备份与配置文件", "Language, appearance, startup, backups, and configuration file")
         case .selection: return L10n.t("选中文字后，浮动条何时、如何弹出", "When and how the bar appears after you select text")
-        case .bar: return L10n.t("浮动条上的按钮、搜索引擎与朗读", "Buttons on the bar, search engine and speech")
-        case .ai: return L10n.t("翻译语言、请求参数与翻译服务", "Languages, request options and translation services")
+        case .bar: return L10n.t("浮动条上的按钮、搜索引擎与朗读", "Bar buttons, search engine, and speech")
+        case .ai: return L10n.t("翻译语言、请求参数与翻译服务", "Languages, request options, and translation services")
         case .hotkeys: return L10n.t("点击组合后直接按下新快捷键；Esc 取消，⌫ 清除。录制时全局快捷键会暂停",
-                                     "Click a shortcut and press new keys; Esc cancels, ⌫ clears. Global shortcuts pause while recording")
-        case .privacy: return L10n.t("敏感内容守卫、剪贴板记录与使用统计", "Sensitive content guard, clipboard history and usage stats")
+                                     "Click a shortcut and press a new key combination (Esc to cancel, ⌫ to clear). Global shortcuts pause while recording.")
+        case .privacy: return L10n.t("敏感内容守卫、剪贴板记录与使用统计", "Sensitive content guard, clipboard history, and usage stats")
         case .apps: return L10n.t("给特定 App 关掉划词、只保留快捷键，或只显示指定按钮",
-                                  "Turn selection off for specific apps, keep only the shortcut, or show chosen buttons")
+                                  "Turn off text selection for specific apps, require a shortcut, or show custom buttons")
         case .extensions: return L10n.t("出现在浮动条「更多」面板里的自定义动作：打开网址、运行脚本或快捷指令",
-                                        "Custom actions in the bar's More panel: open a URL, run a script or a Shortcut")
+                                        "Custom actions in the bar’s More panel: open a URL, run a script, or run a Shortcut")
         case .modules: return L10n.t("关闭的模块不出现在侧栏、浮动条和菜单里，快捷键不注册，也不在后台运行",
-                                     "Disabled modules leave the sidebar, bar and menu; their shortcuts and background work stop")
-        case .today: return L10n.t("待办的存放位置、系统同步与番茄钟", "Where to-dos live, system sync and Pomodoro")
-        case .media: return L10n.t("截图保存、录屏画面与声音、导出参数", "Screenshot saving, recording video and audio, export options")
-        case .about: return L10n.t("版本信息、软件更新与项目主页", "Version, software updates and project homepage")
+                                     "Disabled modules are hidden from the sidebar, bar, and menu, with their shortcuts and background tasks turned off")
+        case .today: return L10n.t("待办的存放位置、系统同步与番茄钟", "To-do storage, system sync, and Pomodoro timer")
+        case .media: return L10n.t("截图保存、录屏画面与声音、导出参数", "Screenshot saving, video and audio recording, and export options")
+        case .about: return L10n.t("版本信息、软件更新与项目主页", "Version, software updates, and project homepage")
         }
     }
 

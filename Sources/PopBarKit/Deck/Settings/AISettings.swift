@@ -13,17 +13,19 @@ struct AISettings: View {
     @State private var testTone: DSTone = .neutral
     @State private var testTask: Task<Void, Never>?
 
-    static let presets: [LLMProvider] = [
-        LLMProvider(name: "DeepSeek", baseURL: "https://api.deepseek.com/v1", model: "deepseek-chat", apiKey: "", enabled: true),
-        LLMProvider(name: "硅基流动", baseURL: "https://api.siliconflow.cn/v1", model: "deepseek-ai/DeepSeek-V3", apiKey: "", enabled: true),
-        LLMProvider(name: "OpenAI", baseURL: "https://api.openai.com/v1", model: "gpt-4o-mini", apiKey: "", enabled: true),
-        LLMProvider(name: "OpenRouter", baseURL: "https://openrouter.ai/api/v1", model: "openai/gpt-4o-mini", apiKey: "", enabled: true),
-        LLMProvider(name: "Ollama（本地）", baseURL: "http://127.0.0.1:11434/v1", model: "qwen2.5:7b", apiKey: "ollama", enabled: true),
-    ]
+    static var presets: [LLMProvider] {
+        [
+            LLMProvider(name: "DeepSeek", baseURL: "https://api.deepseek.com/v1", model: "deepseek-chat", apiKey: "", enabled: true),
+            LLMProvider(name: L10n.t("硅基流动", "SiliconFlow"), baseURL: "https://api.siliconflow.cn/v1", model: "deepseek-ai/DeepSeek-V3", apiKey: "", enabled: true),
+            LLMProvider(name: "OpenAI", baseURL: "https://api.openai.com/v1", model: "gpt-4o-mini", apiKey: "", enabled: true),
+            LLMProvider(name: "OpenRouter", baseURL: "https://openrouter.ai/api/v1", model: "openai/gpt-4o-mini", apiKey: "", enabled: true),
+            LLMProvider(name: L10n.t("Ollama（本地）", "Ollama (Local)"), baseURL: "http://127.0.0.1:11434/v1", model: "qwen2.5:7b", apiKey: "ollama", enabled: true),
+        ]
+    }
 
-    private let langs = TranslateLanguage.options([("auto", L10n.t("自动", "Auto"))])
-    private let primaryLangs = TranslateLanguage.options([("system", L10n.t("跟随系统", "System"))])
-    private let secondaryLangs = TranslateLanguage.options([("auto", L10n.t("自动", "Auto"))])
+    private var langs: [(String, String)] { TranslateLanguage.options([("auto", L10n.t("自动", "Auto"))]) }
+    private var primaryLangs: [(String, String)] { TranslateLanguage.options([("system", L10n.t("跟随系统", "System"))]) }
+    private var secondaryLangs: [(String, String)] { TranslateLanguage.options([("auto", L10n.t("自动", "Auto"))]) }
 
     /// 当前偏好解析后的实际语言，显示在副标题里
     private var prefs: LanguagePrefs {
@@ -36,17 +38,17 @@ struct AISettings: View {
         DSGroup(L10n.t("语言", "Languages")) {
             DSSettingRow(L10n.t("源语言", "From")) { DSMenuPicker(selection: e.bind(\.sourceLanguage), options: langs) }
             DSDivider()
-            DSSettingRow(L10n.t("目标语言", "To"), subtitle: L10n.t("自动：原文是首选语言时译成第二语言，其余译成首选语言", "Auto: your primary language → second language, everything else → primary")) {
+            DSSettingRow(L10n.t("目标语言", "To"), subtitle: L10n.t("自动：原文是首选语言时译成第二语言，其余译成首选语言", "Auto: translates your primary language to your second language, and everything else to your primary language")) {
                 DSMenuPicker(selection: e.bind(\.targetLanguage), options: langs)
             }
             DSDivider()
             DSSettingRow(L10n.t("首选语言", "Primary Language"),
-                         subtitle: L10n.t("当前：\(TranslateLanguage.title(prefs.primary))", "Now: \(TranslateLanguage.title(prefs.primary))")) {
+                         subtitle: L10n.t("当前：\(TranslateLanguage.title(prefs.primary))", "Current: \(TranslateLanguage.title(prefs.primary))")) {
                 DSMenuPicker(selection: e.bind(\.primaryLanguage), options: primaryLangs)
             }
             DSDivider()
             DSSettingRow(L10n.t("第二语言", "Second Language"),
-                         subtitle: L10n.t("当前：\(TranslateLanguage.title(prefs.secondary))", "Now: \(TranslateLanguage.title(prefs.secondary))")) {
+                         subtitle: L10n.t("当前：\(TranslateLanguage.title(prefs.secondary))", "Current: \(TranslateLanguage.title(prefs.secondary))")) {
                 DSMenuPicker(selection: e.bind(\.secondaryLanguage), options: secondaryLangs)
             }
         }
@@ -56,7 +58,7 @@ struct AISettings: View {
                               range: 5...300, suffix: L10n.t("秒", "s"))
             }
             DSDivider()
-            DSSettingRow(L10n.t("最大字符", "Max Characters"), subtitle: L10n.t("超过的部分不发送", "Anything longer is cut")) {
+            DSSettingRow(L10n.t("最大字符", "Max Characters"), subtitle: L10n.t("超过的部分不发送", "Text beyond this limit is truncated")) {
                 DSNumberField(value: e.bind(\.maxCharacters), range: 100...50_000)
             }
             DSDivider()
@@ -67,13 +69,13 @@ struct AISettings: View {
         DSGroup(L10n.t("显示", "Display")) {
             DSSettingRow(L10n.t("截图 OCR 之后", "After Screenshot OCR")) {
                 DSSegmented(selection: e.bind(\.ocr.after), options: [
-                    (.panel, L10n.t("翻译面板", "Translate")), (.bar, L10n.t("浮动条", "Bar")),
+                    (.panel, L10n.t("翻译面板", "Translation Panel")), (.bar, L10n.t("浮动条", "Floating Bar")),
                 ])
             }
             DSDivider()
             DSSettingRow(L10n.t("面板位置", "Panel Position")) {
                 DSSegmented(selection: e.bind(\.panelPosition), options: [
-                    (.top, L10n.t("选区下方", "Below selection")), (.cursor, L10n.t("鼠标旁", "Near cursor")),
+                    (.top, L10n.t("选区下方", "Below Selection")), (.cursor, L10n.t("鼠标旁", "Near Cursor")),
                 ])
             }
         }
@@ -85,7 +87,7 @@ struct AISettings: View {
                     Button(p.name) { add(p) }
                 }
                 Divider()
-                Button(L10n.t("空白服务", "Blank")) { add(.blank(index: e.c.providers.count + 1)) }
+                Button(L10n.t("空白服务", "Custom Service")) { add(.blank(index: e.c.providers.count + 1)) }
             } label: {
                 HStack(spacing: 4) {
                     Icon("plus", size: 13, color: DS.accent)
@@ -97,7 +99,7 @@ struct AISettings: View {
             .fixedSize()
         }
         if e.c.providers.isEmpty {
-            DSEmptyState(icon: "languages", title: L10n.t("还没有翻译服务", "No translation service yet"),
+            DSEmptyState(icon: "languages", title: L10n.t("还没有翻译服务", "No Translation Services Yet"),
                          message: L10n.t("填一个兼容 OpenAI 接口的服务就能用。API Key 只保存在本机配置文件里。",
                                          "Add any OpenAI-compatible service. The API key stays in your local config file."),
                          actionTitle: L10n.t("添加 DeepSeek", "Add DeepSeek")) { add(Self.presets[0]) }
@@ -145,12 +147,12 @@ struct AISettings: View {
                 promptEditor(Binding(get: { e.c.providers[safe: i]?.systemPrompt ?? "" },
                                      set: { v in e.update { if $0.providers.indices.contains(i) { $0.providers[i].systemPrompt = v.isEmpty ? nil : v } } }),
                              placeholder: L10n.t("留空用默认翻译提示词；可用 {$query.text}、{$query.detectFromLang}、{$query.detectToLang} 等变量",
-                                                 "Empty uses the default; variables: {$query.text}, {$query.detectFromLang}, {$query.detectToLang}"))
+                                                 "Leave blank for the default prompt. Variables: {$query.text}, {$query.detectFromLang}, {$query.detectToLang}"))
             }
             labeled(L10n.t("用户消息模板", "User Template")) {
                 promptEditor(Binding(get: { e.c.providers[safe: i]?.userPrompt ?? "" },
                                      set: { v in e.update { if $0.providers.indices.contains(i) { $0.providers[i].userPrompt = v.isEmpty ? nil : v } } }),
-                             placeholder: L10n.t("留空直接发送原文", "Empty sends the text as is"))
+                             placeholder: L10n.t("留空直接发送原文", "Leave blank to send the source text as is"))
             }
             HStack(spacing: 8) {
                 DSButton(L10n.t("测试连接", "Test"), icon: "zap") { test(i) }
@@ -223,9 +225,9 @@ struct AISettings: View {
                 case .delta(let piece): got += piece
                 case .done:
                     if got.isEmpty {
-                        testText = L10n.t("连接成功，但没有返回内容 · \(ms)ms", "Connected, empty response · \(ms)ms"); testTone = .warning
+                        testText = L10n.t("连接成功，但没有返回内容 · \(ms)ms", "Connected (empty response) · \(ms) ms"); testTone = .warning
                     } else {
-                        testText = L10n.t("连接成功 · \(ms)ms · \(got.prefix(20))", "Connected · \(ms)ms · \(got.prefix(20))"); testTone = .success
+                        testText = L10n.t("连接成功 · \(ms)ms · \(got.prefix(20))", "Connected · \(ms) ms · \(got.prefix(20))"); testTone = .success
                     }
                 case .failure(let message):
                     testText = message; testTone = .danger
@@ -241,7 +243,7 @@ struct AISettings: View {
             return L10n.t("Base URL 需要完整的 http(s) 地址", "Base URL must be a full http(s) URL")
         }
         if p.model.trimmingCharacters(in: .whitespaces).isEmpty { return L10n.t("模型不能为空", "Model is required") }
-        if requireKey && p.apiKey.trimmingCharacters(in: .whitespaces).isEmpty { return L10n.t("API Key 为空", "API key is empty") }
+        if requireKey && p.apiKey.trimmingCharacters(in: .whitespaces).isEmpty { return L10n.t("API Key 为空", "API Key is required") }
         return nil
     }
 }
@@ -263,7 +265,7 @@ struct HotkeySettings: View {
                 if i > 0 { DSDivider() }
                 let issue = item.moduleEnabled ? (preview[b.id] ?? manager.issues[b.id]) : nil
                 DSSettingRow(b.title, subtitle: issue.map { HotkeyManager.describe($0, titles: titles) }
-                             ?? (item.moduleEnabled ? nil : L10n.t("所属模块已关闭", "Module is off")),
+                             ?? (item.moduleEnabled ? nil : L10n.t("所属模块已关闭", "Module is disabled")),
                              subtitleTone: issue == nil ? nil : .danger) {
                     HotkeyRecorder(spec: e.bind((\PopBarConfig.hotkeys).appending(path: b.keyPath)),
                                    recording: Binding(get: { recording == b.id }, set: { recording = $0 ? b.id : nil }),
@@ -290,7 +292,7 @@ struct HotkeyRecorder: View {
         Button {
             recording ? stop() : start()
         } label: {
-            Text(recording ? L10n.t("按下快捷键…", "Press keys…") : (spec.isEmpty ? L10n.t("未设置", "Not set") : KeyCombo.display(spec)))
+            Text(recording ? L10n.t("按下快捷键…", "Press shortcut…") : (spec.isEmpty ? L10n.t("未设置", "Not set") : KeyCombo.display(spec)))
                 .font(DS.font(12, .medium).monospaced())
                 .foregroundStyle(recording ? DS.accent : (conflict ? DS.danger : (spec.isEmpty ? DS.faint : DS.text)))
                 .frame(minWidth: 110)
@@ -355,8 +357,8 @@ struct AppRuleSettings: View {
                     }
                     Spacer()
                     DSMenuPicker(selection: e.bind(\.appRules, i, \.mode), options: [
-                        (.disabled, L10n.t("不弹出", "Off")), (.hotkeyOnly, L10n.t("仅快捷键", "Shortcut only")),
-                        (.custom, L10n.t("自定义按钮", "Custom buttons")),
+                        (.disabled, L10n.t("不弹出", "Off")), (.hotkeyOnly, L10n.t("仅快捷键", "Shortcut Only")),
+                        (.custom, L10n.t("自定义按钮", "Custom Buttons")),
                     ], width: 130)
                     if rule.mode == .custom {
                         DSIconButton("pencil", help: L10n.t("选择按钮", "Choose buttons"), size: 26) {
@@ -488,7 +490,7 @@ struct ExtensionSettings: View {
                     DSSegmented(selection: e.bind(\.extensions, i, \.output), options: ExtensionOutput.allCases.map { ($0, $0.title) })
                 }
             }
-            row(L10n.t("匹配", "Match")) { DSField(L10n.t("正则；留空表示总是显示", "Regex; empty means always"), text: e.bind(\.extensions, i, \.match)) }
+            row(L10n.t("匹配", "Match")) { DSField(L10n.t("正则；留空表示总是显示", "Regular expression (leave blank to always show)"), text: e.bind(\.extensions, i, \.match)) }
             row(L10n.t("图标", "Icon")) {
                 FlowRow(spacing: 6) {
                     ForEach(Extensions.iconChoices, id: \.self) { name in

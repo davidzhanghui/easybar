@@ -148,13 +148,13 @@ enum ActionRegistry {
                     icon: "braces",
                     menu: { c in
                         ContextMenu.build([
-                            ContextMenu.Item(L10n.t("格式化 → 复制", "Pretty → Copy"), "copy") {
+                            ContextMenu.Item(L10n.t("格式化 → 复制", "Format → Copy"), "copy") {
                                 if let s = jsonPretty(c.text) { PasteboardGuard.write(s) }
                             },
                             ContextMenu.Item(L10n.t("压缩 → 复制", "Minify → Copy"), "minus") {
                                 if let s = jsonMinified(c.text) { PasteboardGuard.write(s) }
                             },
-                            ContextMenu.Item(L10n.t("格式化 → 替换原文", "Pretty → Replace"), "replace") {
+                            ContextMenu.Item(L10n.t("格式化 → 替换原文", "Format → Replace"), "replace") {
                                 if let s = jsonPretty(c.text) { TextReplacer.replaceInline(s) }
                             },
                             ContextMenu.Item(L10n.t("压缩 → 替换原文", "Minify → Replace"), "replace") {
@@ -213,7 +213,7 @@ enum ActionRegistry {
             case .color(let rc):
                 let c = rc.nsColor
                 var a = BarAction(
-                    id: "ctx.color", title: "Hex",
+                    id: "ctx.color", title: L10n.t("颜色", "Color"),
                     icon: "palette",
                     menu: { _ in
                         ContextMenu.build([
@@ -226,7 +226,7 @@ enum ActionRegistry {
                 return a
             case .filePath(let p):
                 return BarAction(
-                    id: "ctx.filePath", title: L10n.t("在 Finder 中显示", "Reveal in Finder"),
+                    id: "ctx.filePath", title: L10n.t("在 Finder 中显示", "Show in Finder"),
                     icon: "folder-open") { _ in
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)])
                     FloatingBarController.shared.hide()

@@ -152,7 +152,7 @@ struct ClipboardPickerView: View {
                         Text(L10n.t("打字过滤", "Type to filter")).font(DS.small).foregroundStyle(DS.faint)
                     } else {
                         Text("\(results.count) / \(model.items.count)").font(DS.small.monospacedDigit()).foregroundStyle(DS.muted)
-                        DSIconButton("x", help: L10n.t("清空搜索（⌘⌫）", "Clear search (⌘⌫)"), size: 24) {
+                        DSIconButton("x", help: L10n.t("清空搜索（⌘⌫）", "Clear Search (⌘⌫)"), size: 24) {
                             model.query = ""
                             model.selected = 0
                         }
@@ -163,7 +163,7 @@ struct ClipboardPickerView: View {
             DSDivider(inset: 0)
             if !model.enabled {
                 DSEmptyState(icon: "clipboard", title: L10n.t("剪贴板记录已关闭", "Clipboard history is off"),
-                             message: L10n.t("开启后最近复制的内容会出现在这里。", "Turn it on to see recent copies here."),
+                             message: L10n.t("开启后最近复制的内容会出现在这里。", "Turn it on to see recently copied items here."),
                              actionTitle: L10n.t("开启记录", "Turn On"), action: onEnable)
                     .frame(maxHeight: .infinity)
             } else if results.isEmpty {
@@ -187,10 +187,10 @@ struct ClipboardPickerView: View {
                 DSDivider(inset: 0)
                 HStack(spacing: 12) {
                     hint("↩", L10n.t("粘贴", "Paste"))
-                    hint("⇧↩", L10n.t("只复制", "Copy"))
+                    hint("⇧↩", L10n.t("只复制", "Copy only"))
                     hint("⌘1–9", L10n.t("快速选择", "Quick pick"))
                     Spacer()
-                    hint("esc", L10n.t("关闭", "Close"))
+                    hint("Esc", L10n.t("关闭", "Close"))
                 }
                 .padding(.horizontal, 14).frame(height: 34)
             }

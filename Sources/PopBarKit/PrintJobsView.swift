@@ -44,7 +44,7 @@ struct PrintJobRow: View {
         var parts = [printerName, PrintStyle.time(job.created)]
         if job.state == .processing, job.impressionsDone > 0 {
             // job-impressions 在作业结束前一直是 0,只能显示「已打印 N 页」,不能算百分比
-            parts.append(L10n.t("已打印 \(job.impressionsDone) 页", "\(job.impressionsDone) page(s) printed"))
+            parts.append(L10n.t("已打印 \(job.impressionsDone) 页", "\(L10n.plural(job.impressionsDone, "page")) printed"))
         } else if let p = job.pageCount {
             parts.append(job.copies > 1 ? L10n.t("\(p) 页 × \(job.copies) 份", "\(p) pg × \(job.copies)") : L10n.t("\(p) 页", "\(p) pg"))
         }
@@ -61,7 +61,7 @@ struct PrintJobRow: View {
 
     @ViewBuilder private var actions: some View {
         if job.isLive {
-            if job.state == .held { PIcon(symbol: "play.fill", help: L10n.t("继续", "Release")) { Task { await center.release(job) } } }
+            if job.state == .held { PIcon(symbol: "play.fill", help: L10n.t("继续", "Resume")) { Task { await center.release(job) } } }
             PIcon(symbol: "xmark", help: L10n.t("取消任务", "Cancel job"), tint: .red) { Task { await center.cancel(job) } }
         } else if center.fileURL(job) != nil, job.source == .app {
             PIcon(symbol: "arrow.counterclockwise", help: L10n.t("原样重新打印", "Print again")) {
@@ -104,7 +104,7 @@ struct PrintJobRow: View {
             HStack(spacing: 6) {
                 if job.isLive {
                     if job.state == .held {
-                        PBtn(title: L10n.t("继续", "Release"), symbol: "play.fill") { Task { await center.release(job) } }
+                        PBtn(title: L10n.t("继续", "Resume"), symbol: "play.fill") { Task { await center.release(job) } }
                     } else if job.state == .pending {
                         PBtn(title: L10n.t("挂起", "Hold"), symbol: "pause.fill") { Task { await center.hold(job) } }
                     }
@@ -112,7 +112,7 @@ struct PrintJobRow: View {
                     PBtn(title: L10n.t("取消", "Cancel"), symbol: "xmark", destructive: true) { Task { await center.cancel(job) } }
                 }
                 if let f = center.fileURL(job) {
-                    PBtn(title: L10n.t("在访达中显示", "Reveal in Finder"), symbol: "folder") { NSWorkspace.shared.activateFileViewerSelecting([f]) }
+                    PBtn(title: L10n.t("在访达中显示", "Show in Finder"), symbol: "folder") { NSWorkspace.shared.activateFileViewerSelecting([f]) }
                     PBtn(title: L10n.t("打开原文件", "Open original"), symbol: "doc.text.magnifyingglass") { NSWorkspace.shared.open(f) }
                 } else if job.source == .app {
                     Text(L10n.t("原文件已清理，无法重新打印", "Original file cleaned up — cannot reprint"))
@@ -129,13 +129,13 @@ struct PrintJobRow: View {
     private func line(_ t: String, _ d: Date) -> some View {
         HStack(spacing: 6) {
             Text(t).font(.system(size: 10.5)).foregroundStyle(SysTheme.secondary).frame(width: 52, alignment: .leading)
-            Text(d.formatted(date: .abbreviated, time: .standard)).font(.system(size: 10.5).monospacedDigit())
+            Text(L10n.formatDate(d, date: .abbreviated, time: .standard)).font(.system(size: 10.5).monospacedDigit())
         }
     }
 
     private var optionSummary: String {
         let o = job.options
-        var p: [String] = [L10n.t("\(o.copies) 份", "\(o.copies) cop.")]
+        var p: [String] = [L10n.t("\(o.copies) 份", L10n.plural(o.copies, "copy", "copies"))]
         if !o.color.isEmpty { p.append(PrintLabels.color(o.color)) }
         if !o.quality.isEmpty { p.append(PrintLabels.quality(o.quality)) }
         if !o.media.isEmpty { p.append(PrintLabels.media(o.media)) }

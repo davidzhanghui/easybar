@@ -69,7 +69,7 @@ enum TranslateTriggers {
                 case .bar:
                     let preview = firstCode.count > 24 ? String(firstCode.prefix(24)) + "…" : firstCode
                     FloatingBarController.shared.showResult(
-                        L10n.t("已识别文字与二维码：", "Recognized text & QR: ") + preview,
+                        L10n.t("已识别文字与二维码：", "Found text and QR code: ") + preview,
                         buttons: [
                             (L10n.t("复制文字", "Copy Text"), { PasteboardGuard.write(text) }),
                             (L10n.t("打开翻译", "Translate"), { TranslationPanelController.shared.show(text: text) }),
@@ -131,7 +131,7 @@ enum TranslateTriggers {
     /// #19 识别截图里的二维码:命中则弹出可点击的结果条
     private static func showBarcodeBar(_ first: String) {
         FloatingBarController.shared.showResult(
-            L10n.t("二维码：", "QR: ") + first,
+            L10n.t("二维码：", "QR Code: ") + first,
             buttons: [
                 (L10n.t("复制", "Copy"), { PasteboardGuard.write(first) }),
                 (L10n.t("打开", "Open"), { openBarcode(first) }),

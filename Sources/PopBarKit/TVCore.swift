@@ -130,6 +130,11 @@ enum TVBrand {
         "skyworth": "创维", "konka": "康佳", "changhong": "长虹", "huawei": "华为", "samsung": "三星",
         "lg": "LG", "philips": "飞利浦", "sharp": "夏普", "haier": "海尔",
     ]
+    static let englishNames: [String: String] = [
+        "letv": "Letv", "xiaomi": "Xiaomi", "sony": "Sony", "hisense": "Hisense", "tcl": "TCL", "google": "Google",
+        "skyworth": "Skyworth", "konka": "Konka", "changhong": "Changhong", "huawei": "Huawei", "samsung": "Samsung",
+        "lg": "LG", "philips": "Philips", "sharp": "Sharp", "haier": "Haier",
+    ]
 
     static let keywords: [(String, String)] = [
         ("letv", "letv"), ("乐视", "letv"), ("le.com", "letv"),
@@ -150,7 +155,9 @@ enum TVBrand {
         return oui[prefix] ?? ""
     }
 
-    static func displayName(_ brand: String) -> String { names[brand] ?? "" }
+    static func displayName(_ brand: String) -> String {
+        (L10n.isEnglish ? englishNames[brand] : names[brand]) ?? ""
+    }
 
     /// 命名优先级:SSDP 友好名 > 品牌 + 型号 > 厂商 + 型号 > 兜底
     static func deviceName(friendly: String, brand: String, manufacturer: String, model: String, fallback: String) -> String {
@@ -217,12 +224,29 @@ enum TVParse {
         "tv.danmaku.bili": "哔哩哔哩", "com.bilibili.bilitv": "哔哩哔哩 TV", "com.google.android.youtube.tv": "YouTube",
         "com.netflix.ninja": "Netflix", "org.chromium.webview_shell": "WebView",
     ]
+    static let englishAppLabels: [String: String] = [
+        "com.cibn.tv": "Youku TV", "com.gitvvideo.letv": "Letv Video", "com.tencent.start.tv": "Tencent Video",
+        "com.newtv.cboxtv": "Tencent Video TV", "com.newtv.sport": "NewTV Sports",
+        "com.ixigua.android.tv.bestv": "Xigua Video", "com.ixigua.android.tv.wasu": "Xigua Video (Wasu)",
+        "com.kwai.tv.yst": "Kuaishou TV", "com.ktcp.tvvideo": "Bilibili TV", "com.baidu.netdisk.tv": "Baidu Netdisk",
+        "com.hpplay.happyplay.aw": "Lebo Cast", "com.letv.tv": "Letv TV", "com.letv.combine": "Letv Hub",
+        "com.hongen.app.word.ott": "Hongen Literacy", "com.yougu.ultraman.leshi": "Ultraman TV",
+        "com.xiaodianshi.tv.yst": "Bilibili TV", "com.iptv.ylhb": "IPTV", "com.iptv.ylhb.leshi": "IPTV (Letv)",
+        "com.iptv.liyuanhang_ott": "IPTV (Opera)", "air.com.gongfubb.wksz.tv": "Wukong Literacy",
+        "com.hunantv.license": "Mango TV", "com.lap.devicescanner": "Device Scanner",
+        "com.letv.tvos.intermodal": "Letv Connect", "com.stv.screenflyter": "Letv Launcher Service",
+        "com.tencent.qqlivetv": "Tencent Video", "com.qiyi.video.sdkplayer": "iQIYI", "com.mgtv.tv": "Mango TV",
+        "tv.danmaku.bili": "Bilibili", "com.bilibili.bilitv": "Bilibili TV", "com.google.android.youtube.tv": "YouTube",
+        "com.netflix.ninja": "Netflix", "org.chromium.webview_shell": "WebView",
+    ]
 
     /// 空转服务:会抢走 resumed activity 但用户并没在用(乐视熄屏后拉起的屏保服务)
     static let idlePackages: Set<String> = ["com.stv.screenflyter"]
     static let launcherHints = ["launcher", "deskplatform", "letv.tv", "com.letv.combine", "tvos.home"]
 
-    static func label(for package: String) -> String { appLabels[package] ?? package }
+    static func label(for package: String) -> String {
+        (L10n.isEnglish ? englishAppLabels[package] : appLabels[package]) ?? package
+    }
 
     static func isLauncher(_ package: String) -> Bool { launcherHints.contains { package.contains($0) } }
 
@@ -344,8 +368,8 @@ enum TVParse {
         let e = raw.lowercased()
         let rules: [([String], String)] = [
             (["no route to host", "host is down", "operation not permitted"],
-             L10n.t("局域网访问被系统拦截：请确认「系统设置 → 隐私与安全性 → 本地网络」中已允许 PopBar，或重启 adb 服务后重试",
-                    "Local network access was blocked: allow PopBar in System Settings → Privacy & Security → Local Network, or restart the adb server and retry")),
+             L10n.t("局域网访问被系统拦截：请确认「系统设置 → 隐私与安全性 → 本地网络」中已允许 EasyBar，或重启 adb 服务后重试",
+                    "Local network access was blocked: allow EasyBar in System Settings → Privacy & Security → Local Network, or restart the adb server and retry")),
             (["unauthorized"], L10n.t("电视还没授权这台 Mac：请在电视上点「允许」并勾选「一律允许」", "The TV has not authorized this Mac: tap Allow (and Always allow) on the TV")),
             (["offline"], L10n.t("设备处于离线状态，请重新打开电视的 ADB 调试开关后重试", "The device is offline; toggle ADB debugging on the TV and retry")),
             (["connection refused", "failed to connect", "cannot connect", "unable to connect"],
@@ -389,7 +413,7 @@ enum TVParse {
     static func humanizeUninstallError(_ raw: String, package: String) -> String {
         let e = raw.lowercased()
         if e.contains("internal_error") || e.contains("not installed for") {
-            return L10n.t("卸载失败：\(package) 可能是系统应用，或当前无 root 权限无法移除", "Uninstall failed: \(package) may be a system app that can't be removed without root")
+            return L10n.t("卸载失败：\(package) 可能是系统应用，或当前无 root 权限无法移除", "Uninstall failed: \(package) may be a system app that can’t be removed without root")
         }
         if e.contains("device_policy") {
             return L10n.t("卸载失败：\(package) 被设备策略保护（设备管理员应用）", "Uninstall failed: \(package) is protected by a device admin policy")
@@ -554,7 +578,7 @@ enum TVParse {
 
     static func formatDuration(_ seconds: Int) -> String {
         let s = max(0, seconds)
-        if s < 60 { return L10n.t("\(s) 秒", "\(s) s") }
+        if s < 60 { return L10n.t("\(s) 秒", "\(s)s") }
         let m = s / 60, rem = s % 60
         return rem == 0 ? L10n.t("\(m) 分", "\(m)m") : L10n.t("\(m) 分 \(rem) 秒", "\(m)m \(rem)s")
     }
@@ -565,7 +589,7 @@ enum TVParse {
         let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
         let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
         if size <= 0 { return L10n.t("APK 文件为空", "The APK is empty") }
-        if size > 2 << 30 { return L10n.t("APK 超过 2GB 上限", "The APK exceeds the 2GB limit") }
+        if size > 2 << 30 { return L10n.t("APK 超过 2 GB 上限", "The APK exceeds the 2 GB limit") }
         guard let h = try? FileHandle(forReadingFrom: url) else { return L10n.t("无法读取文件", "Cannot read the file") }
         defer { try? h.close() }
         let head = (try? h.read(upToCount: 4)) ?? Data()
@@ -703,7 +727,7 @@ final class TVAdb: @unchecked Sendable {
     func shellRaw(_ command: String, timeout: TimeInterval = 8) async throws -> (status: Int32, out: String) {
         try await ensureConnected()
         let r = await exec(["-s", serial, "shell", command], timeout: timeout, on: control)
-        if r.status == -1 { throw TVError(L10n.t("无法运行 adb:", "Cannot run adb: ") + r.err) }
+        if r.status == -1 { throw TVError(L10n.t("无法运行 adb：", "Couldn’t run adb: ") + r.err) }
         if r.status == -2 { markFailed(); throw TVError(L10n.t("电视响应超时", "The TV timed out")) }
         let out = text(r.out)
         if r.status != 0 && out.isEmpty {
@@ -720,7 +744,7 @@ final class TVAdb: @unchecked Sendable {
     }
 
     func key(_ name: String) async throws {
-        guard let code = TVParse.keycodes[name] else { throw TVError("unsupported key: \(name)") }
+        guard let code = TVParse.keycodes[name] else { throw TVError(L10n.t("不支持的按键：\(name)", "Unsupported key: \(name)")) }
         try await shell("input keyevent \(code)")
     }
 

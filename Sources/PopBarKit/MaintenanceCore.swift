@@ -70,42 +70,42 @@ enum Maintenance {
             .init(id: .flushDNS,
                   title: L10n.t("刷新 DNS 缓存", "Flush DNS Cache"),
                   detail: L10n.t("网站打不开、解析到旧地址时使用。清空本机 DNS 缓存并通知 mDNSResponder 刷新。",
-                                 "For sites that won't load or resolve to a stale address. Clears the DNS cache and signals mDNSResponder to reload."),
+                                 "For sites that won’t load or resolve to a stale address. Clears the DNS cache and signals mDNSResponder to reload."),
                   needsAdmin: true, icon: "globe", confirmKind: .none),
             .init(id: .thinSnapshots,
                   title: L10n.t("精简 Time Machine 本地快照", "Thin Time Machine Local Snapshots"),
                   detail: L10n.t("删除本机磁盘上的 Time Machine 本地快照以释放空间，不影响备份盘上的备份。",
-                                 "Deletes local Time Machine snapshots on this disk to free space. Backups on the backup drive are untouched."),
+                                 "Deletes local Time Machine snapshots on this disk to free space. Backups on your external backup disk are untouched."),
                   needsAdmin: true, icon: "history", confirmKind: .destructive),
             .init(id: .reindexSpotlight,
                   title: L10n.t("重建 Spotlight 索引", "Rebuild Spotlight Index"),
                   detail: L10n.t("搜索结果缺失或异常时使用（仅重建系统启动卷）。重建期间搜索暂时不可用，CPU 占用会升高一段时间。",
-                                 "For missing or odd search results (startup volume only). Search is unavailable and CPU usage rises while it rebuilds."),
+                                 "For missing or inaccurate search results on the startup volume. Search is unavailable and CPU usage rises while it rebuilds."),
                   needsAdmin: true, icon: "search", confirmKind: .destructive),
             .init(id: .rebuildLaunchServices,
-                  title: L10n.t("整理「打开方式」数据库", "Tidy the “Open With” Database"),
+                  title: L10n.t("整理「打开方式」数据库", "Clean Up “Open With” Database"),
                   detail: L10n.t("右键「打开方式」出现重复或已删除的应用时使用（清理旧关联并重扫应用目录）。",
-                                 "For duplicate or deleted apps in the “Open With” menu (garbage-collects stale records and re-scans apps)."),
+                                 "For duplicate or deleted apps in the “Open With” menu (removes stale entries and rescans app folders)."),
                   needsAdmin: false, icon: "layers", confirmKind: .none),
             .init(id: .resetQuickLook,
                   title: L10n.t("重置快速查看缓存", "Reset Quick Look Cache"),
                   detail: L10n.t("空格预览显示旧缩略图或无法预览时使用（重载生成器并清空缩略图缓存）。",
-                                 "For stale thumbnails or failing Space-bar previews (reloads generators and clears thumbnail cache)."),
+                                 "For stale thumbnails or failing Space bar previews (reloads generators and clears thumbnail cache)."),
                   needsAdmin: false, icon: "eye", confirmKind: .none),
             .init(id: .restartFinderAndDock,
                   title: L10n.t("重启访达与程序坞", "Restart Finder & Dock"),
                   detail: L10n.t("访达假死、右键菜单未刷新或程序坞动画卡顿时使用。请先确认没有正在进行的文件拷贝或移动，访达窗口会尝试重新打开。",
-                                 "Fixes unresponsive Finder, stale context menus or Dock glitches. Make sure no file copies or moves are in progress; Finder windows will attempt to reopen."),
+                                 "Fixes an unresponsive Finder, stale context menus, or Dock glitches. Make sure no file copies or moves are in progress; Finder windows will attempt to reopen."),
                   needsAdmin: false, icon: "app-window-mac", confirmKind: .standard),
             .init(id: .restartAudio,
                   title: L10n.t("重启系统音频服务", "Restart Audio Service"),
                   detail: L10n.t("外接显示器、蓝牙耳机或休眠唤醒后无声/声道异常时使用。会中断当前音频播放、通话或录音，系统会自动拉起 coreaudiod。",
-                                 "Fixes missing audio or routing glitches after sleep or switching devices. Interrupts active playback, calls or recordings; launchd restarts coreaudiod automatically."),
+                                 "Fixes missing audio or routing glitches after sleep or switching devices. Interrupts active playback, calls, or recordings; launchd restarts coreaudiod automatically."),
                   needsAdmin: true, icon: "volume-2", confirmKind: .standard),
             .init(id: .clearFontCache,
                   title: L10n.t("清理用户字体缓存", "Clear User Font Cache"),
                   detail: L10n.t("系统或办公软件出现字体乱码、缺失或排版错位时使用（建议注销或重启生效）。",
-                                 "Fixes garbled, missing or misaligned fonts in apps (log out or restart to fully take effect)."),
+                                 "Fixes garbled, missing, or misaligned fonts in apps (log out and back in, or restart, to fully apply)."),
                   needsAdmin: false, icon: "type", confirmKind: .none),
         ]
     }
@@ -253,19 +253,19 @@ enum Maintenance {
                         if afterCount > 0 {
                             return L10n.t(
                                 "未释放任何快照（剩余 \(afterCount) 个，可能正被 Time Machine 备份或系统占用）",
-                                "No snapshots freed (\(afterCount) remaining; may be in use by Time Machine or macOS)"
+                                "No snapshots removed (\(afterCount) remaining; may be in use by Time Machine or macOS)"
                             )
                         }
                         return L10n.t("当前没有可清理的本地快照", "No local snapshots to remove")
                     }
                     return L10n.t(
                         "已清理 \(removed) 个本地快照（剩余 \(afterCount) 个）",
-                        "Removed \(removed) local \(removed == 1 ? "snapshot" : "snapshots") (\(afterCount) remaining)"
+                        "Removed \(L10n.plural(removed, "local snapshot")) (\(afterCount) remaining)"
                     )
                 }
                 return L10n.t(
                     "已清理 \(removed) 个本地快照",
-                    "Removed \(removed) local \(removed == 1 ? "snapshot" : "snapshots")"
+                    "Removed \(L10n.plural(removed, "local snapshot"))"
                 )
             }
 
@@ -275,7 +275,7 @@ enum Maintenance {
                 if case .disabled = probe {
                     return .failure(L10n.t(
                         "当前系统卷已关闭 Spotlight 索引，无法直接重建；请确认开启索引后再重建",
-                        "Spotlight indexing is disabled on /. Enable indexing before rebuilding."
+                        "Spotlight indexing is disabled on the startup volume. Enable indexing before rebuilding."
                     ))
                 }
             }
@@ -302,12 +302,12 @@ enum Maintenance {
                     if enableSpotlightIfDisabled {
                         return .failure(L10n.t(
                             "未能开启系统卷 Spotlight 索引，未触发重建",
-                            "Failed to enable Spotlight indexing on /; rebuild was not triggered."
+                            "Failed to enable Spotlight indexing on the startup volume; rebuild was not triggered."
                         ))
                     }
                     return .failure(L10n.t(
                         "当前系统卷已关闭 Spotlight 索引，未触发重建",
-                        "Spotlight indexing is disabled on /; rebuild was not triggered."
+                        "Spotlight indexing is disabled on the startup volume; rebuild was not triggered."
                     ))
                 }
                 if let errorLine = firstSpotlightErrorLine(in: output) {
@@ -332,7 +332,7 @@ enum Maintenance {
             if let err = failureMessage(rescan) { return .failure(err) }
             return .success(detail: L10n.t(
                 "已完成整理；如右键「打开方式」仍显示旧项，可运行「重启访达与程序坞」、重新登录或检查下载与构建目录中是否仍有应用副本",
-                "Database tidied; if “Open With” still shows old entries, run “Restart Finder & Dock”, log out, or check Downloads/build folders for duplicate app copies"
+                "Database cleaned up; if “Open With” still shows old entries, run “Restart Finder & Dock”, log out, or check Downloads/build folders for duplicate app copies"
             ))
 
         case .resetQuickLook:
@@ -371,7 +371,7 @@ enum Maintenance {
             if let err = failureMessage(r) { return .failure(err) }
             return .success(detail: L10n.t(
                 "已清理用户字体缓存，建议重新登录或重启生效",
-                "User font cache cleared; log out or restart to fully apply"
+                "User font cache cleared; log out and back in, or restart, to fully apply"
             ))
         }
     }

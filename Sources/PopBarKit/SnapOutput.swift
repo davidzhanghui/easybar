@@ -12,11 +12,11 @@ enum SnapOutputError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidSelection:
-            return L10n.t("截屏选区无效，无法裁剪输出", "Invalid screenshot selection; cannot crop output")
+            return L10n.t("截屏选区无效，无法裁剪输出", "Invalid selection; unable to crop screenshot")
         case .missingMosaic:
-            return L10n.t("马赛克遮挡资源不可用，已阻止输出原图", "Mosaic mask unavailable; blocked output to protect privacy")
+            return L10n.t("马赛克遮挡资源不可用，已阻止输出原图", "Unable to apply mosaic; output was blocked to protect your privacy")
         case .renderFailed:
-            return L10n.t("截屏标注合成失败，请重试", "Failed to render screenshot annotations; please retry")
+            return L10n.t("截屏标注合成失败，请重试", "Couldn’t render screenshot annotations. Please try again.")
         case .encodeFailed:
             return L10n.t("图片编码失败", "Failed to encode image")
         }
@@ -127,7 +127,7 @@ enum SnapOutput {
         case let .failure(error):
             NSSound.beep()
             FloatingBarController.shared.showResult(
-                L10n.t("保存失败：", "Save failed: ") + error.localizedDescription,
+                L10n.t("保存失败：", "Couldn’t save image: ") + error.localizedDescription,
                 buttons: [
                     (L10n.t("复制图片", "Copy Image"), { copy(img, scale: scale) }),
                     (L10n.t("另存为…", "Save As…"), { Task { @MainActor in saveAsPanel(img, isJPG: isJPG) } }),
@@ -159,7 +159,7 @@ enum SnapOutput {
                 })])
         } catch {
             NSSound.beep()
-            FloatingBarController.shared.showResult(L10n.t("保存失败：", "Save failed: ") + error.localizedDescription)
+            FloatingBarController.shared.showResult(L10n.t("保存失败：", "Couldn’t save image: ") + error.localizedDescription)
         }
     }
 

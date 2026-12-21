@@ -431,7 +431,7 @@ enum MacCheckEngine {
             } else if let official = officialHealthPct, let raw = rawMaxRatioPct, official - raw >= 2 {
                 healthSummary = L10n.t(
                     "系统最大容量 \(official)%（当前限容充至 \(raw)%），状态良好",
-                    "System capacity \(official)% (BHM active at \(raw)%), good condition"
+                    "System capacity \(official)% (currently capped at \(raw)%), good condition"
                 )
             } else if officialHealthPct != nil {
                 healthSummary = L10n.t("系统最大容量 \(healthPct)%，状态良好", "System capacity \(healthPct)%, good condition")
@@ -765,42 +765,42 @@ enum MacCheckEngine {
         let bypass = checkMDMBypass(mdmEnrolled: mdm)
         let mdmDetails: [MCDetailPair] = [
             .init(L10n.t("DEP 自动注册", "DEP Auto-Enrollment"), dep.map { $0 ? L10n.t("是", "Yes") : L10n.t("否", "No") } ?? L10n.t("未知", "Unknown")),
-            .init(L10n.t("MDM 已监管", "MDM Supervised"), mdm.map { $0 ? L10n.t("是", "Yes") : L10n.t("否", "No") } ?? L10n.t("未知", "Unknown")),
-            .init(L10n.t("hosts 屏蔽注册域名", "Blocked MDM Hosts"), bypass.blockedHostsLines.isEmpty ? L10n.t("无", "None") : bypass.blockedHostsLines.joined(separator: "；")),
-            .init(L10n.t("伪造云配置标记", "Forged Cloud Markers"), bypass.forgedMarkerFiles.isEmpty ? L10n.t("无", "None") : bypass.forgedMarkerFiles.joined(separator: "、")),
+            .init(L10n.t("MDM 已监管", "MDM Enrolled"), mdm.map { $0 ? L10n.t("是", "Yes") : L10n.t("否", "No") } ?? L10n.t("未知", "Unknown")),
+            .init(L10n.t("hosts 屏蔽注册域名", "Blocked MDM Hosts"), bypass.blockedHostsLines.isEmpty ? L10n.t("无", "None") : bypass.blockedHostsLines.joined(separator: L10n.semicolonSeparator)),
+            .init(L10n.t("伪造云配置标记", "Forged Cloud Markers"), bypass.forgedMarkerFiles.isEmpty ? L10n.t("无", "None") : bypass.forgedMarkerFiles.joined(separator: L10n.listSeparator)),
         ]
 
         if mdm != true && bypass.suspicious {
             out.append(MCCheckItem(
                 id: "security.mdm",
                 category: .security,
-                title: L10n.t("MDM 设备监管", "MDM Supervision"),
+                title: L10n.t("MDM 设备监管", "Device Management (MDM)"),
                 status: .critical,
                 summary: L10n.t("疑似存在脚本绕过 MDM 痕迹", "Suspected scripted MDM bypass traces found"),
                 details: mdmDetails,
                 riskNotice: L10n.t(
                     "本机表面显示未监管，但检测到 hosts 屏蔽 Apple 注册服务器或伪造的云配置标记。重装或升级系统后极可能重新锁回原企业管理，二手机交易请高度警惕。",
-                    "This Mac appears unsupervised, yet hosts-file blocking or forged cloud-config markers were found. Reinstalling or updating macOS will likely re-lock it to an organization."
+                    "This Mac appears unmanaged, yet hosts-file blocking or forged cloud-config markers were found. Reinstalling or updating macOS will likely re-lock it to an organization."
                 )
             ))
         } else if mdm == true {
             out.append(MCCheckItem(
                 id: "security.mdm",
                 category: .security,
-                title: L10n.t("MDM 设备监管", "MDM Supervision"),
+                title: L10n.t("MDM 设备监管", "Device Management (MDM)"),
                 status: .critical,
-                summary: L10n.t("此机处于企业或学校 MDM 监管之下", "Enrolled under organization MDM supervision"),
+                summary: L10n.t("此机处于企业或学校 MDM 监管之下", "Enrolled in organization MDM"),
                 details: mdmDetails,
                 riskNotice: L10n.t(
                     "该设备受远程 MDM 监管，管理方可施加限制或远程抹除，普通重装系统无法解除。购买前必须确认原机构已在 Apple Business Manager 解绑。",
-                    "Managed by an organization's MDM. Reinstalling macOS will not remove DEP supervision. Require proof of release before buying."
+                    "Managed by an organization’s MDM. Reinstalling macOS will not remove DEP enrollment. Require proof of release before buying."
                 )
             ))
         } else if dep == true {
             out.append(MCCheckItem(
                 id: "security.mdm",
                 category: .security,
-                title: L10n.t("MDM 设备监管", "MDM Supervision"),
+                title: L10n.t("MDM 设备监管", "Device Management (MDM)"),
                 status: .warning,
                 summary: L10n.t("存在 DEP 自动注册记录，重装联网后可能重新受管", "DEP record present; reinstalling online may re-enroll MDM"),
                 details: mdmDetails,
@@ -813,18 +813,18 @@ enum MacCheckEngine {
             out.append(MCCheckItem(
                 id: "security.mdm",
                 category: .security,
-                title: L10n.t("MDM 设备监管", "MDM Supervision"),
+                title: L10n.t("MDM 设备监管", "Device Management (MDM)"),
                 status: .warning,
-                summary: L10n.t("未能确认 MDM 状态，请在系统设置中核查描述文件", "Could not verify MDM status; check Profiles in System Settings"),
+                summary: L10n.t("未能确认 MDM 状态，请在系统设置中核查描述文件", "Couldn’t verify MDM status; check Profiles in System Settings"),
                 details: mdmDetails
             ))
         } else {
             out.append(MCCheckItem(
                 id: "security.mdm",
                 category: .security,
-                title: L10n.t("MDM 设备监管", "MDM Supervision"),
+                title: L10n.t("MDM 设备监管", "Device Management (MDM)"),
                 status: .pass,
-                summary: L10n.t("未受 MDM 监管，未发现绕过痕迹", "No MDM supervision or bypass traces found"),
+                summary: L10n.t("未受 MDM 监管，未发现绕过痕迹", "Not enrolled in MDM; no bypass traces found"),
                 details: mdmDetails
             ))
         }
@@ -864,7 +864,7 @@ enum MacCheckEngine {
                     category: .security,
                     title: L10n.t("Apple ID 登录状态", "Apple ID Sign-In"),
                     status: .warning,
-                    summary: L10n.t("未能确认本机 Apple ID 登录状态，请在系统设置核查", "Could not verify local Apple ID status; check System Settings"),
+                    summary: L10n.t("未能确认本机 Apple ID 登录状态，请在系统设置核查", "Couldn’t verify local Apple ID status; check System Settings"),
                     details: details
                 )
             }
@@ -1067,7 +1067,7 @@ enum MacCheckEngine {
         if let spMatched {
             let spTitlePrefix = driveConflict ? L10n.t("系统枚举盘 ", "Enumerated Drive ") : ""
             if !spBSD.isEmpty {
-                details.append(.init(spTitlePrefix + L10n.t("磁盘标识", "BSD Device"), spBSD, mono: true))
+                details.append(.init(spTitlePrefix + L10n.t("磁盘标识", "Disk Identifier"), spBSD, mono: true))
             }
             if !spSmartStatus.isEmpty {
                 details.append(.init(spTitlePrefix + L10n.t("系统 SMART 状态", "System SMART Status"), spSmartStatus))
@@ -1086,7 +1086,7 @@ enum MacCheckEngine {
         if let smart {
             let fwStr = cStringField(smart.firmware)
             if !smartBSD.isEmpty && (driveConflict || spBSD.isEmpty) {
-                details.append(.init(L10n.t("IOKit NVMe 设备", "IOKit NVMe BSD"), smartBSD, mono: true))
+                details.append(.init(L10n.t("IOKit NVMe 设备", "NVMe Device"), smartBSD, mono: true))
             }
             details.append(.init(L10n.t("通道类型", "Bus Location"), smart.is_internal != 0 ? L10n.t("内建", "Internal") : L10n.t("外置或未标明", "External / Unspecified")))
             if !smartModel.isEmpty { details.append(.init(L10n.t("SSD 型号", "SSD Model"), smartModel, mono: true)) }
@@ -1260,7 +1260,7 @@ enum MacCheckEngine {
             category: .network,
             title: "Wi-Fi",
             status: powerOn ? .pass : .warning,
-            summary: powerOn ? L10n.t("Wi-Fi 网卡正常（当前未连接网络）", "Wi-Fi card active (not associated)") : L10n.t("Wi-Fi 当前已关闭", "Wi-Fi is turned off"),
+            summary: powerOn ? L10n.t("Wi-Fi 网卡正常（当前未连接网络）", "Wi-Fi adapter active (not connected)") : L10n.t("Wi-Fi 当前已关闭", "Wi-Fi is turned off"),
             details: details
         )
     }
@@ -1307,7 +1307,7 @@ enum MacCheckEngine {
         if !addr.isEmpty { details.append(.init(L10n.t("硬件地址", "Address"), addr, mono: true)) }
         details.append(.init(L10n.t("已连接设备", "Connected Devices"), "\(connected)"))
         if !connectedNames.isEmpty {
-            details.append(.init(L10n.t("已连接列表", "Connected List"), connectedNames.prefix(6).joined(separator: "、")))
+            details.append(.init(L10n.t("已连接列表", "Connected List"), connectedNames.prefix(6).joined(separator: L10n.listSeparator)))
         }
 
         return MCCheckItem(
@@ -1351,7 +1351,7 @@ enum MacCheckEngine {
             .init(L10n.t("已枚举 USB 外设", "Enumerated USB Devices"), "\(usbDeviceNames.count)"),
         ]
         if !usbDeviceNames.isEmpty {
-            details.append(.init(L10n.t("外设列表", "Device List"), usbDeviceNames.prefix(8).joined(separator: "、")))
+            details.append(.init(L10n.t("外设列表", "Device List"), usbDeviceNames.prefix(8).joined(separator: L10n.listSeparator)))
         }
 
         return MCCheckItem(

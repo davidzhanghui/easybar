@@ -87,7 +87,7 @@ enum ShellRun {
         case .success:
             return nil
         case .cancelled:
-            return L10n.t("已取消授权", "Authorization cancelled")
+            return L10n.t("已取消授权", "Authorization canceled")
         case .timedOut(let msg):
             return msg
         case .failure(let msg):

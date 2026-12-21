@@ -469,11 +469,11 @@ final class Pomodoro: ObservableObject {
         let center = UNUserNotificationCenter.current()
         center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
         let content = UNMutableNotificationContent()
-        content.title = focus ? L10n.t("专注结束", "Focus complete")
-                              : L10n.t("休息结束", "Break is over")
+        content.title = focus ? L10n.t("专注结束", "Focus Complete")
+                              : L10n.t("休息结束", "Break Over")
         content.body = focus ? L10n.t("休息 \(c.breakMinutes) 分钟，今天已专注 \(todayCount) 轮",
-                                      "Take \(c.breakMinutes) min off — \(todayCount) rounds today")
-                             : L10n.t("准备好开始下一轮专注了吗？", "Ready for the next focus round?")
+                                      "Take a \(c.breakMinutes)-minute break — \(L10n.plural(todayCount, "session")) completed today")
+                             : L10n.t("准备好开始下一轮专注了吗？", "Ready for your next focus session?")
         center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 

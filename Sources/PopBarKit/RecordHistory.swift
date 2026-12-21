@@ -219,7 +219,7 @@ final class RecordHistory {
                 (L10n.t("在 Finder 中显示", "Show in Finder"), #selector(RecordMenuActions.reveal(_:)), true),
                 (L10n.t("复制路径", "Copy Path"), #selector(RecordMenuActions.copyPath(_:)), false),
                 (L10n.t("复制文件", "Copy File"), #selector(RecordMenuActions.copyFile(_:)), true),
-                (L10n.t("删除", "Delete"), #selector(RecordMenuActions.trash(_:)), false),
+                (L10n.t("删除", "Move to Trash"), #selector(RecordMenuActions.trash(_:)), false),
             ] {
                 let a = NSMenuItem(title: title, action: sel, keyEquivalent: "")
                 a.target = RecordMenuActions.shared
@@ -309,7 +309,7 @@ final class RecordMenuActions: NSObject {
                 try RecordHistory.shared.trashEntry(path: u.path)
             } catch {
                 NSSound.beep()
-                FloatingBarController.shared.showResult(L10n.t("删除失败：", "Delete failed: ") + error.localizedDescription)
+                FloatingBarController.shared.showResult(L10n.t("删除失败：", "Failed to move to Trash: ") + error.localizedDescription)
             }
         }
     }

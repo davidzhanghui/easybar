@@ -70,7 +70,7 @@ final class ConfigStore {
                 loadError = nil
             } else {
                 loadError = L10n.t("config.json 格式错误，已沿用上一次的有效配置",
-                                   "config.json is malformed; kept the last valid config")
+                                   "config.json is malformed; using the last valid configuration.")
             }
         } else {
             config = PopBarConfig()

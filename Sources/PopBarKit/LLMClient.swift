@@ -18,13 +18,13 @@ enum LLMClient {
         var errorDescription: String? {
             switch self {
             case .badURL(let s): return L10n.t("Base URL 无效：\(s)", "Invalid Base URL: \(s)")
-            case .badResponse: return L10n.t("响应格式无法解析", "Unparsable response format")
+            case .badResponse: return L10n.t("响应格式无法解析", "Could not parse server response")
             }
         }
     }
 
     /// UA 带上真实版本号（以前一直写着 PopBar/0.1）
-    static let userAgent = "PopBar/" + ((Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "dev")
+    static let userAgent = "EasyBar/" + ((Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "dev")
 
     /// 发起一次流式翻译请求;返回的 Task 可 cancel()
     static func stream(text: String, systemPrompt: String?, provider: LLMProvider,

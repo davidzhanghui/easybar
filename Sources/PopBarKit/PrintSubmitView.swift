@@ -44,9 +44,9 @@ struct PrintSubmitView: View {
     }
 
     private var confirmText: String {
-        var s = "\(printer?.displayName ?? model.printer) · " + L10n.t("\(model.pendingCount) 个文件", "\(model.pendingCount) file(s)")
-        if let n = model.sheetEstimate() { s += L10n.t(" · 约 \(n) 页", " · about \(n) page(s)") }
-        s += L10n.t(" · \(model.options.copies) 份", " · \(model.options.copies) copies")
+        var s = "\(printer?.displayName ?? model.printer) · " + L10n.t("\(model.pendingCount) 个文件", L10n.plural(model.pendingCount, "file"))
+        if let n = model.sheetEstimate() { s += L10n.t(" · 约 \(n) 页", " · about \(L10n.plural(n, "page"))") }
+        s += L10n.t(" · \(model.options.copies) 份", " · \(L10n.plural(model.options.copies, "copy", "copies"))")
         return s
     }
 
@@ -58,10 +58,10 @@ struct PrintSubmitView: View {
             Text(L10n.t("把文件拖到这里，或", "Drop files here, or"))
                 .font(.system(size: 12)).foregroundStyle(SysTheme.secondary)
             HStack(spacing: 8) {
-                PBtn(title: L10n.t("选择文件…", "Choose files…"), symbol: "folder", prominent: true) {
+                PBtn(title: L10n.t("选择文件…", "Choose Files…"), symbol: "folder", prominent: true) {
                     model.add(urls: PrintSubmitModel.chooseFiles())
                 }
-                PBtn(title: L10n.t("粘贴剪贴板文字", "Paste clipboard text"), symbol: "doc.on.clipboard") {
+                PBtn(title: L10n.t("粘贴剪贴板文字", "Paste Clipboard Text"), symbol: "doc.on.clipboard") {
                     if let t = NSPasteboard.general.string(forType: .string), !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         model.add(text: t, title: L10n.t("剪贴板文字", "Clipboard text"))
                     } else { model.message = L10n.t("剪贴板里没有文字", "The clipboard has no text") }
@@ -127,7 +127,7 @@ struct PrintSubmitView: View {
         return HStack(spacing: 4) {
             if prep > 0 { PBadge(text: L10n.t("\(prep) 处理中", "\(prep) working"), color: SysTheme.brand) }
             if ready > 0 { PBadge(text: L10n.t("\(ready) 就绪", "\(ready) ready"), color: Color(red: 0.25, green: 0.70, blue: 0.40)) }
-            if bad > 0 { PBadge(text: L10n.t("\(bad) 异常", "\(bad) issue(s)"), color: .red) }
+            if bad > 0 { PBadge(text: L10n.t("\(bad) 异常", L10n.plural(bad, "issue")), color: .red) }
             if done > 0 { PBadge(text: L10n.t("\(done) 已提交", "\(done) sent"), color: SysTheme.secondary) }
         }
     }
@@ -205,7 +205,7 @@ struct PrintSubmitView: View {
     private func savePreset(printer: String?) {
         if let err = center.addPreset(name: presetName, printer: printer, options: model.options) { center.say(err); return }
         savingPreset = false
-        center.say(L10n.t("已保存预设「\(presetName)」（份数、页码范围、先挂起不进预设）", "Preset saved (copies, page range and hold are not included)"))
+        center.say(L10n.t("已保存预设「\(presetName)」（份数、页码范围、先挂起不进预设）", "Preset saved (copies, page range, and hold are not included)"))
     }
 
     // MARK: 参数
@@ -222,7 +222,7 @@ struct PrintSubmitView: View {
         let dflt = L10n.t("默认", "Default")
         var items: [(String, AnyView)] = []
         items.append((L10n.t("份数", "Copies"), AnyView(PStepper(value: $model.options.copies, range: 1...max(c.copiesMax, 1),
-                                                              suffix: L10n.t(" 份", " copies"), width: W))))
+                                                              suffix: L10n.t(" 份", model.options.copies == 1 ? " copy" : " copies"), width: W))))
         items.append((L10n.t("色彩", "Color"), AnyView(PMenu(label: "", selection: $model.options.color,
                       options: [("", dflt)] + c.colorModes.map { ($0, PrintLabels.color($0)) }, width: W))))
         if !c.qualities.isEmpty {
@@ -247,8 +247,8 @@ struct PrintSubmitView: View {
                           options: [("", PrintLabels.orientation(""))] + c.orientations.map { ($0, PrintLabels.orientation($0)) }, width: W))))
         }
         if c.numberUp.count > 1 {
-            items.append((L10n.t("每张页数", "Pages/sheet"), AnyView(PMenu(label: "", selection: $model.options.numberUp,
-                          options: c.numberUp.map { ($0, L10n.t("\($0) 页", "\($0) up")) }, width: W))))
+            items.append((L10n.t("每张页数", "Pages per Sheet"), AnyView(PMenu(label: "", selection: $model.options.numberUp,
+                          options: c.numberUp.map { ($0, L10n.t("\($0) 页", "\($0)-up")) }, width: W))))
         }
         if c.scaling.count > 1 {
             items.append((L10n.t("缩放", "Scaling"), AnyView(PMenu(label: "", selection: $model.options.scaling,
@@ -268,7 +268,7 @@ struct PrintSubmitView: View {
             PTable {
                 if c.holdUntil.contains("indefinite") {
                     PRow(title: L10n.t("先挂起", "Hold")) {
-                        Toggle(L10n.t("提交后先挂起，到「任务」页点继续才打印", "Hold after submit — release it from Jobs to print"),
+                        Toggle(L10n.t("提交后先挂起，到「任务」页点继续才打印", "Hold after submit — resume from Jobs to print"),
                                isOn: $model.options.hold)
                             .toggleStyle(.checkbox).font(.system(size: 12))
                     }
@@ -314,8 +314,8 @@ struct PrintSubmitView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.items.isEmpty ? L10n.t("还没有文件", "No files yet")
                      : model.pendingCount == 0 ? (model.preparing ? L10n.t("正在准备文件…", "Preparing files…") : L10n.t("没有待提交的文件", "Nothing left to print"))
-                     : L10n.t("\(model.pendingCount) 个文件待打印", "\(model.pendingCount) file(s) to print")
-                        + (model.sheetEstimate().map { L10n.t(" · 约 \($0) 页", " · about \($0) page(s)") } ?? ""))
+                     : L10n.t("\(model.pendingCount) 个文件待打印", "\(L10n.plural(model.pendingCount, "file")) to print")
+                        + (model.sheetEstimate().map { L10n.t(" · 约 \($0) 页", " · about \(L10n.plural($0, "page"))") } ?? ""))
                     .font(.system(size: 12, weight: .semibold))
                 Text(printer.map { L10n.t("发送到 \($0.displayName)", "Send to \($0.displayName)") } ?? L10n.t("请选择打印机", "Choose a printer"))
                     .font(.system(size: 10.5)).foregroundStyle(SysTheme.secondary)

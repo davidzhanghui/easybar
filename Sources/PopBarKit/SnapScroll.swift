@@ -391,9 +391,9 @@ final class SnapScrollSession: @unchecked Sendable {
         case .unchanged:
             if preview == nil { return r }
         case .tooFast:
-            status = L10n.t("滚动太快，请往回滚一点", "Too fast, scroll back up a little")
+            status = L10n.t("滚动太快，请往回滚一点", "Too fast — scroll back up slightly")
         case .ambiguous:
-            status = L10n.t("内容重复或太少，请继续滚动", "Repeated or sparse content; keep scrolling")
+            status = L10n.t("内容重复或太少，请继续滚动", "Repetitive or sparse content; keep scrolling")
         case .upward:
             status = L10n.t("请向下滚动", "Scroll down")
         case .limitReached:
@@ -401,7 +401,7 @@ final class SnapScrollSession: @unchecked Sendable {
             timer?.invalidate()
             timer = nil
             stopAuto(nil)
-            status = L10n.t("已达上限 20000 px", "Limit reached: 20000 px")
+            status = L10n.t("已达上限 20000 px", "Limit reached: 20,000 px")
         }
         onUpdate?(preview, status)
         return r
@@ -426,7 +426,7 @@ final class SnapScrollSession: @unchecked Sendable {
         guard !stopped, !reachedLimit, isReady else { return }
         guard AXSupport.isTrusted else {
             AXSupport.promptIfNeeded()
-            status = L10n.t("自动滚动需要辅助功能权限", "Auto-scroll needs Accessibility permission")
+            status = L10n.t("自动滚动需要辅助功能权限", "Auto-scroll requires Accessibility permission")
             onUpdate?(nil, status)
             return
         }
@@ -491,7 +491,7 @@ final class SnapScrollSession: @unchecked Sendable {
                 step = max(step / 2, 20)
                 try? await Task.sleep(nanoseconds: 150_000_000)
             case .upward:
-                return stopAuto(L10n.t("检测到向上滚动，已暂停自动滚动", "Scrolled upward; auto-scroll paused"))
+                return stopAuto(L10n.t("检测到向上滚动，已暂停自动滚动", "Upward scroll detected; auto-scroll paused"))
             case .ambiguous, .none:
                 failures += 1
                 if failures >= 5 {

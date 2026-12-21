@@ -40,16 +40,18 @@ public struct DSButton: View {
     let icon: String?
     let kind: DSButtonKind
     let iconSpacing: CGFloat
+    let minWidth: CGFloat?
     let action: () -> Void
     @State private var hovering = false
     @Environment(\.isEnabled) private var enabled
 
     public init(_ title: String, icon: String? = nil, kind: DSButtonKind = .secondary,
-                iconSpacing: CGFloat = 6, action: @escaping () -> Void) {
+                iconSpacing: CGFloat = 6, minWidth: CGFloat? = nil, action: @escaping () -> Void) {
         self.title = title
         self.icon = icon
         self.kind = kind
         self.iconSpacing = iconSpacing
+        self.minWidth = minWidth
         self.action = action
     }
 
@@ -79,6 +81,7 @@ public struct DSButton: View {
             }
             .foregroundStyle(c.fg)
             .padding(.horizontal, 12)
+            .frame(minWidth: minWidth)
             .frame(height: 30)
             .background(
                 RoundedRectangle(cornerRadius: Theme.Radius.button, style: .continuous)

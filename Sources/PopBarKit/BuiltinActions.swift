@@ -86,7 +86,7 @@ enum BuiltinActions {
             BarAction(id: "builtin.stats", title: L10n.t("字数", "Count"), icon: "hash") { ctx in
                 let chars = ctx.text.count
                 let words = ctx.text.split { $0.isWhitespace }.count
-                bar.showInfo(L10n.t("字符 \(chars) · 词 \(words)", "\(chars) chars · \(words) words"))
+                bar.showInfo(L10n.t("字符 \(chars) · 词 \(words)", "\(L10n.plural(chars, "char")) · \(L10n.plural(words, "word"))"))
             },
         ] + optionalActions()
     }

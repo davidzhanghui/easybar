@@ -14,7 +14,7 @@ enum SensitiveDetector {
             case .phone: return L10n.t("手机号", "phone number")
             case .idcard: return L10n.t("身份证", "ID number")
             case .bankcard: return L10n.t("银行卡", "bank card")
-            case .email: return L10n.t("邮箱", "email")
+            case .email: return L10n.t("邮箱", "email address")
             case .apikey: return L10n.t("API Key/Token", "API key/token")
             case .privatekey: return L10n.t("私钥", "private key")
             case .internalip: return L10n.t("内网 IP", "internal IP")
@@ -223,7 +223,7 @@ enum SensitiveGuard {
     /// 工具条「脱敏」动作:检测到敏感信息时作为上下文按钮出现,就地替换
     static func maskAction() -> BarAction? {
         BarAction(
-            id: "builtin.mask", title: L10n.t("脱敏（打码敏感信息）", "Mask sensitive info"),
+            id: "builtin.mask", title: L10n.t("脱敏（打码敏感信息）", "Mask Sensitive Info"),
             icon: "eye-off",
             isAvailable: { ctx in
                 ctx.canReplace &&

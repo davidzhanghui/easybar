@@ -230,7 +230,7 @@ final class PrintSubmitModel: ObservableObject {
         }
         busy = false
         if failCount == 0 {
-            message = L10n.t("已提交 \(okCount) 个文件", "Submitted \(okCount) file(s)")
+            message = L10n.t("已提交 \(okCount) 个文件", "Submitted \(L10n.plural(okCount, "file"))")
         } else {
             message = L10n.t("成功 \(okCount) 个，失败 \(failCount) 个（失败的可修改参数后重试）",
                              "\(okCount) succeeded, \(failCount) failed (adjust and retry the failed ones)")

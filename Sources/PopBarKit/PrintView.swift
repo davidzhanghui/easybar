@@ -311,7 +311,7 @@ enum PrintStyle {
     }
 
     static func printerStateText(_ p: PrinterRecord) -> String {
-        if p.missing { return L10n.t("CUPS 中已不存在", "Gone from CUPS") }
+        if p.missing { return L10n.t("CUPS 中已不存在", "Not found in CUPS") }
         if !p.accepting { return L10n.t("停止接收", "Rejecting jobs") }
         return PrinterStateCode.label(p.state)
     }
@@ -335,8 +335,8 @@ enum PrintStyle {
     }
 
     static func time(_ d: Date) -> String {
-        if Calendar.current.isDateInToday(d) { return d.formatted(date: .omitted, time: .shortened) }
-        return d.formatted(date: .abbreviated, time: .shortened)
+        if Calendar.current.isDateInToday(d) { return L10n.formatDate(d, date: .omitted, time: .shortened) }
+        return L10n.formatDate(d, date: .abbreviated, time: .shortened)
     }
 }
 
@@ -400,7 +400,7 @@ struct PrintView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "drop.fill").font(.system(size: 11)).foregroundStyle(.red)
                         Text(L10n.t("\(item.printer.displayName) 墨量偏低：", "\(item.printer.displayName) is low on ink: ")
-                             + item.markers.map { "\($0.name) \($0.level ?? 0)%" }.joined(separator: "、"))
+                             + item.markers.map { "\($0.name) \($0.level ?? 0)%" }.joined(separator: L10n.listSeparator))
                             .font(.system(size: 11.5)).lineLimit(2)
                     }
                 }
@@ -452,10 +452,10 @@ struct PrintOverviewView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(d.visiblePrinters.isEmpty ? L10n.t("还没有打印机", "No printers yet")
                              : L10n.t("\(d.visiblePrinters.count) 台打印机 · \(d.liveJobs.count) 个任务进行中",
-                                      "\(d.visiblePrinters.count) printer(s) · \(d.liveJobs.count) active job(s)"))
+                                      "\(L10n.plural(d.visiblePrinters.count, "printer")) · \(L10n.plural(d.liveJobs.count, "active job"))"))
                             .font(.system(size: 15, weight: .bold))
-                        Text(L10n.t("直接对接 macOS 自带的 CUPS,查看状态与墨量、提交打印、管理任务",
-                                    "Talks directly to macOS's CUPS: status & ink, printing, job control"))
+                        Text(L10n.t("直接对接 macOS 自带的 CUPS，查看状态与墨量、提交打印、管理任务",
+                                    "Talks directly to macOS CUPS: status and ink, printing, and job control"))
                             .font(.system(size: 11)).foregroundStyle(SysTheme.secondary)
                     }
                     Spacer()
@@ -472,7 +472,7 @@ struct PrintOverviewView: View {
                         Text(L10n.t("在「管理」页搜索局域网里的打印机并添加（免驱 IPP Everywhere），或先到系统设置里添加。",
                                     "Add a printer from the Manage tab (driverless IPP Everywhere) or in System Settings."))
                             .font(.system(size: 11.5)).foregroundStyle(SysTheme.secondary)
-                        PBtn(title: L10n.t("去添加打印机", "Add a printer"), symbol: "plus", prominent: true) { center.tab = .manage }
+                        PBtn(title: L10n.t("去添加打印机", "Add Printer"), symbol: "plus", prominent: true) { center.tab = .manage }
                     }
                 }
 
@@ -558,7 +558,7 @@ enum PrintAction {
             FloatingBarController.shared.hide()
             Task { @MainActor in
                 let c = PrintCenter.shared
-                let stamp = Date().formatted(date: .abbreviated, time: .shortened)
+                let stamp = L10n.formatDate(Date(), date: .abbreviated, time: .shortened)
                 c.submit.clear()
                 c.submit.add(text: text, title: (app.map { "\($0) · " } ?? "") + L10n.t("选中文字 \(stamp)", "Selection \(stamp)"))
                 c.tab = .submit

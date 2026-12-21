@@ -241,7 +241,7 @@ enum AgentInstallMethod: Equatable, Sendable {
             return "Homebrew"
         case .npm: return "npm"
         case .bun: return "Bun"
-        case .unknown: return L10n.t("独立二进制", "Standalone")
+        case .unknown: return L10n.t("独立二进制", "Standalone binary")
         }
     }
 
@@ -1536,7 +1536,7 @@ enum AgentRuntime {
                 commandDisplay: "\(kind.displayName) update",
                 output: "",
                 errorMessage: L10n.t("未获取到 \(kind.displayName) 官方下载链接，请先点击检查更新或前往官网下载。",
-                                     "Could not resolve \(kind.displayName) download URL. Check for updates again or download from the website.")
+                                     "Couldn’t resolve the \(kind.displayName) download URL. Check for updates again or download from the website.")
             )
         }
 
@@ -1914,7 +1914,7 @@ enum AgentRuntime {
             return .success(())
         }
         guard currentKey == item.startKey else {
-            return .failure(.unavailable(L10n.t("进程已退出或 PID 已被复用，已取消操作", "Process exited or PID was reused; action cancelled")))
+            return .failure(.unavailable(L10n.t("进程已退出或 PID 已被复用，已取消操作", "Process exited or PID was reused; action canceled")))
         }
 
         if item.role == .desktopApp,
@@ -2137,7 +2137,7 @@ enum AgentRuntime {
     private static func httpGetData(_ urlString: String, accept: String = "application/json", useProxy: Bool = true) async -> Data? {
         guard let url = URL(string: urlString) else { return nil }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
-        req.setValue("PopBar-AgentManager", forHTTPHeaderField: "User-Agent")
+        req.setValue("EasyBar-AgentManager", forHTTPHeaderField: "User-Agent")
         req.setValue(accept, forHTTPHeaderField: "Accept")
 
         let session: URLSession

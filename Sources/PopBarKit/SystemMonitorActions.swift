@@ -17,8 +17,8 @@ enum SystemMonitorActions {
             case .done, .cancelled: return ""
             case .notFound: return L10n.t("进程已停止运行。", "The process is no longer running.")
             case .permission: return L10n.t("权限不足：该进程属于系统或其他用户。", "Permission denied: the process belongs to the system or another user.")
-            case .protected: return L10n.t("系统进程，无法终止。", "System process, can’t be terminated.")
-            case .changed: return L10n.t("进程在查看过程中已变化，请刷新后重试。", "The process changed while you were looking at it. Refresh and try again.")
+            case .protected: return L10n.t("系统进程，无法终止。", "System processes can’t be terminated.")
+            case .changed: return L10n.t("进程在查看过程中已变化，请刷新后重试。", "This process changed while being inspected. Refresh and try again.")
             case .failed(let s): return s
             }
         }
@@ -81,9 +81,9 @@ enum SystemMonitorActions {
             : L10n.t("终止「\(g.name)」？", "Terminate “\(g.name)”?")
         a.informativeText = force
             ? L10n.t("将立即结束该进程\(extra)，未保存的数据会丢失。",
-                     "Ends the process\(extra) immediately; unsaved data is lost.")
+                     "This will immediately end the process\(extra). Any unsaved data will be lost.")
             : L10n.t("将请求该进程\(extra)退出，允许它先保存数据。",
-                     "Asks the process\(extra) to quit so it can save its data.")
+                     "This asks the process\(extra) to quit so it can save any unsaved data.")
         a.addButton(withTitle: force ? L10n.t("强制退出", "Force Quit") : L10n.t("终止", "Terminate"))
         a.addButton(withTitle: L10n.t("取消", "Cancel"))
         NSApp.activateForUI()
@@ -120,7 +120,7 @@ enum SystemMonitorActions {
         guard r != .done, r != .cancelled else { return }
         let e = NSAlert()
         e.alertStyle = .warning
-        e.messageText = L10n.t("无法结束「\(g.name)」", "Couldn’t end “\(g.name)”")
+        e.messageText = L10n.t("无法结束「\(g.name)」", "Couldn’t terminate “\(g.name)”")
         e.informativeText = r.message
         NSApp.activateForUI()
         e.runModal()

@@ -109,7 +109,7 @@ enum QRCodePanel {
         }
         copyBtn.bezelStyle = .rounded
         copyBtn.controlSize = .small
-        let saveBtn = ClosureButton(title: L10n.t("存为 PNG", "Save PNG")) {
+        let saveBtn = ClosureButton(title: L10n.t("存为 PNG", "Save as PNG…")) {
             savePNG(img, suggestedName: "qrcode.png")
             panel?.orderOut(nil)
         }

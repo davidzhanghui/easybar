@@ -1,4 +1,5 @@
 import XCTest
+import PopBarCore
 @testable import PopBarKit
 
 final class VPSMonitorTests: XCTestCase {
@@ -205,6 +206,22 @@ final class VPSMonitorTests: XCTestCase {
         XCTAssertTrue(s.autoLinks[0].url.contains("__HOST__:49934"))
         XCTAssertFalse(s.autoLinks[0].url.contains("\n"))
         XCTAssertFalse(s.autoLinks[0].url.contains("\r"))
+    }
+
+    func testAutoLinkDisplayNameLocalization() {
+        let prev = L10n.preference
+        defer { L10n.preference = prev }
+
+        let bare = VPSLink(id: "1", name: "__AUTO__", url: "")
+        let withPort = VPSLink(id: "2", name: "__AUTO__:443", url: "")
+
+        L10n.preference = "zh"
+        XCTAssertEqual(bare.displayName, "自动")
+        XCTAssertEqual(withPort.displayName, "自动 443")
+
+        L10n.preference = "en"
+        XCTAssertEqual(bare.displayName, "Auto")
+        XCTAssertEqual(withPort.displayName, "Auto 443")
     }
 
     func testAutoRefreshPolicy() {

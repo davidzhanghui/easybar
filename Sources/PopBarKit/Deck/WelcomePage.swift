@@ -25,10 +25,10 @@ enum PermissionCheck {
     static func reason(_ k: PermissionKind) -> String {
         switch k {
         case .accessibility: return L10n.t("读取选中的文字、替换原文。没有它浮动条无法工作。", "Read and replace selected text. The bar can't work without it.")
-        case .inputMonitoring: return L10n.t("监听拖拽和双击以弹出工具条。只有辅助功能时，快捷键仍可用，鼠标划词不会。", "Watch drag and double-click to show the bar. With Accessibility alone, the hotkey still works but mouse selection won't.")
-        case .screenRecording: return L10n.t("截屏、录屏和截图 OCR。", "Screenshots, recordings and screenshot OCR.")
+        case .inputMonitoring: return L10n.t("监听拖拽和双击以弹出工具条。只有辅助功能时，快捷键仍可用，鼠标划词不会。", "Detect dragging and double-clicking to show the bar. With Accessibility alone, the keyboard shortcut still works, but mouse selection won’t.")
+        case .screenRecording: return L10n.t("截屏、录屏和截图 OCR。", "Screenshots, recordings, and screenshot OCR.")
         case .reminders: return L10n.t("今日待办与提醒事项双向同步。", "Two-way sync between To-Do and Reminders.")
-        case .calendar: return L10n.t("把完成的专注记到日历。", "Log finished focus sessions to Calendar.")
+        case .calendar: return L10n.t("把完成的专注记到日历。", "Log completed focus sessions to Calendar.")
         case .localNetwork: return L10n.t("扫描并连接局域网里的电视。", "Find and connect to TVs on your network.")
         case .microphone: return L10n.t("录屏时录入麦克风声音。", "Record your voice with screen recordings.")
         case .camera: return L10n.t("录屏时的摄像头画中画。", "Camera overlay in recordings.")
@@ -100,13 +100,13 @@ struct WelcomePage: View {
 
     var body: some View {
         DSPageShell(L10n.t("欢迎使用轻吧（EasyBar）", "Welcome to EasyBar"),
-                    subtitle: L10n.t("选中文字就弹出工具条：复制、翻译、搜索、朗读、加入待办。", "Select text and a toolbar appears: copy, translate, search, speak, add to To-Do.")) {
+                    subtitle: L10n.t("选中文字就弹出工具条：复制、翻译、搜索、朗读、加入待办。", "Select text and a toolbar appears: copy, translate, search, speak, and add to To-Do.")) {
             DSButton(L10n.t("开始使用", "Get Started"), icon: "arrow-right", kind: .primary) { finish() }
         } content: {
             HStack(spacing: 12) {
                 tip("text-cursor", L10n.t("划词", "Select"), L10n.t("在任何 App 里拖选或双击文字", "Drag or double-click text in any app"))
-                tip("keyboard", KeyCombo.display(ConfigStore.shared.config.hotkeys.showBar), L10n.t("用键盘选中后按它唤起", "Summon after selecting with the keyboard"))
-                tip("layout-grid", KeyCombo.display(ConfigStore.shared.config.hotkeys.deck), L10n.t("打开 Deck：工具与设置都在这里", "Open the Deck: tools and settings"))
+                tip("keyboard", KeyCombo.display(ConfigStore.shared.config.hotkeys.showBar), L10n.t("用键盘选中后按它唤起", "Show the bar after selecting text with the keyboard"))
+                tip("layout-grid", KeyCombo.display(ConfigStore.shared.config.hotkeys.deck), L10n.t("打开 Deck：工具与设置都在这里", "Open Deck for tools and settings"))
             }
             .fixedSize(horizontal: false, vertical: true)   // 三张卡片等高
             permissionsHeader.id(refresh)
@@ -118,8 +118,8 @@ struct WelcomePage: View {
             }
             .dsCardBackground()
             .id(refresh)
-            Text(L10n.t("PopBar 不联网收集任何数据；翻译请求只发给你自己配置的服务。",
-                        "PopBar collects nothing; translation requests go only to services you configure."))
+            Text(L10n.t("EasyBar 不联网收集任何数据；翻译请求只发给你自己配置的服务。",
+                        "EasyBar collects no data; translation requests are sent only to services you configure."))
                 .font(DS.caption).foregroundStyle(DS.muted)
         }
         .onReceive(timer) { _ in
@@ -168,7 +168,7 @@ struct WelcomePage: View {
             switch granted {
             case .some(true): DSChip(L10n.t("已授权", "Granted"), tone: .success, icon: "check")
             case .some(false): DSButton(L10n.t("去授权", "Allow"), kind: .primary) { Task { await PermissionCheck.request(k) } }
-            case .none: DSChip(L10n.t("首次使用时询问", "Asked on first use"))
+            case .none: DSChip(L10n.t("首次使用时询问", "Prompted on first use"))
             }
         }
         .padding(.horizontal, 16).frame(minHeight: 64)

@@ -203,7 +203,7 @@ final class DeckController: NSObject, NSWindowDelegate {
         w.minSize = NSSize(width: 820, height: 520)
         w.isReleasedWhenClosed = false
         w.backgroundColor = Theme.bg
-        w.title = "EasyBar · 轻吧"
+        w.title = L10n.t("EasyBar · 轻吧", "EasyBar")
         w.delegate = self
         badges.refresh()
         let host = NSHostingView(rootView: DeckRootView(state: state, registry: ModuleRegistry.shared, badges: badges))
@@ -228,6 +228,7 @@ final class DeckController: NSObject, NSWindowDelegate {
         })
         observers.append(nc.addObserver(forName: ConfigStore.didChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
+                self?.window?.title = L10n.t("EasyBar · 轻吧", "EasyBar")
                 guard let self else { return }
                 self.badges.refresh()
                 let sig = (ConfigStore.shared.config.language,
@@ -397,8 +398,8 @@ struct DeckSidebar: View {
                         .frame(width: 28, height: 28).contentShape(Rectangle())
                 }
                 .buttonStyle(DSPressStyle())
-                .help(L10n.t("切换侧栏（⌃⌘S）", "Toggle sidebar (⌃⌘S)"))
-                .accessibilityLabel(L10n.t("切换侧栏", "Toggle sidebar"))
+                .help(L10n.t("切换侧栏（⌃⌘S）", "Toggle Sidebar (⌃⌘S)"))
+                .accessibilityLabel(L10n.t("切换侧栏", "Toggle Sidebar"))
             }
             .frame(maxWidth: .infinity, minHeight: 36)
             .padding(.horizontal, collapsed ? 6 : 12)

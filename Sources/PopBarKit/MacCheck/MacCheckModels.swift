@@ -142,15 +142,15 @@ enum MCInteractiveKind: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     var subtitle: String {
         switch self {
-        case .keyboard: return L10n.t("全屏逐键点亮、媒体键与卡键识别", "Fullscreen per-key, media keys and stuck-key check")
-        case .screen: return L10n.t("纯色、灰阶与棋盘格检查坏点偏色", "Solid colors, grayscale and grid for dead pixels")
-        case .audio: return L10n.t("左、右及立体声合成音验证扬声器", "Left, right and stereo tones for speakers")
+        case .keyboard: return L10n.t("全屏逐键点亮、媒体键与卡键识别", "Full-screen per-key, media keys, and stuck-key check")
+        case .screen: return L10n.t("纯色、灰阶与棋盘格检查坏点偏色", "Solid colors, grayscale, and grid for dead pixels")
+        case .audio: return L10n.t("左、右及立体声合成音验证扬声器", "Left, right, and stereo tones for speakers")
         case .microphone: return L10n.t("实时电平监测与 3 秒录音回放", "Live meter and 3-second loopback recording")
         case .camera: return L10n.t("实时预览检查清晰度与传感器坏点", "Live preview for sharpness and blemishes")
         case .touchID: return L10n.t("验证指纹识别模块是否工作正常", "Verify biometric sensor availability")
-        case .trackpad: return L10n.t("检测点击、压感、滚动与多指触控", "Test clicks, Force Touch, scroll and multitouch")
-        case .stress: return L10n.t("多核满载压测并实时监控温度与风扇", "Multi-core load with live temp & fan telemetry")
-        case .diskSpeed: return L10n.t("绕过页缓存测量 SSD 真实顺序读写", "Direct F_NOCACHE sequential read/write speed")
+        case .trackpad: return L10n.t("检测点击、压感、滚动与多指触控", "Test clicks, Force Touch, scrolling, and multitouch")
+        case .stress: return L10n.t("多核满载压测并实时监控温度与风扇", "Multi-core load with live temp and fan telemetry")
+        case .diskSpeed: return L10n.t("绕过页缓存测量 SSD 真实顺序读写", "Direct sequential read/write speed (bypasses cache)")
         case .portsLive: return L10n.t("基于 IOKit 事件实时监听外设热插拔", "Event-driven USB/TB hot-plug verification")
         }
     }
@@ -577,12 +577,12 @@ enum MCAIAdvisor {
         let specs: [(id: String, name: String, params: String, quant: String, req: Int, ex: String)] = [
             ("3b", L10n.t("端侧轻量级", "Ultra-Light"), "3B – 4B", "Q4_K_M", 4, "Qwen3-4B / Llama-3.2-3B / Gemma-3-4B"),
             ("7b", L10n.t("日常主力级", "Everyday"), "7B – 9B", "Q4_K_M", 7, "Qwen3-8B / Llama-3.1-8B / DeepSeek-R1-8B"),
-            ("14b", L10n.t("高智商甜点级", "Sweet Spot"), "14B – 16B", "Q4_K_M", 12, "Qwen3-14B / DeepSeek-R1-14B / Phi-4-14B"),
+            ("14b", L10n.t("高智商甜点级", "Balanced"), "14B – 16B", "Q4_K_M", 12, "Qwen3-14B / DeepSeek-R1-14B / Phi-4-14B"),
             ("32b", L10n.t("专业编码推理级", "Pro Coding"), "27B – 32B", "Q4_K_M", 22, "Qwen3-32B / Qwen2.5-Coder-32B / Gemma-3-27B"),
             ("70b", L10n.t("旗舰大模型", "Flagship"), "70B – 72B", "Q4_K_M", 46, "Llama-3.3-70B / Qwen2.5-72B / DeepSeek-R1-70B"),
             ("120b", L10n.t("大型百亿旗舰", "Large 100B+"), "80B – 123B", "Q4_K_M", 84, "Mistral-Large-123B / Command-A-111B / Qwen3-Coder-Next-80B"),
-            ("235b", L10n.t("超大 MoE（235B）", "Ultra MoE 235B"), "235B (A22B)", "Q4_K_M", 156, "Qwen3-235B-A22B（权重约 142 GB）"),
-            ("671b", L10n.t("满血超大 MoE", "Flagship MoE 671B"), "671B", "Q4_K_M", 420, "DeepSeek-V3 / DeepSeek-R1-671B（权重约 400 GB）"),
+            ("235b", L10n.t("超大 MoE（235B）", "Ultra MoE 235B"), "235B (A22B)", "Q4_K_M", 156, L10n.t("Qwen3-235B-A22B（权重约 142 GB）", "Qwen3-235B-A22B (~142 GB weights)")),
+            ("671b", L10n.t("满血超大 MoE", "Flagship MoE 671B"), "671B", "Q4_K_M", 420, L10n.t("DeepSeek-V3 / DeepSeek-R1-671B（权重约 400 GB）", "DeepSeek-V3 / DeepSeek-R1-671B (~400 GB weights)")),
         ]
         return specs.map { sp in
             let fit: MCAIFitLevel

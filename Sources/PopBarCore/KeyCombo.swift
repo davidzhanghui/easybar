@@ -134,8 +134,8 @@ public enum HotkeyAnalysis {
         var m: [KeyCombo: (String, String)] = [:]
         func add(_ s: String, _ zh: String, _ en: String) { if let k = KeyCombo(s) { m[k] = (zh, en) } }
         add("cmd+space", "聚焦搜索", "Spotlight")
-        add("ctrl+space", "上一个输入法", "Previous input source")
-        add("ctrl+opt+space", "下一个输入法", "Next input source")
+        add("ctrl+space", "上一个输入法", "Previous Input Source")
+        add("ctrl+opt+space", "下一个输入法", "Next Input Source")
         add("cmd+tab", "切换 App", "App Switcher")
         add("cmd+shift+3", "系统截屏", "Screenshot")
         add("cmd+shift+4", "系统截屏", "Screenshot")

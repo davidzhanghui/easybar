@@ -272,39 +272,41 @@ struct ProcessDetailOverlay: View {
         var source: [Field] = []
         let (confText, confTint): (String, Color)
         switch d.confidence {
-        case .high: (confText, confTint) = (L10n.t("高可信度", "High confidence"), Self.green)
-        case .medium: (confText, confTint) = (L10n.t("中可信度", "Medium confidence"), SysTheme.cpu)
+        case .high: (confText, confTint) = (L10n.t("高可信度", "High"), Self.green)
+        case .medium: (confText, confTint) = (L10n.t("中可信度", "Medium"), SysTheme.cpu)
         case .possible: (confText, confTint) = (L10n.t("可能", "Possible"), Self.orange)
         }
         source.append(Field(label: L10n.t("置信度", "Confidence"), value: confText, tint: confTint))
         if !d.evidence.isEmpty { source.append(Field(label: L10n.t("识别依据", "Evidence"), value: d.evidence, mono: true)) }
         if let o = d.owner { source.append(Field(label: L10n.t("归属", "Owner"), value: L10n.t("子进程：\(o)", "Child of \(o)"))) }
-        if let v = d.launchdReason { source.append(Field(label: L10n.t("launchd 触发原因", "launchd reason"), value: v)) }
-        if let v = d.launchdService { source.append(Field(label: L10n.t("launchd 服务", "launchd service"), value: v, mono: true)) }
+        if let v = d.launchdReason { source.append(Field(label: L10n.t("launchd 触发原因", "launchd Reason"), value: v)) }
+        if let v = d.launchdService { source.append(Field(label: L10n.t("launchd 服务", "launchd Service"), value: v, mono: true)) }
         if let v = d.plistPath { source.append(Field(label: "Plist", value: v, mono: true)) }
-        if let k = d.keepAlive { source.append(Field(label: L10n.t("自动保活", "Keep alive"), value: k ? L10n.t("是", "Yes") : L10n.t("否", "No"))) }
+        if let k = d.keepAlive { source.append(Field(label: L10n.t("自动保活", "Keep Alive"), value: k ? L10n.t("是", "Yes") : L10n.t("否", "No"))) }
         if !d.triggers.isEmpty { source.append(Field(label: L10n.t("触发条件", "Triggers"), value: d.triggers.joined(separator: " · "))) }
 
         var res: [Field] = [
             Field(label: L10n.t("线程数", "Threads"), value: String(d.threads)),
-            Field(label: L10n.t("打开文件", "Open files"), value: String(d.openFiles)),
+            Field(label: L10n.t("打开文件", "Open Files"), value: String(d.openFiles)),
         ]
         if !d.ports.isEmpty {
-            res.append(Field(label: L10n.t("监听端口", "Listening ports"),
+            res.append(Field(label: L10n.t("监听端口", "Listening Ports"),
                              value: d.ports.prefix(8).map { $0.address + ($0.isPublic ? " ⚠︎" : "") }.joined(separator: "  "),
                              mono: true))
         }
-        if d.preventsSleep { res.append(Field(label: L10n.t("阻止睡眠", "Prevents sleep"), value: L10n.t("是", "Yes"), tint: Self.orange)) }
+        if d.preventsSleep { res.append(Field(label: L10n.t("阻止睡眠", "Preventing Sleep"), value: L10n.t("是", "Yes"), tint: Self.orange)) }
         res.append(Field(label: L10n.t("磁盘 I/O", "Disk I/O"),
-                         value: "\(ProcessText.bytes(d.diskRead)) R · \(ProcessText.bytes(d.diskWritten)) W"))
+                         value: L10n.t("读 \(ProcessText.bytes(d.diskRead)) · 写 \(ProcessText.bytes(d.diskWritten))",
+                                       "Read \(ProcessText.bytes(d.diskRead)) · Written \(ProcessText.bytes(d.diskWritten))")))
 
         var env: [Field] = []
         if !d.user.isEmpty { env.append(Field(label: L10n.t("用户", "User"), value: d.user)) }
         if let s = d.started {
-            env.append(Field(label: L10n.t("启动时间", "Started"), value: ProcessText.compactDuration(Date().timeIntervalSince(s))))
+            let dur = ProcessText.compactDuration(Date().timeIntervalSince(s))
+            env.append(Field(label: L10n.t("启动时间", "Started"), value: L10n.t("\(dur) 前", "\(dur) ago")))
         }
-        if let c = d.cwd { env.append(Field(label: L10n.t("工作目录", "Working dir"), value: c, mono: true)) }
-        if let gi = d.gitRepo { env.append(Field(label: L10n.t("Git 仓库", "Git repo"), value: gi, mono: true)) }
+        if let c = d.cwd { env.append(Field(label: L10n.t("工作目录", "Working Folder"), value: c, mono: true)) }
+        if let gi = d.gitRepo { env.append(Field(label: L10n.t("Git 仓库", "Git Repository"), value: gi, mono: true)) }
         if !d.children.isEmpty { env.append(Field(label: L10n.t("子进程", "Children"), value: d.children.prefix(6).joined(separator: " · "))) }
         if let app = g.appPath {
             env.append(Field(label: L10n.t("可执行文件", "Executable"),
@@ -347,7 +349,7 @@ struct ProcessDetailOverlay: View {
             }
             if !rest.isEmpty {
                 HStack {
-                    Text(L10n.t("其余 \(rest.count) 个进程", "\(rest.count) more processes"))
+                    Text(L10n.t("其余 \(rest.count) 个进程", "\(rest.count) more \(rest.count == 1 ? "process" : "processes")"))
                     Spacer()
                     Text(ProcessText.bytes(rest.reduce(0) { $0 + $1.memoryBytes }))
                 }
@@ -404,7 +406,7 @@ struct ProcessDetailOverlay: View {
                 HStack(spacing: 5) {
                     Image(systemName: showRaw ? "chevron.down" : "chevron.right")
                         .font(.system(size: 8, weight: .bold)).frame(width: 8)
-                    Text(L10n.t("原始路径与命令", "Raw path and command")).font(.system(size: 11, weight: .semibold))
+                    Text(L10n.t("原始路径与命令", "Raw Path & Command")).font(.system(size: 11, weight: .semibold))
                     Spacer()
                 }
                 .foregroundStyle(SysTheme.secondary)
@@ -450,7 +452,7 @@ struct ProcessDetailOverlay: View {
             } else if protected {
                 HStack(spacing: 6) {
                     Image(systemName: "lock.fill").font(.system(size: 10)).foregroundStyle(SysTheme.secondary)
-                    Text(L10n.t("系统进程，无法终止", "System process, can’t be terminated"))
+                    Text(L10n.t("系统进程，无法终止", "System processes can’t be terminated"))
                         .font(.system(size: 11)).foregroundStyle(SysTheme.secondary)
                     Spacer(minLength: 0)
                 }
@@ -503,7 +505,7 @@ struct ProcessDetailOverlay: View {
     private func summaryText(_ g: ProcessGroup) -> String {
         var lines = ["\(g.name) (PID \(g.mainPID))",
                      L10n.t("\(g.count) 个进程 · CPU \(String(format: "%.1f%%", g.cpuPercent)) · 内存 \(ProcessText.bytes(g.memoryBytes))",
-                            "\(g.count) processes · CPU \(String(format: "%.1f%%", g.cpuPercent)) · memory \(ProcessText.bytes(g.memoryBytes))")]
+                            "\(L10n.plural(g.count, "process", "processes")) · CPU \(String(format: "%.1f%%", g.cpuPercent)) · Memory \(ProcessText.bytes(g.memoryBytes))")]
         guard let d = vm.detail else { return lines.joined(separator: "\n") }
         lines.append(d.source.summary)
         lines.append(L10n.t("启动链：", "Launch chain: ") + d.chain.map { "\($0.appName ?? $0.name)(\($0.pid))" }.joined(separator: " > "))

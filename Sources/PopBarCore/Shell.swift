@@ -52,10 +52,10 @@ public enum Shell {
             case .exited(0): return ""
             case .exited(let c):
                 let e = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-                if e.isEmpty { return L10n.t("退出码 \(c)", "exit code \(c)") }
+                if e.isEmpty { return L10n.t("退出码 \(c)", "Exit code \(c)") }
                 return e.split(separator: "\n").last.map(String.init) ?? e
-            case .signaled: return L10n.t("进程被终止", "Process was killed")
-            case .timedOut: return L10n.t("执行超时，已终止", "Timed out and was stopped")
+            case .signaled: return L10n.t("进程被终止", "Process was terminated")
+            case .timedOut: return L10n.t("执行超时，已终止", "Timed out and was terminated")
             case .spawnFailed(let e): return L10n.t("无法启动：\(e)", "Cannot start: \(e)")
             }
         }

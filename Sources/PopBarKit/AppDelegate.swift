@@ -163,7 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         menu.addItem(.separator())
         let paused = ConfigStore.shared.config.selectionPaused
-        let pause = AppRouter.menuItem(L10n.t("暂停划词", "Pause Selection")) {
+        let pause = AppRouter.menuItem(L10n.t("暂停划词", "Pause Text Selection")) {
             var c = ConfigStore.shared.config
             c.selectionPaused.toggle()
             try? ConfigStore.shared.save(c)
@@ -259,7 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.contentTintColor = Theme.muted
             button.imagePosition = .imageLeading
             button.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-            button.title = L10n.t("保存中", "Saving")
+            button.title = L10n.t("保存中", "Saving…")
             item.length = 74
         } else {
             button.image = baseStatusImage

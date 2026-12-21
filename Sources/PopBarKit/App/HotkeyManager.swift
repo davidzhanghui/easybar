@@ -82,10 +82,10 @@ final class HotkeyManager: ObservableObject {
     /// 给人看的问题描述
     static func describe(_ issue: HotkeyIssue, titles: [String: String]) -> String {
         switch issue {
-        case .invalid: return L10n.t("无法识别，需要至少一个修饰键", "Invalid; needs at least one modifier")
-        case .duplicate(let other): return L10n.t("与「\(titles[other] ?? other)」冲突", "Conflicts with \(titles[other] ?? other)")
+        case .invalid: return L10n.t("无法识别，需要至少一个修饰键", "Invalid shortcut; include at least one modifier key")
+        case .duplicate(let other): return L10n.t("与「\(titles[other] ?? other)」冲突", "Conflicts with “\(titles[other] ?? other)”")
         case .systemReserved(let who): return L10n.t("系统已占用（\(who)）", "Reserved by macOS (\(who))")
-        case .registrationFailed: return L10n.t("注册失败，可能被其他 App 占用", "Registration failed; another app may own it")
+        case .registrationFailed: return L10n.t("注册失败，可能被其他 App 占用", "Couldn’t register shortcut; it may be in use by another app")
         }
     }
 }

@@ -79,7 +79,7 @@ final class RecordCountdownPanel: NSPanel {
             return s
         }()
 
-        hintLabel.stringValue = L10n.t("Esc 或再按一次快捷键取消", "Esc or press the hotkey again to cancel")
+        hintLabel.stringValue = L10n.t("Esc 或再按一次快捷键取消", "Press Esc or the shortcut again to cancel")
         hintLabel.font = .systemFont(ofSize: 13)
         hintLabel.textColor = NSColor.white.withAlphaComponent(0.75)
         hintLabel.alignment = .center
@@ -103,8 +103,8 @@ final class RecordCountdownPanel: NSPanel {
     /// 倒计时提示（未安装监听时隐藏 Esc 说明）
     func setEscapeHint(_ available: Bool) {
         hintLabel.stringValue = available
-            ? L10n.t("Esc 或再按一次快捷键取消", "Esc or press the hotkey again to cancel")
-            : L10n.t("再按一次快捷键取消", "Press the hotkey again to cancel")
+            ? L10n.t("Esc 或再按一次快捷键取消", "Press Esc or the shortcut again to cancel")
+            : L10n.t("再按一次快捷键取消", "Press the shortcut again to cancel")
     }
 
     override var canBecomeKey: Bool { false }
@@ -141,7 +141,7 @@ final class RecordPanel: NSPanel {
         self.selection = selection
         screenFrame = screen.frame
         pauseButton = Self.makeButton(symbol: "pause.fill", tooltip: L10n.t("暂停", "Pause"), tint: Theme.text2)
-        markerButton = Self.makeButton(symbol: "flag", tooltip: L10n.t("打标记点", "Add marker"), tint: Theme.text2)
+        markerButton = Self.makeButton(symbol: "flag", tooltip: L10n.t("打标记点", "Add Marker"), tint: Theme.text2)
         super.init(contentRect: CGRect(x: 0, y: 0, width: 232, height: 62),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         CaptureChrome.mark(self)   // 截屏/录屏工具界面,不进画面
@@ -247,8 +247,8 @@ final class RecordPanel: NSPanel {
         markerButton.image = NSImage(systemSymbolName: n > 0 ? "flag.fill" : "flag",
                                     accessibilityDescription: nil)
         markerButton.toolTip = n > 0
-            ? L10n.t("已打 \(n) 个标记点", "\(n) marker(s)")
-            : L10n.t("打标记点", "Add marker")
+            ? L10n.t("已打 \(n) 个标记点", L10n.plural(n, "Marker Added", "Markers Added"))
+            : L10n.t("打标记点", "Add Marker")
     }
 
     @objc private func pauseTapped() { pauseAction() }

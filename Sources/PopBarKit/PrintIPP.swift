@@ -235,7 +235,7 @@ enum IPPStatus {
         case 0x0400: return L10n.t("请求格式错误", "Bad request")
         case 0x0401: return L10n.t("没有权限", "Forbidden")
         case 0x0402: return L10n.t("需要认证", "Authentication required")
-        case 0x0404: return L10n.t("找不到对象", "Not found")
+        case 0x0404: return L10n.t("无法执行此操作", "Operation not possible")
         case 0x0406: return L10n.t("找不到对象", "Not found")
         case 0x040a: return L10n.t("文件格式不被支持", "Document format not supported")
         case 0x040b: return L10n.t("不支持的属性或值", "Attributes or values not supported")

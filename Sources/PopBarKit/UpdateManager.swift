@@ -353,7 +353,7 @@ final class UpdateManager: ObservableObject {
         guard FileManager.default.isWritableFile(atPath: parentDir.path) else {
             UpdatePromptController.shared.close()
             let msg = L10n.t("目标目录 \(parentDir.path) 无写入权限，已为你准备好新版本应用，请点击打开后手动拖入应用程序文件夹",
-                             "No write permission for \(parentDir.path). Open the folder and drag PopBar into Applications.")
+                             "EasyBar doesn’t have write permission for \(parentDir.path). Open the folder and drag EasyBar into Applications.")
             state = .manualInstall(rel, packageURL: stagedURL, reason: msg)
             return
         }
@@ -526,10 +526,24 @@ final class UpdateManager: ObservableObject {
         let markURL = Self.updatesCacheDirectory().appendingPathComponent("install-failed")
         guard let raw = try? String(contentsOf: markURL, encoding: .utf8) else { return }
         try? FileManager.default.removeItem(at: markURL)
-        let msg = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let msg = Self.localizedInstallFailure(raw.trimmingCharacters(in: .whitespacesAndNewlines))
         lastInstallFailure = msg.isEmpty
-            ? L10n.t("上次更新安装失败，已保留旧版本", "Previous update failed to install. Your previous version was kept.")
-            : L10n.t("上次更新安装失败，已保留旧版本：\(msg)", "Previous update failed to install: \(msg)")
+            ? L10n.t("上次更新安装失败，已保留旧版本", "The last update failed to install. Your current version was kept.")
+            : L10n.t("上次更新安装失败，已保留旧版本：\(msg)", "The last update failed to install; your current version was kept: \(msg)")
+    }
+
+    private static func localizedInstallFailure(_ raw: String) -> String {
+        if raw == "找不到待安装的新版本文件" {
+            return L10n.t(raw, "Staged update files were not found.")
+        }
+        if raw == "新版本替换失败，已恢复旧版本" {
+            return L10n.t(raw, "Could not replace the app bundle; restored the previous version.")
+        }
+        if raw.hasPrefix("没有权限替换 ") {
+            let target = String(raw.dropFirst("没有权限替换 ".count))
+            return L10n.t(raw, "No permission to replace \(target).")
+        }
+        return raw
     }
 
     private func recordCheckSuccess(now: Date) {
@@ -573,20 +587,20 @@ final class UpdateManager: ObservableObject {
                               "GitHub API rate limit reached. Try again later or open the release page.")
             case .missingChecksum:
                 return L10n.t("发布中缺少校验文件 SHA256SUMS.txt，为安全起见已拒绝安装",
-                              "Release is missing SHA256SUMS.txt. Installation aborted for security.")
+                              "The release is missing SHA256SUMS.txt. Installation was canceled for security.")
             case .missingSignature:
                 return L10n.t("发布中缺少签名文件 SHA256SUMS.txt.sig，为安全起见已拒绝安装",
-                              "Release is missing SHA256SUMS.txt.sig. Installation aborted for security.")
+                              "The release is missing SHA256SUMS.txt.sig. Installation was canceled for security.")
             case .signatureInvalid:
                 return L10n.t("发布签名校验失败（Ed25519 不匹配），安装包可能被篡改，已拒绝安装",
-                              "Release signature verification failed (Ed25519 mismatch). Installation aborted.")
+                              "Release signature verification failed (Ed25519 mismatch). The package may have been tampered with, so installation was canceled.")
             case .checksumMissingEntry(let name):
                 return L10n.t("校验文件中未找到 \(name) 的摘要，已拒绝安装",
-                              "Checksum entry for \(name) not found. Installation aborted.")
+                              "Checksum entry for \(name) was not found. Installation was canceled.")
             case .sizeMismatch:
-                return L10n.t("安装包大小不完整，请重试", "Downloaded file size mismatch. Please try again.")
+                return L10n.t("安装包大小不完整，请重试", "The downloaded file is incomplete or has an unexpected size. Please try again.")
             case .checksumMismatch:
-                return L10n.t("安装包 SHA256 校验未通过，已中止安装", "SHA256 checksum verification failed. Installation aborted.")
+                return L10n.t("安装包 SHA256 校验未通过，已中止安装", "SHA-256 checksum verification failed. Installation was canceled.")
             case .mountFailed(let e):
                 return L10n.t("挂载 DMG 失败：\(e)", "Failed to mount DMG: \(e)")
             case .unzipFailed(let e):
@@ -594,7 +608,7 @@ final class UpdateManager: ObservableObject {
             case .appNotFoundInPackage:
                 return L10n.t("安装包里未找到 EasyBar.app", "EasyBar.app was not found inside the package.")
             case .bundleMismatch(let id):
-                return L10n.t("安装包标识不匹配（\(id)），已中止安装", "Unexpected bundle identifier (\(id)). Installation aborted.")
+                return L10n.t("安装包标识不匹配（\(id)），已中止安装", "Unexpected bundle identifier (\(id)). Installation was canceled.")
             case .codeSignInvalid(let e):
                 return L10n.t("新版本完整性校验未通过：\(e)", "Code signature verification failed: \(e)")
             case .copyFailed(let e):

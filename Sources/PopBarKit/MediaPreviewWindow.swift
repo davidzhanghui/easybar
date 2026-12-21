@@ -60,7 +60,7 @@ enum MediaPreviewItem: Equatable, Identifiable {
         case .recording(let e):
             let dur = RecordUtil.durationText(e.duration)
             let size = ByteCountFormatter.string(fromByteCount: e.bytes, countStyle: .file)
-            let time = Date(timeIntervalSince1970: e.createdAt).formatted(date: .abbreviated, time: .shortened)
+            let time = L10n.formatDate(Date(timeIntervalSince1970: e.createdAt))
             return "\(dur) · \(size) · \(time)"
         }
     }
@@ -369,17 +369,17 @@ private struct MediaPreviewContent: View {
             }
             .disabled(!exists)
 
-            DSIconButton("pin", tint: DS.text2, help: L10n.t("贴图", "Pin"), size: 28) {
+            DSIconButton("pin", tint: DS.text2, help: L10n.t("贴图", "Pin to Screen"), size: 28) {
                 if let img = SnapPage.load(entry) { SnapPage.pin(img, entry: entry) }
             }
             .disabled(!exists)
 
-            DSIconButton("folder-open", tint: DS.text2, help: L10n.t("在访达中显示", "Reveal in Finder"), size: 28) {
+            DSIconButton("folder-open", tint: DS.text2, help: L10n.t("在访达中显示", "Show in Finder"), size: 28) {
                 NSWorkspace.shared.activateFileViewerSelecting([entry.url])
             }
             .disabled(!exists)
 
-            DSIconButton("external-link", tint: DS.text2, help: L10n.t("用默认应用打开", "Open in Default App"), size: 28) {
+            DSIconButton("external-link", tint: DS.text2, help: L10n.t("用默认应用打开", "Open with Default App"), size: 28) {
                 NSWorkspace.shared.open(entry.url)
             }
             .disabled(!exists)
@@ -398,19 +398,19 @@ private struct MediaPreviewContent: View {
             if let src = exportSource, exists {
                 DSIconButton("wand-sparkles",
                              tint: DS.text2,
-                             help: entry.isExported ? L10n.t("从原始录屏重新导出…", "Re-export from the original…")
+                             help: entry.isExported ? L10n.t("从原始录屏重新导出…", "Re-export from Original Recording…")
                                                     : L10n.t("编辑并导出…", "Edit & Export…"),
                              size: 28) {
                     RecordExportController.shared.show(url: src)
                 }
             }
 
-            DSIconButton("folder-open", tint: DS.text2, help: L10n.t("在访达中显示", "Reveal in Finder"), size: 28) {
+            DSIconButton("folder-open", tint: DS.text2, help: L10n.t("在访达中显示", "Show in Finder"), size: 28) {
                 NSWorkspace.shared.activateFileViewerSelecting([entry.url])
             }
             .disabled(!exists)
 
-            DSIconButton("external-link", tint: DS.text2, help: L10n.t("用默认应用打开", "Open in Default App"), size: 28) {
+            DSIconButton("external-link", tint: DS.text2, help: L10n.t("用默认应用打开", "Open with Default App"), size: 28) {
                 NSWorkspace.shared.open(entry.url)
             }
             .disabled(!exists)
@@ -425,7 +425,7 @@ private struct MediaPreviewContent: View {
     private func previewBody(_ item: MediaPreviewItem) -> some View {
         if !FileManager.default.fileExists(atPath: item.url.path) {
             placeholder(icon: "triangle-alert",
-                        text: L10n.t("文件已不存在（可能已被移动或删除）", "The file no longer exists (moved or deleted)"))
+                        text: L10n.t("文件已不存在（可能已被移动或删除）", "File not found. It may have been moved or deleted."))
         } else {
             switch item {
             case .screenshot(let entry):
@@ -526,7 +526,7 @@ private struct ScreenshotPreviewBody: View {
             } else if loadFailed {
                 VStack(spacing: 10) {
                     Icon("triangle-alert", size: 28, color: DS.muted)
-                    Text(L10n.t("无法加载图片", "Failed to load image")).font(DS.caption).foregroundStyle(DS.muted)
+                    Text(L10n.t("无法加载图片", "Unable to load image")).font(DS.caption).foregroundStyle(DS.muted)
                 }
             } else {
                 ProgressView().controlSize(.regular)

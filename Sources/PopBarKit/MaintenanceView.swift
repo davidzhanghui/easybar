@@ -124,10 +124,10 @@ struct MaintenanceView: View {
         } message: { task in
             if task.id == .reindexSpotlight, case .disabled = vm.spotlightState {
                 Text(L10n.t("当前系统卷已关闭 Spotlight 索引。确认后将先开启索引，再触发后台重建。\n需要输入管理员密码。",
-                            "Spotlight indexing is currently disabled on /. Confirming will enable indexing and start rebuilding.\nAdministrator password required."))
+                            "Spotlight indexing is currently disabled on the startup volume. Confirming will enable indexing and start rebuilding.\nAdministrator password required."))
             } else if task.id == .thinSnapshots, case .failed = vm.snapshotState {
                 Text(L10n.t("当前未能读取本地快照数量，继续将按最大力度尝试清除全部可删本地恢复点；也可以先取消并重试读取。\n需要输入管理员密码。",
-                            "Could not read current snapshot count. Continuing will try to purge all purgeable local snapshots; you can cancel and retry listing first.\nAdministrator password required."))
+                            "Couldn’t read the current snapshot count. Continuing will try to purge all purgeable local snapshots; you can cancel and retry listing first.\nAdministrator password required."))
             } else {
                 Text(task.detail + (task.needsAdmin ? L10n.t("\n需要输入管理员密码。", "\nAdministrator password required.") : ""))
             }
@@ -192,7 +192,7 @@ struct MaintenanceView: View {
                 .fixedSize(horizontal: true, vertical: false)
             if task.needsAdmin {
                 Icon("lock", size: 11, color: DS.faint)
-                    .help(L10n.t("需要管理员权限", "Needs admin rights"))
+                    .help(L10n.t("需要管理员权限", "Requires administrator privileges"))
                     .accessibilityLabel(L10n.t("需要管理员权限", "Requires administrator privileges"))
             }
         }
@@ -208,13 +208,13 @@ struct MaintenanceView: View {
             case .loaded(let count, let latest):
                 let label = L10n.t(
                     "本地快照 \(count) 个",
-                    count == 1 ? "1 local snapshot" : "\(count) local snapshots"
+                    L10n.plural(count, "local snapshot")
                 )
                 let text = latest.map { L10n.t("\(label)（最新 \($0)）", "\(label) (latest \($0))") } ?? label
                 DSChip(text, tone: count > 0 ? .accent : .neutral)
             case .failed(let err):
                 HStack(spacing: 4) {
-                    DSChip(L10n.t("读取失败", "Read failed"), tone: .warning)
+                    DSChip(L10n.t("读取失败", "Couldn’t load"), tone: .warning)
                         .help(err)
                     DSButton(L10n.t("重试", "Retry"), icon: "refresh-cw", kind: .ghost) {
                         vm.load()
@@ -244,19 +244,19 @@ struct MaintenanceView: View {
             switch outcome {
             case .success(let at, let detail):
                 let time = Calendar.current.isDateInToday(at)
-                    ? at.formatted(date: .omitted, time: .shortened)
-                    : at.formatted(date: .abbreviated, time: .shortened)
+                    ? L10n.formatDate(at, date: .omitted, time: .shortened)
+                    : L10n.formatDate(at, date: .abbreviated, time: .shortened)
                 let prefix = L10n.t("已完成 · \(time)", "Done · \(time)")
                 if let detail, !detail.isEmpty {
                     return ("\(prefix) — \(detail)", DS.success)
                 }
                 return (prefix, DS.success)
             case .cancelled:
-                return (L10n.t("已取消管理员授权", "Administrator authorization cancelled"), DS.muted)
+                return (L10n.t("已取消管理员授权", "Administrator authorization canceled"), DS.muted)
             case .unknown(let at, let detail):
                 let time = Calendar.current.isDateInToday(at)
-                    ? at.formatted(date: .omitted, time: .shortened)
-                    : at.formatted(date: .abbreviated, time: .shortened)
+                    ? L10n.formatDate(at, date: .omitted, time: .shortened)
+                    : L10n.formatDate(at, date: .abbreviated, time: .shortened)
                 return (L10n.t("结果未知 · \(time) — \(detail)", "Status unknown · \(time) — \(detail)"), DS.warning)
             case .failure(let msg):
                 return (L10n.t("失败：\(msg)", "Failed: \(msg)"), DS.danger)
@@ -275,12 +275,12 @@ struct MaintenanceView: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
                     Icon("info", size: 13, color: DS.muted)
-                    Text(L10n.t("为什么没有「释放内存」「修复磁盘权限」", "Why no “Free Memory” or “Repair Permissions”"))
+                    Text(L10n.t("为什么没有「释放内存」「修复磁盘权限」", "Why No “Free Memory” or “Repair Disk Permissions”?"))
                         .font(DS.font(12.5, .semibold))
                         .foregroundStyle(DS.text)
                 }
                 Text(L10n.t("macOS 会自动管理内存，强行「释放」只是短暂制造内存压力，随后系统又会把缓存装回来；「修复权限」会重置家目录的访问控制，风险大于收益；周期维护脚本 (periodic) 在新版 macOS 中已移除。",
-                            "macOS manages memory itself — forcing a “free” only causes brief memory pressure before caches reload. “Repair permissions” resets home-folder access control, which risks more than it helps. The periodic maintenance scripts were removed in recent macOS."))
+                            "macOS manages memory itself — forcing a “free” only causes brief memory pressure before caches reload. “Repair permissions” resets home-folder access control, which risks more than it helps. The periodic maintenance scripts were removed in recent versions of macOS."))
                     .font(DS.small)
                     .foregroundStyle(DS.muted)
                     .lineSpacing(2)

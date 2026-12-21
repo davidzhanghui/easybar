@@ -13,6 +13,7 @@ struct GeneralSettings: View {
     @EnvironmentObject var e: ConfigEditor
     @ObservedObject private var backupManager = AppBackupManager.shared
     @State private var pendingRestore: PendingRestore?
+    private let dataActionWidth: CGFloat = 116
 
     private struct PendingRestore {
         let url: URL
@@ -35,7 +36,7 @@ struct GeneralSettings: View {
             }
             DSDivider()
             DSSettingRow(L10n.t("彩色图标", "Colorful Icons"),
-                         subtitle: L10n.t("Deck 侧栏，以及浮动条、截屏与录屏工具条的按钮按功能着色", "Tint the Deck sidebar and the selection, screenshot and recording bars by function")) {
+                         subtitle: L10n.t("Deck 侧栏，以及浮动条、截屏与录屏工具条的按钮按功能着色", "Tint icons in the Deck sidebar and the selection, screenshot, and recording bars by function")) {
                 DSToggle(isOn: e.bind(\.colorIcons))
             }
         }
@@ -50,19 +51,21 @@ struct GeneralSettings: View {
             DSSettingRow(L10n.t("点击菜单栏图标", "Menu Bar Click"),
                          subtitle: L10n.t("右键始终弹出菜单", "Right-click always shows the menu")) {
                 DSMenuPicker(selection: e.bind(\.trayClick), options: [
-                    (.menu, L10n.t("弹出菜单", "Show menu")), (.deck, L10n.t("打开 Deck", "Open Deck")),
-                    (.input, L10n.t("输入翻译", "Type to translate")), (.clipboard, L10n.t("翻译剪贴板", "Translate clipboard")),
+                    (.menu, L10n.t("弹出菜单", "Show Menu")), (.deck, L10n.t("打开 Deck", "Open Deck")),
+                    (.input, L10n.t("输入翻译", "Type to Translate")), (.clipboard, L10n.t("翻译剪贴板", "Translate Clipboard")),
                 ])
             }
         }
         DSGroup(L10n.t("数据与备份", "Data & Backup")) {
             DSSettingRow(L10n.t("备份与恢复", "Backup & Restore"),
-                         subtitle: L10n.t("打包全部配置、待办、打印记录、设备列表与历史数据，用于换机迁移或重装恢复（含 API Key，请妥善保管）",
-                                          "Archive all settings, to-dos, print history, devices and app data for migration or restore (contains API keys — keep it safe)")) {
+                         subtitle: L10n.t("备份全部配置及应用数据，用于换机或重装恢复。含 API Key，请妥善保管。",
+                                          "Back up all settings and app data for migration or recovery. Includes API keys — store securely.")) {
                 HStack(spacing: 8) {
-                    DSButton(L10n.t("备份…", "Back Up…"), icon: "download") { startBackup() }
+                    DSButton(L10n.t("创建备份…", "Back Up…"), icon: "download", kind: .primary,
+                             minWidth: dataActionWidth) { startBackup() }
                         .disabled(backupManager.busy)
-                    DSButton(L10n.t("恢复…", "Restore…"), icon: "rotate-ccw", kind: .ghost) { chooseRestore() }
+                    DSButton(L10n.t("恢复备份…", "Restore…"), icon: "rotate-ccw",
+                             minWidth: dataActionWidth) { chooseRestore() }
                         .disabled(backupManager.busy)
                 }
             }
@@ -75,26 +78,32 @@ struct GeneralSettings: View {
                     Spacer()
                     if let savedURL = backupManager.lastBackupFileURL,
                        FileManager.default.fileExists(atPath: savedURL.path) {
-                        DSButton(L10n.t("在访达中显示", "Show in Finder"), kind: .ghost) {
+                        DSButton(L10n.t("定位备份", "Show Backup"), icon: "folder-open", kind: .ghost,
+                                 minWidth: dataActionWidth) {
                             NSWorkspace.shared.activateFileViewerSelecting([savedURL])
                         }
+                        .help(L10n.t("在访达中显示备份文件", "Show the backup file in Finder"))
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
             }
             DSDivider()
             DSSettingRow(L10n.t("数据目录", "Data Folder"), subtitle: PopBarConfig.directoryURL.path) {
-                DSButton(L10n.t("打开", "Open")) {
+                DSButton(L10n.t("打开目录", "Open Folder"), icon: "folder-open", minWidth: dataActionWidth) {
                     try? FileManager.default.createDirectory(at: PopBarConfig.directoryURL, withIntermediateDirectories: true)
                     NSWorkspace.shared.open(PopBarConfig.directoryURL)
                 }
+                .help(L10n.t("在访达中打开数据目录", "Open the data folder in Finder"))
             }
             DSDivider()
             DSSettingRow(L10n.t("配置文件", "Config File"),
-                         subtitle: L10n.t("可手动编辑，保存后自动重新读取；其中包含 API Key，分享前请删除",
-                                          "Editable by hand; reloaded on save. It contains your API keys, so remove them before sharing")) {
-                DSButton(L10n.t("在访达中显示", "Show in Finder")) {
+                         subtitle: L10n.t("可手动编辑，保存后自动生效；分享前请移除其中的 API Key。",
+                                          "Changes reload on save. Remove your API keys before sharing.")) {
+                DSButton(L10n.t("定位文件", "Show File"), icon: "file-text", minWidth: dataActionWidth) {
                     NSWorkspace.shared.activateFileViewerSelecting([PopBarConfig.fileURL])
                 }
+                .help(L10n.t("在访达中显示配置文件", "Show the configuration file in Finder"))
             }
         }
         DSGroup(L10n.t("其他", "More")) {
@@ -127,7 +136,7 @@ struct GeneralSettings: View {
             let count = item.info.manifest.fileCount
             Text(L10n.t(
                 "备份时间：\(dateText)（EasyBar v\(ver)，共 \(count) 个文件）。当前数据会自动保留为 EasyBar.bak-<时间>，不会被直接删除。",
-                "Backed up on \(dateText) (EasyBar v\(ver), \(count) files). Current data will be preserved as EasyBar.bak-<time> before replacing."
+                "Backed up on \(dateText) (EasyBar v\(ver), \(L10n.plural(count, "file"))). Your current data will be saved as EasyBar.bak-<timestamp> before being replaced."
             ))
         }
     }
@@ -166,12 +175,12 @@ struct GeneralSettings: View {
         let parser = ISO8601DateFormatter()
         parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let date = parser.date(from: isoString) {
-            return date.formatted(date: .abbreviated, time: .shortened)
+            return L10n.formatDate(date)
         }
         let fallback = ISO8601DateFormatter()
         fallback.formatOptions = [.withInternetDateTime]
         if let date = fallback.date(from: isoString) {
-            return date.formatted(date: .abbreviated, time: .shortened)
+            return L10n.formatDate(date)
         }
         return isoString
     }
@@ -186,8 +195,8 @@ struct SelectionSettings: View {
         DSGroup(L10n.t("触发", "Trigger")) {
             DSSettingRow(L10n.t("触发方式", "Trigger"), subtitle: L10n.t("选中文字后怎样弹出浮动条", "How the bar appears after selecting text")) {
                 DSSegmented(selection: e.bind(\.triggerMode), options: [
-                    (.both, L10n.t("拖拽 + 双击", "Drag + Double-click")), (.drag, L10n.t("仅拖拽", "Drag only")),
-                    (.doubleClick, L10n.t("仅双击", "Double-click only")),
+                    (.both, L10n.t("拖拽 + 双击", "Drag + Double-Click")), (.drag, L10n.t("仅拖拽", "Drag Only")),
+                    (.doubleClick, L10n.t("仅双击", "Double-Click Only")),
                 ])
             }
             DSDivider()
@@ -228,7 +237,7 @@ struct BarSettings: View {
     var body: some View {
         DSGroup(L10n.t("基本", "Basics")) {
             DSSettingRow(L10n.t("智能胶囊", "Smart Capsule"),
-                         subtitle: L10n.t("识别到链接、算式、颜色、路径等内容时，在最左侧给出一键操作", "One-tap action for links, math, colors, paths and more")) {
+                         subtitle: L10n.t("识别到链接、算式、颜色、路径等内容时，在最左侧给出一键操作", "One-click action for links, math, colors, paths, and more")) {
                 DSToggle(isOn: e.bind(\.toolbar.smartCapsule))
             }
             DSDivider()
@@ -236,13 +245,13 @@ struct BarSettings: View {
                 DSSegmented(selection: e.bind(\.toolbar.searchEngine), options: SearchEngine.allCases.map { ($0, $0.title) })
             }
             DSDivider()
-            DSSettingRow(L10n.t("常用按钮数量", "Primary Buttons"), subtitle: L10n.t("其余放进「更多」面板", "The rest go into More")) {
+            DSSettingRow(L10n.t("常用按钮数量", "Primary Buttons"), subtitle: L10n.t("其余放进「更多」面板", "Remaining buttons appear in the More panel")) {
                 DSNumberField(value: e.bind(\.toolbar.maxVisible), range: 1...8)
             }
             DSDivider()
             DSSettingRow(L10n.t("排序", "Order")) {
                 DSSegmented(selection: e.bind(\.toolbar.order), options: [
-                    (.manual, L10n.t("按下面的顺序", "As listed")), (.perApp, L10n.t("每个 App 常用的靠前", "Most used per app first")),
+                    (.manual, L10n.t("按下面的顺序", "As Listed")), (.perApp, L10n.t("每个 App 常用的靠前", "Most Used per App")),
                 ])
             }
         }
@@ -290,7 +299,7 @@ struct SpeakSettings: View {
     private let synth = AVSpeechSynthesizer()
 
     private var voices: [(String, String)] {
-        [("", L10n.t("自动（跟随文字语言）", "Auto (follow text)"))] + AVSpeechSynthesisVoice.speechVoices()
+        [("", L10n.t("自动（跟随文字语言）", "Auto (Match Text Language)"))] + AVSpeechSynthesisVoice.speechVoices()
             .sorted { ($0.language, $0.name) < ($1.language, $1.name) }
             .map { ($0.identifier, "\($0.name) · \($0.language)") }
     }
@@ -322,8 +331,8 @@ struct PrivacySettings: View {
     @EnvironmentObject var e: ConfigEditor
 
     private let kinds: [(String, String)] = [
-        ("phone", L10n.t("手机号", "Phone")), ("idcard", L10n.t("身份证号", "ID card")), ("bankcard", L10n.t("银行卡号", "Bank card")),
-        ("email", L10n.t("邮箱", "Email")), ("apikey", "API Key"), ("privatekey", L10n.t("私钥", "Private key")),
+        ("phone", L10n.t("手机号", "Phone Number")), ("idcard", L10n.t("身份证号", "ID Card")), ("bankcard", L10n.t("银行卡号", "Bank Card")),
+        ("email", L10n.t("邮箱", "Email")), ("apikey", "API Key"), ("privatekey", L10n.t("私钥", "Private Key")),
         ("internalip", L10n.t("内网 IP", "Internal IP")),
     ]
 
@@ -332,7 +341,7 @@ struct PrivacySettings: View {
             DSSettingRow(L10n.t("发给 AI 之前", "Before Sending to AI"),
                          subtitle: L10n.t("检测到手机号、密钥等内容时的处理方式", "What to do when phone numbers, keys, etc. are found")) {
                 DSSegmented(selection: e.bind(\.privacy.guardMode), options: [
-                    (.ask, L10n.t("询问", "Ask")), (.mask, L10n.t("自动脱敏", "Mask")), (.off, L10n.t("关闭", "Off")),
+                    (.ask, L10n.t("询问", "Ask")), (.mask, L10n.t("自动脱敏", "Auto-Mask")), (.off, L10n.t("关闭", "Off")),
                 ])
             }
             DSDivider()
@@ -356,16 +365,16 @@ struct PrivacySettings: View {
         }
         DSGroup(L10n.t("剪贴板记录", "Clipboard History")) {
             DSSettingRow(L10n.t("记录剪贴板", "Record Clipboard"),
-                         subtitle: L10n.t("密码管理器复制的内容会自动跳过", "Password-manager copies are skipped")) {
+                         subtitle: L10n.t("密码管理器复制的内容会自动跳过", "Items copied from password managers are skipped automatically")) {
                 ClipboardRecordingToggle(isOn: e.bind(\.clipboardHistory.enabled))
             }
             DSDivider()
-            DSSettingRow(L10n.t("保留条数", "Keep"), subtitle: L10n.t("最多 10 条，含置顶", "Up to 10, including pinned")) {
+            DSSettingRow(L10n.t("保留条数", "History Limit"), subtitle: L10n.t("最多 10 条，含置顶", "Up to 10 items, including pinned")) {
                 DSNumberField(value: e.bind(\.clipboardHistory.limit), range: 1...10)
             }
             DSDivider()
             DSSettingRow(L10n.t("重启后保留", "Keep After Restart"),
-                         subtitle: L10n.t("默认只在内存里；开启后图片以文件保存在本机", "Memory only by default; images are saved locally when on")) {
+                         subtitle: L10n.t("默认只在内存里；开启后图片以文件保存在本机", "Stored in memory only by default; when enabled, images are saved locally")) {
                 DSToggle(isOn: e.bind(\.clipboardHistory.persist))
             }
             DSDivider()
@@ -455,7 +464,7 @@ struct TodaySettings: View {
                          subtitle: e.c.todo.dir.isEmpty ? L10n.t("默认（Application Support）；一天一个 Markdown 文件", "Default (Application Support); one Markdown file per day")
                                                         : e.c.todo.dir) {
                 HStack(spacing: 8) {
-                    if !e.c.todo.dir.isEmpty { DSButton(L10n.t("恢复默认", "Default"), kind: .ghost) { e.update { $0.todo.dir = "" } } }
+                    if !e.c.todo.dir.isEmpty { DSButton(L10n.t("恢复默认", "Reset"), kind: .ghost) { e.update { $0.todo.dir = "" } } }
                     DSButton(L10n.t("选择…", "Choose…")) {
                         if let p = FilePick.directory(start: TodoStore.directory().path) { e.update { $0.todo.dir = p } }
                     }
@@ -468,7 +477,7 @@ struct TodaySettings: View {
         }
         DSGroup(L10n.t("系统同步", "Sync")) {
             DSSettingRow(L10n.t("同步到提醒事项", "Sync with Reminders"),
-                         subtitle: L10n.t("与「提醒事项」里的 PopBar 列表双向同步；首次开启会请求授权", "Two-way sync with the PopBar list in Reminders")) {
+                         subtitle: L10n.t("与「提醒事项」里的 EasyBar 列表双向同步；首次开启会请求授权", "Two-way sync with the EasyBar list in Reminders; requests permission when first enabled")) {
                 DSToggle(isOn: Binding(get: { e.c.todo.syncReminders }, set: { v in
                     Task { @MainActor in
                         if v, !(await SystemStore.requestAccess(.reminder)) { SystemStore.showDenied(.reminder); return }
@@ -478,7 +487,7 @@ struct TodaySettings: View {
             }
             DSDivider()
             DSSettingRow(L10n.t("专注写入日历", "Log Focus to Calendar"),
-                         subtitle: L10n.t("每完成一轮专注，在日历的 PopBar 日历里记一个时间块", "Each finished focus session becomes a block in the PopBar calendar")) {
+                         subtitle: L10n.t("每完成一轮专注，在日历的 EasyBar 日历里记一个时间块", "Logs each completed focus session as an event in the EasyBar calendar")) {
                 DSToggle(isOn: Binding(get: { e.c.todo.syncCalendar }, set: { v in
                     Task { @MainActor in
                         if v, !(await SystemStore.requestAccess(.event)) { SystemStore.showDenied(.event); return }
@@ -492,7 +501,7 @@ struct TodaySettings: View {
             DSDivider()
             DSSettingRow(L10n.t("休息时长", "Break")) { DSNumberField(value: e.bind(\.todo.breakMinutes), range: 1...60, suffix: L10n.t("分钟", "min")) }
             DSDivider()
-            DSSettingRow(L10n.t("结束提醒", "Notify"), subtitle: L10n.t("专注 / 休息结束时发系统通知", "Notify when a session ends")) {
+            DSSettingRow(L10n.t("结束提醒", "Session Alerts"), subtitle: L10n.t("专注 / 休息结束时发系统通知", "Send a notification when a focus or break session ends")) {
                 DSToggle(isOn: e.bind(\.todo.notify))
             }
         }
@@ -517,7 +526,7 @@ struct AboutSettings: View {
                 Image(nsImage: NSApp.applicationIconImage ?? NSImage()).resizable().frame(width: 52, height: 52)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
-                        Text("轻吧 · EasyBar").font(DS.font(18, .semibold)).foregroundStyle(DS.text)
+                        Text(L10n.t("轻吧 · EasyBar", "EasyBar")).font(DS.font(18, .semibold)).foregroundStyle(DS.text)
                         versionBadge
                     }
                     Text(L10n.t("划词即用的 macOS 工具条", "A selection toolbar for macOS")).font(DS.caption).foregroundStyle(DS.muted)
@@ -529,7 +538,7 @@ struct AboutSettings: View {
         }
         DSGroup(L10n.t("软件更新", "Software Update")) {
             DSSettingRow(L10n.t("自动检查并预下载更新", "Check & Download Automatically"),
-                         subtitle: L10n.t("每 6 小时在后台检查一次，发现新版本后静默下载并校验", "Checks every 6 hours and silently downloads & verifies updates in the background")) {
+                         subtitle: L10n.t("每 6 小时在后台检查一次，发现新版本后静默下载并校验", "Checks every 6 hours and silently downloads and verifies updates in the background")) {
                 DSToggle(isOn: Binding(
                     get: { e.c.update.autoCheck },
                     set: { v in
@@ -621,14 +630,14 @@ struct AboutSettings: View {
             }
         case .upToDate(let date):
             DSSettingRow(L10n.t("当前已是最新版本", "You're up to date"),
-                         subtitle: L10n.t("检查时间：", "Checked at ") + Self.formatDate(date)) {
+                         subtitle: L10n.t("检查时间：", "Last checked: ") + Self.formatDate(date)) {
                 DSButton(L10n.t("重新检查", "Check Again"), icon: "refresh-cw") { updater.checkManually() }
             }
         case .available(let rel):
             let sub = rel.publishedAt.map {
-                L10n.t("发布于 ", "Released ") + Self.formatDate($0) + L10n.t("，一键下载并自动覆盖重启", " — download, install and relaunch in one click")
-            } ?? L10n.t("一键下载安装包，自动覆盖安装并重启", "Download, install and relaunch automatically")
-            DSSettingRow(L10n.t("发现新版本 v\(rel.version)", "Version v\(rel.version) available"), subtitle: sub) {
+                L10n.t("发布于 ", "Released ") + Self.formatDate($0) + L10n.t("，一键下载并自动覆盖重启", " — download, install, and relaunch in one click")
+            } ?? L10n.t("一键下载安装包，自动覆盖安装并重启", "Download, install, and relaunch automatically")
+            DSSettingRow(L10n.t("发现新版本 v\(rel.version)", "Version \(rel.version) Available"), subtitle: sub) {
                 HStack(spacing: 8) {
                     DSButton(L10n.t("跳过", "Skip"), kind: .ghost) { updater.skipAvailableVersion() }
                     DSButton(L10n.t("立即更新并重启", "Update & Relaunch"), icon: "download", kind: .primary) {
@@ -656,7 +665,7 @@ struct AboutSettings: View {
         case .preparing(let rel, let stage):
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(L10n.t("正在校验并准备 EasyBar v\(rel.version)", "Preparing EasyBar v\(rel.version)"))
+                    Text(L10n.t("正在校验并准备 EasyBar v\(rel.version)", "Preparing EasyBar v\(rel.version)…"))
                         .font(DS.font(13, .medium)).foregroundStyle(DS.text)
                     Text(stage).font(DS.font(11.5)).foregroundStyle(DS.muted)
                 }
@@ -668,12 +677,12 @@ struct AboutSettings: View {
             let sub = updater.installOnQuitArmed
                 ? L10n.t("已下载并通过签名校验，将在退出 EasyBar 时自动安装", "Downloaded and verified — scheduled to install when you quit EasyBar")
                 : L10n.t("已下载并通过签名校验，可立即安装重启或退出时安装", "Downloaded and verified — ready to install now or on quit")
-            DSSettingRow(L10n.t("新版本 v\(rel.version) 已就绪", "Version v\(rel.version) is ready"), subtitle: sub) {
+            DSSettingRow(L10n.t("新版本 v\(rel.version) 已就绪", "Version \(rel.version) Is Ready"), subtitle: sub) {
                 HStack(spacing: 8) {
                     DSButton(L10n.t("跳过", "Skip"), kind: .ghost) { updater.skipAvailableVersion() }
                     DSButton(
                         updater.installOnQuitArmed
-                            ? L10n.t("已安排退出安装", "On Quit")
+                            ? L10n.t("已安排退出安装", "Scheduled on Quit")
                             : L10n.t("退出时安装", "Install on Quit"),
                         kind: .secondary
                     ) {
@@ -687,7 +696,7 @@ struct AboutSettings: View {
         case .installing(let rel, let stage):
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(L10n.t("正在安装 EasyBar v\(rel.version)", "Installing EasyBar v\(rel.version)"))
+                    Text(L10n.t("正在安装 EasyBar v\(rel.version)", "Installing EasyBar v\(rel.version)…"))
                         .font(DS.font(13, .medium)).foregroundStyle(DS.text)
                     Text(stage).font(DS.font(11.5)).foregroundStyle(DS.muted)
                 }
@@ -698,7 +707,7 @@ struct AboutSettings: View {
         case .manualInstall(let rel, let packageURL, let reason):
             DSSettingRow(L10n.t("需要手动拖入安装", "Manual Install Required"), subtitle: reason) {
                 HStack(spacing: 8) {
-                    DSButton(L10n.t("在访达中显示", "Reveal in Finder"), icon: "folder-open", kind: .primary) {
+                    DSButton(L10n.t("在访达中显示", "Show in Finder"), icon: "folder-open", kind: .primary) {
                         NSWorkspace.shared.activateFileViewerSelecting([packageURL])
                     }
                     DSButton(L10n.t("发布页", "Release Page"), icon: "external-link", kind: .ghost) {
@@ -754,6 +763,7 @@ struct AboutSettings: View {
 
     private static func formatDate(_ date: Date) -> String {
         let f = DateFormatter()
+        f.locale = L10n.locale
         f.dateStyle = .medium
         f.timeStyle = .short
         return f.string(from: date)

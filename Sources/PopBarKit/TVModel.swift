@@ -108,7 +108,7 @@ final class TVModel: ObservableObject {
 
     func recheckADB() {
         adbPath = TVAdbLocator.find()
-        if adbMissing { flash(L10n.t("仍未找到 adb,请先在终端执行安装命令", "adb still not found; run the install command in Terminal first")) }
+        if adbMissing { flash(L10n.t("仍未找到 adb，请先在终端执行安装命令", "adb still not found; run the install command in Terminal first")) }
         else { channels.removeAll(); Task { await probeAll() } }
     }
 
@@ -216,9 +216,9 @@ final class TVModel: ObservableObject {
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
                     if (try? await c.ensureConnected()) != nil { await probeSelected(); return }
                 }
-                flash(L10n.t("网络唤醒已发送，但电视 30 秒内未上线", "Wake-on-LAN sent but the TV did not come online in 30 s"))
+                flash(L10n.t("网络唤醒已发送，但电视 30 秒内未上线", "Wake-on-LAN sent, but the TV didn’t come online within 30s"))
             case "manual":
-                flash(L10n.t("这台电视不支持远程开机，请用遥控器开机", "This TV can't be powered on remotely — use its remote"))
+                flash(L10n.t("这台电视不支持远程开机，请用遥控器开机", "This TV can’t be powered on remotely — use the physical remote"))
             default:
                 flash(L10n.t("电视离线：可能已深度关机或 ADB 被关闭。可在「设备」页做一次开机能力实测", "TV is offline (deep power-off, or ADB off). Run the power test on the Devices tab"))
             }
@@ -239,7 +239,7 @@ final class TVModel: ObservableObject {
     func measurePower() {
         guard let (d, c) = current(), !isBusy else { return }
         Task {
-            busy = L10n.t("实测中：正在让电视进入待机…", "Testing: putting the TV to standby…")
+            busy = L10n.t("实测中：正在让电视进入待机…", "Testing: putting the TV into standby…")
             defer { busy = nil }
             let st = await c.probe()
             guard st.online else { flash(L10n.t("电视当前不可控，请先确认电视开着且 ADB 正常", "TV is not reachable — turn it on and check ADB first")); return }
@@ -273,8 +273,8 @@ final class TVModel: ObservableObject {
             await probeSelected()
             let text: [String: String] = [
                 "standby": L10n.t("待机可远程唤醒：开机按钮可用", "Wakes from standby remotely: power-on works"),
-                "wol": L10n.t("支持网络唤醒：开机约需 10 秒", "Supports Wake-on-LAN: power-on takes ~10 s"),
-                "manual": L10n.t("只能遥控器开机：远程开机不可用", "Remote power-on is not available — use the remote"),
+                "wol": L10n.t("支持网络唤醒：开机约需 10 秒", "Supports Wake-on-LAN: power-on takes about 10s"),
+                "manual": L10n.t("只能遥控器开机：远程开机不可用", "Remote power-on is not available — use the physical remote"),
             ]
             flash(L10n.t("实测结果：", "Result: ") + (text[mode] ?? mode))
             let recovered = await c.probe().online
@@ -323,7 +323,7 @@ final class TVModel: ObservableObject {
         Task {
             defer { installProgress = nil }
             for (i, u) in files.enumerated() {
-                if let bad = TVParse.validateAPK(u) { flash("\(u.lastPathComponent)：\(bad)"); continue }
+                if let bad = TVParse.validateAPK(u) { flash("\(u.lastPathComponent)\(L10n.colonSeparator)\(bad)"); continue }
                 do {
                     let result = try await c.installAPK(u, fileIndex: i + 1, fileCount: files.count) { [weak self] progress in
                         Task { @MainActor in self?.installProgress = progress }
@@ -456,7 +456,7 @@ final class TVModel: ObservableObject {
     /// 在指定电视上打开链接(视频直链走播放器,网页走浏览器)。面板没开也能用
     func open(url: URL, on d: TVDevice) async -> String? {
         guard let adb = adbPath ?? TVAdbLocator.find() else {
-            return L10n.t("未找到 adb:请先 brew install android-platform-tools", "adb not found: run brew install android-platform-tools")
+            return L10n.t("未找到 adb：请先 brew install android-platform-tools", "adb not found: run brew install android-platform-tools")
         }
         adbPath = adb
         guard let c = channel(for: d) else { return L10n.t("未找到 adb", "adb not found") }

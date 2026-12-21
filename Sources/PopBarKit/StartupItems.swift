@@ -657,7 +657,7 @@ enum StartupItems {
             let appPath = normalizedLoginItemPath(Bundle.main.bundlePath)
             let appName = (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
                 ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String)
-                ?? "PopBar"
+                ?? "EasyBar"
             out.append(StartupItem(
                 id: "btm:login:\(bundleID)",
                 label: bundleID,
@@ -996,8 +996,8 @@ enum StartupItems {
                 return .failure(L10n.t("无效的服务标识", "Invalid service label"))
             }
             let prompt = enabled
-                ? L10n.t("PopBar 需要管理员权限以启用系统服务 \(item.label)", "PopBar needs administrator permission to enable \(item.label)")
-                : L10n.t("PopBar 需要管理员权限以停用系统服务 \(item.label)", "PopBar needs administrator permission to disable \(item.label)")
+                ? L10n.t("EasyBar 需要管理员权限以启用系统服务 \(item.label)", "EasyBar needs administrator privileges to enable \(item.label)")
+                : L10n.t("EasyBar 需要管理员权限以停用系统服务 \(item.label)", "EasyBar needs administrator privileges to disable \(item.label)")
             switch ShellRun.runAsAdminResult("/bin/launchctl \(action) system/\(item.label)", prompt: prompt, timeout: 120) {
             case .success:
                 return .success(immediate: false)
@@ -1036,7 +1036,7 @@ enum StartupItems {
                              currentBundlePath: String = Bundle.main.bundlePath) -> StartupToggleResult {
         let target = normalizedLoginItemPath(path)
         guard !target.isEmpty, FileManager.default.fileExists(atPath: target) else {
-            return .failure(L10n.t("应用路径不存在", "Application path does not exist"))
+            return .failure(L10n.t("应用路径不存在", "App path does not exist"))
         }
         if normalizedLoginItemPath(currentBundlePath) == target {
             return setSelfLoginItemEnabled(true)
@@ -1066,7 +1066,7 @@ enum StartupItems {
     static func removeLoginItem(at path: String) -> StartupToggleResult {
         let target = normalizedLoginItemPath(path)
         guard !target.isEmpty else {
-            return .failure(L10n.t("无效的应用路径", "Invalid application path"))
+            return .failure(L10n.t("无效的应用路径", "Invalid app path"))
         }
         let script = """
         on run argv
@@ -1197,13 +1197,13 @@ enum StartupItems {
         }
         let stdPath = (item.path as NSString).standardizingPath
         guard isUserLaunchAgentPath(stdPath, userHome: userHome), fileExists(stdPath) else {
-            return .repairedOrChanged(L10n.t("目标 plist 文件已不存在或路径已变更，请刷新列表", "Plist no longer exists or path changed; please refresh"))
+            return .repairedOrChanged(L10n.t("目标 plist 文件已不存在或路径已变更，请刷新列表", "The plist file no longer exists or its path changed. Refresh the list."))
         }
         guard let latestPlist = parsePlist(stdPath), latestPlist.label == item.label else {
-            return .repairedOrChanged(L10n.t("启动项配置已变更，请刷新后重新核对", "Startup item plist changed; refresh and verify again"))
+            return .repairedOrChanged(L10n.t("启动项配置已变更，请刷新后重新核对", "The startup item’s configuration changed. Refresh and check again."))
         }
         guard isBroken(latestPlist, fileExists: fileExists, isInstalled: isInstalled) else {
-            return .repairedOrChanged(L10n.t("该启动项对应的程序或应用已恢复存在，未执行移除", "Target executable or app is now present; removal aborted"))
+            return .repairedOrChanged(L10n.t("该启动项对应的程序或应用已恢复存在，未执行移除", "The target executable or app is present again; nothing was removed."))
         }
 
         var bootoutWarning: String? = nil
@@ -1216,13 +1216,13 @@ enum StartupItems {
                 if let loadedPath, loadedPath != stdPath {
                     bootoutWarning = L10n.t(
                         "内存中同名服务来自 \(loadedPath)，已跳过卸载以免停掉有效服务",
-                        "Loaded service with the same label points to \(loadedPath); skipped bootout"
+                        "A loaded service with the same label points to \(loadedPath); skipped unloading it to avoid stopping a valid service."
                     )
                 } else if loadedPath == stdPath {
                     let bootRes = runCommand("/bin/launchctl", ["bootout", target], 10)
                     if bootRes.status != 0 {
                         let msg = bootRes.err.trimmingCharacters(in: .whitespacesAndNewlines)
-                        bootoutWarning = msg.isEmpty ? L10n.t("launchctl 卸载返回异常", "launchctl bootout returned non-zero status") : msg
+                        bootoutWarning = msg.isEmpty ? L10n.t("launchctl 卸载返回异常", "launchctl failed to unload the service") : msg
                     }
                 }
             }
@@ -1234,7 +1234,7 @@ enum StartupItems {
         case .failure(let err):
             let trashErr = trashErrorReason(for: err)
             if let bootoutWarning {
-                return .failed(L10n.t("\(trashErr)（且卸载提示：\(bootoutWarning)）", "\(trashErr) (bootout: \(bootoutWarning))"))
+                return .failed(L10n.t("\(trashErr)（且卸载提示：\(bootoutWarning)）", "\(trashErr) (unload warning: \(bootoutWarning))"))
             }
             return .failed(trashErr)
         }

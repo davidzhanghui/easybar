@@ -555,7 +555,7 @@ final class ClipboardHistory {
                              action: nil, keyEquivalent: "")
         let sub = NSMenu()
         if items.isEmpty {
-            let e = NSMenuItem(title: L10n.t("（空）", "(empty)"), action: nil, keyEquivalent: "")
+            let e = NSMenuItem(title: L10n.t("（空）", "Empty"), action: nil, keyEquivalent: "")
             e.isEnabled = false
             sub.addItem(e)
         } else {
@@ -570,7 +570,7 @@ final class ClipboardHistory {
             })
             if !pinned.isEmpty {
                 sub.addItem(dispatchItem(
-                    L10n.t("清空全部（含置顶）", "Clear All (incl. Pinned)")) { [weak self] in
+                    L10n.t("清空全部（含置顶）", "Clear All (Including Pinned)")) { [weak self] in
                     self?.clearAll()
                 })
             }
@@ -590,7 +590,9 @@ final class ClipboardHistory {
     /// 单条历史:图标/缩略图 + 标题 + 子菜单(粘贴/仅复制/追加/置顶)
     private func entryItem(_ item: Item) -> NSMenuItem {
         let fmt = DateFormatter()
-        fmt.dateFormat = "HH:mm"
+        fmt.locale = L10n.locale
+        fmt.dateStyle = .none
+        fmt.timeStyle = .short
         let title: String
         var icon: NSImage?
         var isText = false
@@ -603,7 +605,7 @@ final class ClipboardHistory {
             icon?.size = NSSize(width: 32, height: 32)
         case .image(_, let size, _, _):
             title = "\(fmt.string(from: item.time)) · \(Int(size.width))×\(Int(size.height))"
-                + (item.downscaled ? L10n.t("（已缩小）", "(downscaled)") : "")
+                + (item.downscaled ? L10n.t("（已缩小）", " (downscaled)") : "")
             icon = item.thumbnail
         case .files(let urls):
             title = urls.count == 1 ? urls[0].lastPathComponent
@@ -622,7 +624,7 @@ final class ClipboardHistory {
             self?.writeBack(item)
         })
         if isText {
-            actions.addItem(dispatchItem(L10n.t("追加", "Append")) { [weak self] in
+            actions.addItem(dispatchItem(L10n.t("追加", "Append to Clipboard")) { [weak self] in
                 self?.append(item)
             })
         }

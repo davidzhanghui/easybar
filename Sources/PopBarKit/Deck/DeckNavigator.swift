@@ -42,7 +42,7 @@ struct DeckNavigator: View {
                             summary: m.summary, icon: m.icon, shortcut: index < 9 ? "⌘\(index + 1)" : nil)
         }
         options.append(DeckDestination(page: .welcome, title: L10n.t("欢迎与权限", "Welcome & Permissions"),
-                                       group: "EasyBar", summary: "accessibility", icon: "shield-check"))
+                                       group: "EasyBar", summary: L10n.t("上手指引与系统权限（辅助功能、输入监控等）", "Getting started and system permissions (Accessibility, Input Monitoring, etc.)"), icon: "shield-check"))
         options += SettingsSection.allCases.map { section in
             DeckDestination(page: .settings, section: section, title: section.title,
                             group: L10n.t("设置", "Settings"), summary: section.summary, icon: section.icon)
@@ -72,7 +72,7 @@ struct DeckNavigator: View {
                         cursor = (cursor + (key.key == .upArrow ? -1 : 1) + results.count) % results.count
                         return .handled
                     }
-                Button { dismiss() } label: { DSKbd("esc") }.buttonStyle(.plain)
+                Button { dismiss() } label: { DSKbd("Esc") }.buttonStyle(.plain)
                     .keyboardShortcut(.cancelAction)
             }
             .padding(18)
@@ -115,7 +115,7 @@ struct DeckNavigator: View {
             }
             Divider()
             HStack {
-                Text(L10n.t("\(results.count) 个结果", "\(results.count) results"))
+                Text(L10n.t("\(results.count) 个结果", L10n.plural(results.count, "result")))
                 Spacer()
                 Text(L10n.t("↑ ↓  选择      ↩  打开", "↑ ↓  Select      ↩  Open"))
             }

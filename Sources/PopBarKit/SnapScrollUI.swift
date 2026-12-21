@@ -46,15 +46,15 @@ final class SnapScrollPanel: NSPanel {
         self.selection = selection
         screenFrame = screen.frame
         actionBar = SnapToolbar(items: [
-            .button(id: "auto", symbol: "play.fill", tooltip: L10n.t("自动滚动", "Auto-scroll"), tint: Theme.text2,
+            .button(id: "auto", symbol: "play.fill", tooltip: L10n.t("自动滚动", "Auto-Scroll"), tint: Theme.text2,
                     action: onAuto),
             .separator,
-            .button(id: "done", symbol: "checkmark", tooltip: L10n.t("完成并复制", "Done (Copy)"),
+            .button(id: "done", symbol: "checkmark", tooltip: L10n.t("完成并复制", "Done & Copy"),
                     tint: NSColor(srgbRed: 0x1A / 255, green: 0xAD / 255, blue: 0x19 / 255, alpha: 1),
                     action: { onAction(.copy) }),
             .button(id: "save", symbol: "square.and.arrow.down", tooltip: L10n.t("保存", "Save"), tint: Theme.text2,
                     action: { onAction(.save) }),
-            .button(id: "ocr", symbol: "text.viewfinder", tooltip: L10n.t("文字识别", "OCR"), tint: Theme.text2,
+            .button(id: "ocr", symbol: "text.viewfinder", tooltip: L10n.t("文字识别", "Recognize Text"), tint: Theme.text2,
                     action: { onAction(.ocr) }),
             .button(id: "cancel", symbol: "xmark", tooltip: L10n.t("取消", "Cancel"), tint: Theme.danger,
                     action: { onAction(nil) }),
@@ -103,7 +103,7 @@ final class SnapScrollPanel: NSPanel {
 
     func setAutoScrolling(_ on: Bool) {
         actionBar.setSymbol("auto", on ? "pause.fill" : "play.fill",
-                            tooltip: on ? L10n.t("暂停自动滚动", "Pause auto-scroll") : L10n.t("自动滚动", "Auto-scroll"))
+                            tooltip: on ? L10n.t("暂停自动滚动", "Pause Auto-Scroll") : L10n.t("自动滚动", "Auto-Scroll"))
     }
 
     func setReady(_ ready: Bool) {

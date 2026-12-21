@@ -13,8 +13,8 @@ enum ScreenPermission {
         a.messageText = L10n.t("需要「屏幕录制」权限", "Screen Recording Permission Required")
         a.informativeText = L10n.t(
             "截屏、截图翻译和录屏需要读取屏幕内容。\n请在 系统设置 → 隐私与安全性 → 屏幕录制 中允许 EasyBar，然后重新使用本功能。",
-            "Screenshot, screenshot translation and screen recording need to read the screen.\nPlease allow EasyBar in System Settings → Privacy & Security → Screen Recording, then try again.")
-        a.addButton(withTitle: L10n.t("打开设置", "Open Settings"))
+            "Screenshots, screenshot translation, and screen recording require permission to capture your screen.\nAllow EasyBar in System Settings → Privacy & Security → Screen Recording, then try again.")
+        a.addButton(withTitle: L10n.t("打开系统设置", "Open System Settings"))
         a.addButton(withTitle: L10n.t("取消", "Cancel"))
         NSApp.activateForUI()
         if a.runModal() == .alertFirstButtonReturn {

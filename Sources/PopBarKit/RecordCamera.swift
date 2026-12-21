@@ -97,8 +97,8 @@ enum CameraPermission {
         a.messageText = L10n.t("需要「摄像头」权限", "Camera Permission Required")
         a.informativeText = L10n.t(
             "录制摄像头画中画需要摄像头权限。\n请在 系统设置 → 隐私与安全性 → 摄像头 中允许 EasyBar。",
-            "Camera picture-in-picture needs camera access.\nPlease allow EasyBar in System Settings → Privacy & Security → Camera.")
-        a.addButton(withTitle: L10n.t("打开设置", "Open Settings"))
+            "Recording with camera picture-in-picture requires camera access.\nAllow EasyBar in System Settings → Privacy & Security → Camera.")
+        a.addButton(withTitle: L10n.t("打开系统设置", "Open System Settings"))
         a.addButton(withTitle: L10n.t("取消", "Cancel"))
         NSApp.activateForUI()
         if a.runModal() == .alertFirstButtonReturn,

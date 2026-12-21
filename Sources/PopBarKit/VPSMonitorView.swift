@@ -203,14 +203,14 @@ struct VPSPage: View {
             if !model.disabledHosts.isEmpty {
                 return L10n.t("\(model.disabledHosts.count) 台停用", "\(model.disabledHosts.count) disabled")
             }
-            return checked ? L10n.t("全部启用", "All active") : L10n.t("共 \(enabled) 台启用", "\(enabled) active")
+            return checked ? L10n.t("全部启用", "All enabled") : L10n.t("共 \(enabled) 台启用", "\(enabled) enabled")
         }()
 
         let warnings = model.securityWarningCount
-        let securityValue = !checked ? "—" : (warnings == 0 ? L10n.t("正常", "Clean") : "\(warnings)")
+        let securityValue = !checked ? "—" : (warnings == 0 ? L10n.t("正常", "OK") : "\(warnings)")
         let securitySub = !checked
             ? L10n.t("待手动刷新", "Pending refresh")
-            : (warnings == 0 ? L10n.t("无待处理项", "No issues") : L10n.t("\(model.attentionCount) 台需关注", "\(model.attentionCount) hosts"))
+            : (warnings == 0 ? L10n.t("无待处理项", "No issues") : L10n.t("\(model.attentionCount) 台需关注", L10n.plural(model.attentionCount, "host")))
         let securityDot: Color = !checked ? DS.faint : (warnings == 0 ? DS.success : DS.warning)
 
         let vlessValue: String = {
@@ -232,7 +232,7 @@ struct VPSPage: View {
         }()
         let vlessSub: String = !checked
             ? L10n.t("待手动刷新", "Pending refresh")
-            : (model.vlessTestedCount > 0 ? L10n.t("端到端已测", "E2E tested") : L10n.t("按需检测", "On demand"))
+            : (model.vlessTestedCount > 0 ? L10n.t("端到端已测", "Verified") : L10n.t("按需检测", "On demand"))
 
         return HStack(spacing: 0) {
             VPSOverviewCell(
@@ -258,7 +258,7 @@ struct VPSPage: View {
             overviewDivider
             VPSOverviewCell(
                 label: L10n.t("上次检查", "Last Check"),
-                value: model.lastRefresh.map { Self.clock.string(from: $0) } ?? "—",
+                value: model.lastRefresh.map { L10n.formatDate($0, date: .omitted, time: .standard) } ?? "—",
                 sub: L10n.t("手动刷新", "Manual only"),
                 dot: model.refreshing ? DS.accent : DS.faint
             )
@@ -278,7 +278,7 @@ struct VPSPage: View {
             DSSegmented(selection: $filter, options: filterOptions)
             Spacer(minLength: 8)
             if model.hosts.count >= 4 || !query.isEmpty {
-                DSSearchField(L10n.t("筛选主机、系统或地址", "Filter host, OS or endpoint"), text: $query)
+                DSSearchField(L10n.t("筛选主机、系统或地址", "Filter host, OS, or endpoint"), text: $query)
                     .frame(width: 210)
             }
         }
@@ -316,11 +316,6 @@ struct VPSPage: View {
         }
     }
 
-    private static let clock: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm:ss"
-        return f
-    }()
 }
 
 // MARK: - 概览单元格
@@ -413,7 +408,7 @@ private struct VPSHostCard: View {
             return (L10n.t("检查中", "Checking"), DS.accent)
         }
         guard let result else {
-            return (L10n.t("未检查", "Idle"), DS.faint)
+            return (L10n.t("未检查", "Unchecked"), DS.faint)
         }
         return result.online
             ? (L10n.t("在线", "Online"), DS.success)
@@ -435,7 +430,7 @@ private struct VPSHostCard: View {
                                 .lineLimit(1)
                             statusPill
                             if copiedSSH {
-                                Text(L10n.t("已复制 SSH 命令", "SSH copied"))
+                                Text(L10n.t("已复制 SSH 命令", "SSH command copied"))
                                     .font(DS.font(10.5, .medium))
                                     .foregroundStyle(DS.success)
                                     .transition(.opacity)
@@ -517,11 +512,11 @@ private struct VPSHostCard: View {
             Text("·").foregroundStyle(DS.borderStrong)
             Text("\(L10n.t("磁盘", "Disk")) \(Int(r.diskPercent.rounded()))%")
             Text("·").foregroundStyle(DS.borderStrong)
-            Text("\(L10n.t("安全", "Sec")) \(r.securityScore)/100")
+            Text("\(L10n.t("安全", "Security")) \(r.securityScore)/100")
                 .foregroundStyle(Self.scoreColor(r.securityScore))
             if let tcp = result?.tcp {
                 Text("·").foregroundStyle(DS.borderStrong)
-                Text(tcp.ok ? "TCP \(tcp.latencyMs ?? 0) ms" : L10n.t("端口不通", "Port closed"))
+                Text(tcp.ok ? "TCP \(tcp.latencyMs ?? 0) ms" : L10n.t("端口不通", "Port unreachable"))
                     .foregroundStyle(tcp.ok ? DS.muted : DS.danger)
             }
         }
@@ -580,7 +575,7 @@ private struct VPSHostCard: View {
         if let remote {
             let os = Self.shortOS(remote.osName)
             if !os.isEmpty { parts.append(os) }
-            parts.append(L10n.t("\(remote.cores) 核", "\(remote.cores) cores"))
+            parts.append(L10n.t("\(remote.cores) 核", L10n.plural(remote.cores, "core")))
             parts.append(L10n.t("运行 \(Self.uptime(remote.uptime))", "Up \(Self.uptime(remote.uptime))"))
         } else {
             parts.append("ssh \(host.sshAlias)")
@@ -595,10 +590,10 @@ private struct VPSHostCard: View {
             if !remote.kernel.isEmpty { lines.append("Kernel: \(remote.kernel)") }
         }
         if let result {
-            lines.append(L10n.t("检查于 \(Self.clock.string(from: result.checkedAt))",
-                                "Checked \(Self.clock.string(from: result.checkedAt))"))
+            lines.append(L10n.t("检查于 \(L10n.formatDate(result.checkedAt, date: .omitted, time: .shortened))",
+                                "Checked \(L10n.formatDate(result.checkedAt, date: .omitted, time: .shortened))"))
             if let ms = result.latencyMs {
-                lines.append(L10n.t("SSH 采集耗时 \(ms) ms", "SSH probe \(ms) ms"))
+                lines.append(L10n.t("SSH 采集耗时 \(ms) ms", "SSH probe took \(ms) ms"))
             }
         }
         return lines.joined(separator: "\n")
@@ -613,7 +608,7 @@ private struct VPSHostCard: View {
             : L10n.t("未启用 Swap", "No swap")
         let diskFreeKB = max(0, r.diskTotalKB - r.diskUsedKB)
         let cpuFoot = r.loadWarnings.isEmpty
-            ? L10n.t("\(r.cores) 核 · 1/5/15 分钟", "\(r.cores) cores · 1/5/15m")
+            ? L10n.t("\(r.cores) 核 · 1/5/15 分钟", "\(L10n.plural(r.cores, "core")) · 1/5/15m")
             : r.loadWarnings.joined(separator: " · ")
 
         return HStack(alignment: .top, spacing: 10) {
@@ -771,7 +766,7 @@ private struct VPSHostCard: View {
                     .foregroundStyle(DS.danger)
                     .lineLimit(2)
                 Text(L10n.t("请先在终端确认 ssh \(host.sshAlias) 可直接免密登录。",
-                            "Check that ssh \(host.sshAlias) logs in cleanly from Terminal."))
+                            "Check that ssh \(host.sshAlias) connects without a password in Terminal."))
                     .font(DS.small)
                     .foregroundStyle(DS.muted)
             }
@@ -825,21 +820,9 @@ private struct VPSHostCard: View {
         guard let checkedAt = result?.checkedAt else {
             return L10n.t("最后检测：—", "Last checked: —")
         }
-        return L10n.t("最后检测：\(Self.fullDateTime.string(from: checkedAt))",
-                      "Last checked: \(Self.fullDateTime.string(from: checkedAt))")
+        return L10n.t("最后检测：\(L10n.formatDate(checkedAt, date: .abbreviated, time: .standard))",
+                      "Last checked: \(L10n.formatDate(checkedAt, date: .abbreviated, time: .standard))")
     }
-
-    private static let fullDateTime: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return f
-    }()
-
-    private static let clock: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm"
-        return f
-    }()
 
     private static func scoreColor(_ score: Int) -> Color {
         if score >= 85 { return DS.success }
@@ -859,11 +842,11 @@ private struct VPSHostCard: View {
 
     private static func securityMeta(_ r: VPSRemoteSnapshot, checkedAt: Date) -> String {
         var parts = [
-            "SSH \(r.sshKeyOnly ? L10n.t("密钥", "key") : L10n.t("密码", "pwd"))",
+            "SSH \(r.sshKeyOnly ? L10n.t("密钥", "key") : L10n.t("密码", "password"))",
             "fail2ban \(r.fail2banBanned)",
         ]
         if !r.firewallKind.isEmpty { parts.append(r.firewallKind) }
-        parts.append(clock.string(from: checkedAt))
+        parts.append(L10n.formatDate(checkedAt, date: .omitted, time: .shortened))
         return parts.joined(separator: " · ")
     }
 
@@ -993,7 +976,7 @@ private struct VPSLinkRow: View {
             if speed.state == .ok, let mb = speed.megabytesPerSecond {
                 DSChip(String(format: "%.1f MB/s", mb), tone: .success)
             } else {
-                DSChip(L10n.t("测速失败", "Speed err"), tone: .danger)
+                DSChip(L10n.t("测速失败", "Speed Failed"), tone: .danger)
             }
         }
     }
@@ -1181,8 +1164,8 @@ private struct VPSReportSheet: View {
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.button, style: .continuous)
                 .strokeBorder(DS.border, lineWidth: 1))
             HStack(spacing: 8) {
-                Text(L10n.t("检查于 \(Self.clock.string(from: item.result.checkedAt))",
-                            "Checked \(Self.clock.string(from: item.result.checkedAt))"))
+                Text(L10n.t("检查于 \(L10n.formatDate(item.result.checkedAt, date: .omitted, time: .standard))",
+                            "Checked \(L10n.formatDate(item.result.checkedAt, date: .omitted, time: .standard))"))
                     .font(DS.small).foregroundStyle(DS.faint)
                 Spacer()
                 DSButton(L10n.t("关闭", "Close"), kind: .ghost) { dismiss() }
@@ -1206,9 +1189,4 @@ private struct VPSReportSheet: View {
         return parts.joined(separator: " · ")
     }
 
-    private static let clock: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm:ss"
-        return f
-    }()
 }

@@ -65,7 +65,7 @@ struct PrintStatsView: View {
                     PSection(title: L10n.t("按打印机", "By printer")) {
                         ForEach(s.byPrinter) { b in
                             bar(b.key, metric == 0 ? b.pages : b.jobs, max: (s.byPrinter.map { metric == 0 ? $0.pages : $0.jobs }.max() ?? 1),
-                                detail: L10n.t("\(b.jobs) 个任务 · \(b.pages) 页", "\(b.jobs) jobs · \(b.pages) pg"))
+                                detail: L10n.t("\(b.jobs) 个任务 · \(b.pages) 页", "\(L10n.plural(b.jobs, "job")) · \(L10n.plural(b.pages, "page"))"))
                         }
                     }
                     HStack(alignment: .top, spacing: 10) {
@@ -83,7 +83,7 @@ struct PrintStatsView: View {
                                 HStack {
                                     Text(b.key == "app" ? L10n.t("EasyBar 提交", "Via EasyBar") : L10n.t("其它应用", "Other apps")).font(.system(size: 12))
                                     Spacer()
-                                    Text(L10n.t("\(b.jobs) 个 · \(b.pages) 页", "\(b.jobs) · \(b.pages) pg")).font(.system(size: 11).monospacedDigit())
+                                    Text(L10n.t("\(b.jobs) 个 · \(b.pages) 页", "\(b.jobs) · \(L10n.plural(b.pages, "page"))")).font(.system(size: 11).monospacedDigit())
                                         .foregroundStyle(SysTheme.secondary)
                                 }
                             }

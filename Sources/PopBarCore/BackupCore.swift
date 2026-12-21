@@ -75,7 +75,7 @@ public enum BackupCore {
                     : L10n.t("创建备份压缩包失败：\(detail)", "Failed to create backup archive: \(detail)")
             case .invalidArchive(let detail):
                 return detail.isEmpty
-                    ? L10n.t("所选文件不是有效的 EasyBar 备份归档。", "Selected file is not a valid EasyBar backup archive.")
+                    ? L10n.t("所选文件不是有效的 EasyBar 备份归档。", "The selected file is not a valid EasyBar backup archive.")
                     : L10n.t("备份文件无效：\(detail)", "Invalid backup archive: \(detail)")
             case .printOnlyArchive:
                 return L10n.t(
@@ -90,11 +90,11 @@ public enum BackupCore {
             case .unsafeArchiveEntry(let entry):
                 return L10n.t(
                     "备份归档包含不安全的路径或链接（\(entry)），已拒绝恢复。",
-                    "Backup archive contains an unsafe path or link (\(entry)); restore refused."
+                    "The backup archive contains an unsafe path or link (\(entry)). Restore was canceled."
                 )
             case .restoreFailed(let detail):
                 return detail.isEmpty
-                    ? L10n.t("恢复备份失败，已保持原有数据不变。", "Restore failed; existing data was kept intact.")
+                    ? L10n.t("恢复备份失败，已保持原有数据不变。", "Restore failed. Your existing data was left unchanged.")
                     : L10n.t("恢复备份失败：\(detail)", "Restore failed: \(detail)")
             }
         }
@@ -242,7 +242,7 @@ public enum BackupCore {
 
         let rootPrefix = archiveRootName + "/"
         guard normalizedEntries.allSatisfy({ $0 == archiveRootName || $0 == rootPrefix || $0.hasPrefix(rootPrefix) }) else {
-            throw BackupError.invalidArchive(L10n.t("归档目录结构不符合 EasyBar 备份规范", "Archive layout does not match EasyBar backup format"))
+            throw BackupError.invalidArchive(L10n.t("归档目录结构不符合 EasyBar 备份规范", "Archive structure does not match the EasyBar backup format"))
         }
 
         let manifestEntryName = "\(archiveRootName)/manifest.json"
@@ -308,7 +308,7 @@ public enum BackupCore {
         if !fm.fileExists(atPath: stagingData.path, isDirectory: &isDataDir) {
             try fm.createDirectory(at: stagingData, withIntermediateDirectories: true)
         } else if !isDataDir.boolValue {
-            throw BackupError.invalidArchive(L10n.t("备份里的 data 不是目录", "Backup data entry is not a directory"))
+            throw BackupError.invalidArchive(L10n.t("备份里的 data 不是目录", "The “data” entry in the backup is not a folder"))
         }
 
         // 校验并收紧敏感文件权限
@@ -316,7 +316,7 @@ public enum BackupCore {
         if fm.fileExists(atPath: configURL.path) {
             guard let configData = try? Data(contentsOf: configURL),
                   (try? JSONSerialization.jsonObject(with: configData)) is [String: Any] else {
-                throw BackupError.invalidArchive(L10n.t("备份内的 config.json 已损坏", "config.json inside backup is malformed"))
+                throw BackupError.invalidArchive(L10n.t("备份内的 config.json 已损坏", "config.json in the backup is malformed"))
             }
             try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: configURL.path)
         }

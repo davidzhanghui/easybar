@@ -634,7 +634,7 @@ struct PopBarConfig: Codable, Equatable {
             providers = [
                 LLMProvider(name: "DeepSeek", baseURL: "https://api.deepseek.com/v1",
                             model: "deepseek-chat", apiKey: "", enabled: false),
-                LLMProvider(name: "硅基流动", baseURL: "https://api.siliconflow.cn/v1",
+                LLMProvider(name: L10n.t("硅基流动", "SiliconFlow"), baseURL: "https://api.siliconflow.cn/v1",
                             model: "deepseek-ai/DeepSeek-V3", apiKey: "", enabled: false),
             ]
         }
@@ -713,9 +713,11 @@ struct PopBarConfig: Codable, Equatable {
 }
 
 extension ExtensionConfig {
-    static let presets: [ExtensionConfig] = [
-        ExtensionConfig(id: "github", name: "GitHub 搜索",
-                        symbol: "git-branch", type: .url,
-                        template: "https://github.com/search?q={text}&type=repositories"),
-    ]
+    static var presets: [ExtensionConfig] {
+        [
+            ExtensionConfig(id: "github", name: L10n.t("GitHub 搜索", "GitHub Search"),
+                            symbol: "git-branch", type: .url,
+                            template: "https://github.com/search?q={text}&type=repositories"),
+        ]
+    }
 }

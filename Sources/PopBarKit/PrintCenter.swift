@@ -172,7 +172,7 @@ final class PrintCenter: ObservableObject {
         for j in ev.completed {
             post(title: L10n.t("打印完成", "Print complete"),
                  body: "\(j.title) · \(data.printer(j.printer)?.displayName ?? j.printer)"
-                    + (PrintStats.pages(j) > 0 ? L10n.t(" · \(PrintStats.pages(j)) 页", " · \(PrintStats.pages(j)) pages") : ""))
+                    + (PrintStats.pages(j) > 0 ? L10n.t(" · \(PrintStats.pages(j)) 页", " · \(L10n.plural(PrintStats.pages(j), "page"))") : ""))
         }
         for j in ev.failed {
             let why = PrintReasons.labels(j.reasons).first ?? j.state.label
@@ -204,7 +204,7 @@ final class PrintCenter: ObservableObject {
         await run(ok: L10n.t("已挂起「\(j.title)」", "Held “\(j.title)”")) { PrintCUPS.hold(printer: j.printer, job: j.cupsJobId) }
     }
     func release(_ j: JobRecord) async {
-        await run(ok: L10n.t("已继续「\(j.title)」", "Released “\(j.title)”")) { PrintCUPS.release(printer: j.printer, job: j.cupsJobId) }
+        await run(ok: L10n.t("已继续「\(j.title)」", "Resumed “\(j.title)”")) { PrintCUPS.release(printer: j.printer, job: j.cupsJobId) }
     }
     func moveToFront(_ j: JobRecord) async {
         await run(ok: L10n.t("已把「\(j.title)」提到队首", "Moved “\(j.title)” to the front")) {
@@ -216,7 +216,7 @@ final class PrintCenter: ObservableObject {
     func cancelAll(printer: String) async {
         let jobs = data.liveJobs.filter { $0.printer == printer }
         guard !jobs.isEmpty else { return }
-        await run(ok: L10n.t("已取消 \(jobs.count) 个任务", "Canceled \(jobs.count) jobs")) {
+        await run(ok: L10n.t("已取消 \(jobs.count) 个任务", "Canceled \(L10n.plural(jobs.count, "job"))")) {
             var first: PrintError?
             for j in jobs { if let e = PrintCUPS.cancel(printer: j.printer, job: j.cupsJobId), first == nil { first = e } }
             return first
@@ -250,7 +250,7 @@ final class PrintCenter: ObservableObject {
             let err = await Task.detached { PrintCUPS.setSystemDefault(name) }.value
             say(err?.text ?? L10n.t("已设为默认打印机（含系统默认）", "Set as default (including the system default)"))
         } else {
-            say(L10n.t("已设为 PopBar 默认打印机", "Set as PopBar's default printer"))
+            say(L10n.t("已设为 EasyBar 默认打印机", "Set as EasyBar’s default printer"))
         }
     }
 
@@ -441,8 +441,8 @@ final class PrintCenter: ObservableObject {
             setData(d)
             let dirs = res.dirsToRemove.map { PrintStorage.path($0) } + orphans + stale
             ioQueue.async { for u in dirs { try? FileManager.default.removeItem(at: u) } }
-            lastCleanup = L10n.t("\(Date().formatted(date: .abbreviated, time: .shortened)) · 清理 \(res.rowsDeleted) 条记录、\(res.filesDeleted) 份原文件",
-                                 "\(Date().formatted(date: .abbreviated, time: .shortened)) · removed \(res.rowsDeleted) records, \(res.filesDeleted) files")
+            lastCleanup = L10n.t("\(L10n.formatDate(Date(), date: .abbreviated, time: .shortened)) · 清理 \(res.rowsDeleted) 条记录、\(res.filesDeleted) 份原文件",
+                                 "\(L10n.formatDate(Date(), date: .abbreviated, time: .shortened)) · removed \(L10n.plural(res.rowsDeleted, "record")), \(L10n.plural(res.filesDeleted, "file"))")
         }
         return res
     }

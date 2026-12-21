@@ -34,7 +34,7 @@ struct PrintManageView: View {
                             }
                         }
                         Text(L10n.t("软删除：历史任务与统计保留。若 CUPS 里已没有这台机器，恢复后会显示「CUPS 中已不存在」，重新添加即可。",
-                                    "Soft-deleted: history and stats are kept. If CUPS no longer has the queue, add it again."))
+                                    "Removed from list: history and stats are kept. If CUPS no longer has the queue, add it again."))
                             .font(.system(size: 10.5)).foregroundStyle(SysTheme.tertiary)
                     }
                 }
@@ -178,17 +178,17 @@ struct PrintManageView: View {
             PTable {
                 PRow(title: L10n.t("外部作业", "External")) {
                     PStepper(value: Binding(get: { s.externalJobKeepDays }, set: { v in center.updateSettings { $0.externalJobKeepDays = v } }),
-                             range: 1...365, suffix: L10n.t(" 天", " days"), width: 130)
+                             range: 1...365, suffix: L10n.t(" 天", s.externalJobKeepDays == 1 ? " day" : " days"), width: 130)
                     Text(L10n.t("超期连记录一起删", "deleted entirely after this")).font(.system(size: 11)).foregroundStyle(SysTheme.tertiary)
                 }
                 PRow(title: L10n.t("原文件", "Files")) {
                     PStepper(value: Binding(get: { s.jobFileRetentionDays }, set: { v in center.updateSettings { $0.jobFileRetentionDays = v } }),
-                             range: 1...3650, suffix: L10n.t(" 天", " days"), width: 130)
+                             range: 1...3650, suffix: L10n.t(" 天", s.jobFileRetentionDays == 1 ? " day" : " days"), width: 130)
                     Text(L10n.t("超期只删文件，记录保留", "only the file goes; the record stays")).font(.system(size: 11)).foregroundStyle(SysTheme.tertiary)
                 }
-                PRow(title: L10n.t("自动清理", "Auto clean")) {
+                PRow(title: L10n.t("自动清理", "Auto Clean")) {
                     PStepper(value: Binding(get: { s.maintenanceIntervalHours }, set: { v in center.updateSettings { $0.maintenanceIntervalHours = v } }),
-                             range: 1...168, prefix: L10n.t("每 ", "every "), suffix: L10n.t(" 小时", " h"), width: 130)
+                             range: 1...168, prefix: L10n.t("每 ", "every "), suffix: L10n.t(" 小时", s.maintenanceIntervalHours == 1 ? " hr" : " hrs"), width: 130)
                     Text(L10n.t("重启后生效", "applies after restart")).font(.system(size: 11)).foregroundStyle(SysTheme.tertiary)
                 }
             }
@@ -197,12 +197,12 @@ struct PrintManageView: View {
                 PBtn(title: L10n.t("立即清理", "Clean now"), symbol: "trash") {
                     let r = center.runCleanup()
                     cleanupPreview = nil
-                    center.say(L10n.t("已清理 \(r.rowsDeleted) 条记录、\(r.filesDeleted) 份原文件", "Removed \(r.rowsDeleted) records, \(r.filesDeleted) files"))
+                    center.say(L10n.t("已清理 \(r.rowsDeleted) 条记录、\(r.filesDeleted) 份原文件", "Removed \(L10n.plural(r.rowsDeleted, "record")) and \(L10n.plural(r.filesDeleted, "file"))"))
                 }
                 Spacer()
             }
             if let r = cleanupPreview {
-                Text(L10n.t("预演：会删除 \(r.rowsDeleted) 条记录、\(r.filesDeleted) 份原文件（未实际删除）", "Dry run: would remove \(r.rowsDeleted) records and \(r.filesDeleted) files (nothing deleted)"))
+                Text(L10n.t("预演：会删除 \(r.rowsDeleted) 条记录、\(r.filesDeleted) 份原文件（未实际删除）", "Dry run: would remove \(L10n.plural(r.rowsDeleted, "record")) and \(L10n.plural(r.filesDeleted, "file")) (nothing deleted)"))
                     .font(.system(size: 11)).foregroundStyle(SysTheme.brand)
             }
             if !center.lastCleanup.isEmpty {
@@ -210,14 +210,14 @@ struct PrintManageView: View {
             }
             Divider().opacity(0.4)
             HStack(spacing: 6) {
-                PBtn(title: L10n.t("备份…", "Back up…"), symbol: "square.and.arrow.down") { backup() }
+                PBtn(title: L10n.t("备份…", "Back Up…"), symbol: "square.and.arrow.down") { backup() }
                 PBtn(title: L10n.t("从备份恢复…", "Restore…"), symbol: "square.and.arrow.up") { chooseRestore() }
-                PBtn(title: L10n.t("在访达中显示数据目录", "Reveal data folder"), symbol: "folder") {
+                PBtn(title: L10n.t("在访达中显示数据目录", "Show Data Folder"), symbol: "folder") {
                     NSWorkspace.shared.activateFileViewerSelecting([PrintStorage.directory])
                 }
                 Spacer()
             }
-            Text(L10n.t("备份包含作业历史、预设、设置与原文件副本，可用于换机迁移。", "Backups include history, presets, settings and file copies — handy for moving to a new Mac."))
+            Text(L10n.t("备份包含作业历史、预设、设置与原文件副本，可用于换机迁移。", "Backups include history, presets, settings, and file copies — handy for moving to a new Mac."))
                 .font(.system(size: 10.5)).foregroundStyle(SysTheme.tertiary)
         }
     }

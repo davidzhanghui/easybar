@@ -14,7 +14,7 @@ import PopBarDesign
 final class TodayModule: PopBarModule {
     let id = "today"
     var title: String { L10n.t("今日", "Today") }
-    var summary: String { L10n.t("今日待办与番茄钟，可钉在桌面；可与提醒事项、日历同步", "To-dos and Pomodoro; pin to desktop; syncs with Reminders and Calendar") }
+    var summary: String { L10n.t("今日待办与番茄钟，可钉在桌面；可与提醒事项、日历同步", "To-dos and Pomodoro timer; pin to your desktop and sync with Reminders and Calendar") }
     let icon = "list-checks"
     let group = DeckGroup.work
     var badge: Int? { let n = TodoStore.shared.undoneCount; return n > 0 ? n : nil }
@@ -22,7 +22,7 @@ final class TodayModule: PopBarModule {
     func page() -> AnyView { AnyView(TodayPage()) }
 
     var hotkeys: [ModuleHotkey] {
-        [ModuleHotkey(id: "todo", title: L10n.t("今日待办", "Today"), keyPath: \.todo) { TodayPinWindow.shared.toggle() }]
+        [ModuleHotkey(id: "todo", title: L10n.t("今日待办", "Today To-Dos"), keyPath: \.todo) { TodayPinWindow.shared.toggle() }]
     }
 
     var permissions: [PermissionKind] {
@@ -111,7 +111,7 @@ final class AgentModule: PopBarModule {
 final class SnapModule: PopBarModule {
     let id = "snap"
     var title: String { L10n.t("截屏", "Screenshot") }
-    var summary: String { L10n.t("区域截屏、标注、贴图、长截屏与截图 OCR", "Region capture, annotate, pin, scrolling capture and OCR") }
+    var summary: String { L10n.t("区域截屏、标注、贴图、长截屏与截图 OCR", "Region capture, annotation, pinning, scrolling capture, and OCR") }
     let icon = "scan"
     let group = DeckGroup.media
 
@@ -135,7 +135,7 @@ final class SnapModule: PopBarModule {
 final class RecordModule: PopBarModule {
     let id = "record"
     var title: String { L10n.t("录屏", "Recording") }
-    var summary: String { L10n.t("区域录屏、点击涟漪、摄像头画中画、导出 GIF / MP4", "Region recording, click ripples, camera overlay, GIF / MP4 export") }
+    var summary: String { L10n.t("区域录屏、点击涟漪、摄像头画中画、导出 GIF / MP4", "Region recording, click ripples, camera overlay, and GIF/MP4 export") }
     let icon = "circle-dot"
     let group = DeckGroup.media
 
@@ -144,10 +144,10 @@ final class RecordModule: PopBarModule {
     var hotkeys: [ModuleHotkey] {
         [
             ModuleHotkey(id: "record", title: L10n.t("录屏 / 停止", "Record / Stop"), keyPath: \.record) { AppRouter.recordToggle() },
-            ModuleHotkey(id: "recordPause", title: L10n.t("暂停 / 继续录制", "Pause / Resume"), keyPath: \.recordPause) {
+            ModuleHotkey(id: "recordPause", title: L10n.t("暂停 / 继续录制", "Pause / Resume Recording"), keyPath: \.recordPause) {
                 if RecordSession.shared.isRecording { RecordSession.shared.togglePause() }
             },
-            ModuleHotkey(id: "recordMarker", title: L10n.t("录制中打标记", "Add Marker"), keyPath: \.recordMarker) {
+            ModuleHotkey(id: "recordMarker", title: L10n.t("录制中打标记", "Add Recording Marker"), keyPath: \.recordMarker) {
                 RecordSession.shared.addMarker()
             },
         ]
@@ -183,7 +183,7 @@ final class RecordModule: PopBarModule {
 final class MonitorModule: PopBarModule {
     let id = "monitor"
     var title: String { L10n.t("监控", "Monitor") }
-    var summary: String { L10n.t("CPU、内存、GPU、电池、网络与进程；只在打开页面时采样", "CPU, memory, GPU, battery, network and processes; samples only while open") }
+    var summary: String { L10n.t("CPU、内存、GPU、电池、网络与进程；只在打开页面时采样", "CPU, memory, GPU, battery, network, and processes; sampled only while open") }
     let icon = "activity"
     let group = DeckGroup.system
     let model = SystemMonitorModel()
@@ -199,7 +199,7 @@ final class VPSModule: PopBarModule {
     let id = "vps"
     var title: String { L10n.t("VPS 监控", "VPS Monitor") }
     var summary: String { L10n.t("从 ~/.ssh/config 自动读取 VPS，查看性能、安全与 VLESS 测试",
-                                 "Read VPS hosts from ~/.ssh/config; performance, security and VLESS tests") }
+                                 "Auto-loads VPS hosts from ~/.ssh/config for performance, security, and VLESS tests") }
     let icon = "server-cog"
     let group = DeckGroup.system
     let model = VPSMonitorModel()
@@ -214,7 +214,7 @@ final class VPSModule: PopBarModule {
 final class StartupModule: PopBarModule {
     let id = "startup"
     var title: String { L10n.t("启动项", "Startup") }
-    var summary: String { L10n.t("登录项与后台服务：查看来源、停用或恢复", "Login items and background services: inspect, disable or restore") }
+    var summary: String { L10n.t("登录项与后台服务：查看来源、停用或恢复", "Login items and background items: inspect, disable, or restore") }
     let icon = "power"
     let group = DeckGroup.system
     let model = StartupViewModel()
@@ -227,7 +227,7 @@ final class StartupModule: PopBarModule {
 final class MaintenanceModule: PopBarModule {
     let id = "maintenance"
     var title: String { L10n.t("维护", "Maintenance") }
-    var summary: String { L10n.t("刷新 DNS、清理本地快照、重建索引等系统维护", "Flush DNS, thin snapshots, rebuild indexes and more") }
+    var summary: String { L10n.t("刷新 DNS、清理本地快照、重建索引等系统维护", "Flush DNS, thin local snapshots, rebuild indexes, and more") }
     let icon = "wrench"
     let group = DeckGroup.system
     let model = MaintenanceViewModel()
@@ -241,7 +241,7 @@ final class MacCheckModule: PopBarModule {
     let id = "maccheck"
     var title: String { L10n.t("硬件验机", "Mac Check") }
     var summary: String { L10n.t("离线硬件体检、NVMe SSD 寿命、MDM 风险排查、交互测试与报告导出",
-                                 "Offline hardware check, NVMe SMART wear, MDM audit, interactive tests and report export") }
+                                 "Offline hardware check, NVMe SMART wear, MDM audit, interactive tests, and report export") }
     let icon = "cpu"
     let group = DeckGroup.system
     let model = MacCheckModel()
@@ -258,7 +258,7 @@ final class MacCheckModule: PopBarModule {
 final class PrintModule: PopBarModule {
     let id = "print"
     var title: String { L10n.t("打印", "Print") }
-    var summary: String { L10n.t("CUPS 打印机与作业、批量打印、预设与统计", "CUPS printers and jobs, batch printing, presets and stats") }
+    var summary: String { L10n.t("CUPS 打印机与作业、批量打印、预设与统计", "CUPS printers and jobs, batch printing, presets, and stats") }
     let icon = "printer"
     let group = DeckGroup.devices
 
@@ -283,7 +283,7 @@ final class PrintModule: PopBarModule {
 final class TVModule: PopBarModule {
     let id = "tv"
     var title: String { L10n.t("电视", "TV") }
-    var summary: String { L10n.t("通过 ADB 遥控局域网里的安卓电视，支持投送链接", "Remote-control Android TVs on the LAN over ADB; send links") }
+    var summary: String { L10n.t("通过 ADB 遥控局域网里的安卓电视，支持投送链接", "Control Android TVs on your local network over ADB and cast links") }
     let icon = "tv"
     let group = DeckGroup.devices
 

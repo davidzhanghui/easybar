@@ -299,15 +299,15 @@ final class RecordExportController: NSObject, NSWindowDelegate {
         bar.doubleValue = 0
         bar.isHidden = true
         progressBar = bar
-        let status = label(L10n.t("调整参数后导出", "Adjust parameters, then export"), size: 11, secondary: true)
+        let status = label(L10n.t("调整参数后导出", "Adjust export options, then click Export"), size: 11, secondary: true)
         status.lineBreakMode = .byTruncatingTail
         statusLabel = status
 
         // 按钮
-        let preset = NSButton(title: L10n.t("适配分享", "Sharing preset"), target: self, action: #selector(applySharingPreset))
+        let preset = NSButton(title: L10n.t("适配分享", "Sharing Preset"), target: self, action: #selector(applySharingPreset))
         preset.bezelStyle = .rounded
         preset.toolTip = L10n.t("1280 宽 + 中等质量 + MP4 + 复制到剪贴板",
-                               "1280 wide + medium quality + MP4 + copy to clipboard")
+                               "1280 px wide, medium quality, MP4, and copy to clipboard")
         presetButton = preset
         let doExport = NSButton(title: L10n.t("导出", "Export"), target: self, action: #selector(startExport))
         doExport.bezelStyle = .rounded
@@ -325,30 +325,30 @@ final class RecordExportController: NSObject, NSWindowDelegate {
         // 可滚动的参数区:分组卡片
         let main = NSStackView(views: [
             sectionHeader(L10n.t("裁剪", "Trim")),
-            card([row(L10n.t("区间（秒）", "Range (s)"), L10n.t("起止时间，留空结尾表示到最后", "Leave the end empty for the whole clip"), rangeRow),
+            card([row(L10n.t("区间（秒）", "Range (s)"), L10n.t("起止时间，留空结尾表示到最后", "Start and end time. Leave End blank to export to the end."), rangeRow),
                   plainRow(markers)]),
             sectionHeader(L10n.t("输出", "Output")),
             card([row(L10n.t("分辨率", "Resolution"), "", width_),
                   row(L10n.t("质量", "Quality"), "", quality),
                   row(L10n.t("格式", "Format"),
-                      L10n.t("GIF 适合 README / 文档 / 聊天里自动播放，没有声音", "GIF autoplays in READMEs, docs and chats; no audio"),
+                      L10n.t("GIF 适合 README / 文档 / 聊天里自动播放，没有声音", "GIF autoplays in READMEs, docs, and chats (no audio)"),
                       container),
                   row(L10n.t("GIF 帧率", "GIF FPS"),
-                      L10n.t("帧数越多越流畅，体积也越大", "More frames: smoother, bigger"), gifFps)]),
-            sectionHeader(L10n.t("画面", "Picture")),
-            card([row(L10n.t("点击涟漪", "Click ripple"),
-                      L10n.t("在每次点击处扩散一圈提示，烧进画面", "Draw a ripple at every click, baked in"), clickSw),
+                      L10n.t("帧数越多越流畅，体积也越大", "Higher frame rate is smoother but creates a larger file"), gifFps)]),
+            sectionHeader(L10n.t("画面", "Overlays")),
+            card([row(L10n.t("点击涟漪", "Click Ripple"),
+                      L10n.t("在每次点击处扩散一圈提示，烧进画面", "Show a ripple on each click in the exported video"), clickSw),
                   row(L10n.t("摄像头画中画", "Camera PiP"),
-                      L10n.t("按录制时的位置叠加摄像头画面", "Overlay the camera footage"), cameraSw),
+                      L10n.t("按录制时的位置叠加摄像头画面", "Overlay camera video in its recorded position"), cameraSw),
                   row(L10n.t("水印", "Watermark"),
-                      L10n.t("图片水印与位置请在设置里调整", "Image and position are set in Settings"), markSw),
-                  row(L10n.t("水印文字", "Watermark text"), "", markText)]),
+                      L10n.t("图片水印与位置请在设置里调整", "Configure image watermark and position in Settings"), markSw),
+                  row(L10n.t("水印文字", "Watermark Text"), "", markText)]),
             sectionHeader(L10n.t("声音", "Audio")),
-            card([row(L10n.t("系统声音", "System audio"), "", sysStack),
+            card([row(L10n.t("系统声音", "System Audio"), "", sysStack),
                   row(L10n.t("麦克风", "Microphone"),
-                      L10n.t("听感相反就交换两个滑块", "Swap the sliders if it sounds reversed"), micStack)]),
-            sectionHeader(L10n.t("完成后", "After export")),
-            card([row(L10n.t("复制到剪贴板", "Copy to clipboard"), "", clipSw)]),
+                      L10n.t("听感相反就交换两个滑块", "Swap the sliders if system audio and microphone seem swapped"), micStack)]),
+            sectionHeader(L10n.t("完成后", "After Export")),
+            card([row(L10n.t("复制到剪贴板", "Copy to Clipboard"), "", clipSw)]),
         ])
         main.orientation = .vertical
         main.alignment = .leading
@@ -457,7 +457,7 @@ final class RecordExportController: NSObject, NSWindowDelegate {
         row.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let marks = sidecar?.markers ?? []
         guard !marks.isEmpty else {
-            row.addArrangedSubview(label(L10n.t("（录制中没有标记点）", "(no markers in this recording)"),
+            row.addArrangedSubview(label(L10n.t("（录制中没有标记点）", "No markers in this recording"),
                                          size: 11, secondary: true))
             return
         }
@@ -468,7 +468,7 @@ final class RecordExportController: NSObject, NSWindowDelegate {
             b.controlSize = .small
             b.tag = i
             b.toolTip = L10n.t("点一下设为起点，⌥ 点击设为终点",
-                              "Click to set the start, ⌥-click to set the end")
+                              "Click to set start time; ⌥-click to set end time")
             row.addArrangedSubview(b)
         }
     }
@@ -549,7 +549,7 @@ final class RecordExportController: NSObject, NSWindowDelegate {
             validRange = (s, e)
             if !running {
                 statusLabel?.textColor = Theme.muted
-                statusLabel?.stringValue = L10n.t("调整参数后导出", "Adjust parameters, then export")
+                statusLabel?.stringValue = L10n.t("调整参数后导出", "Adjust export options, then click Export")
             }
             exportButton?.isEnabled = !running
         case .invalid(let msg):
@@ -579,9 +579,9 @@ final class RecordExportController: NSObject, NSWindowDelegate {
         var parts: [String] = []
         parts.append(L10n.t("成品 \(Int(target.width))×\(Int(target.height))",
                             "Output \(Int(target.width))×\(Int(target.height))"))
-        parts.append(L10n.t("时长 \(RecordUtil.durationText(span))", "Length \(RecordUtil.durationText(span))"))
-        if p.burnClicks { parts.append(L10n.t("\(clipCount) 次点击", "\(clipCount) clicks")) }
-        if p.camera != nil { parts.append(L10n.t("含摄像头", "with camera")) }
+        parts.append(L10n.t("时长 \(RecordUtil.durationText(span))", "Duration \(RecordUtil.durationText(span))"))
+        if p.burnClicks { parts.append(L10n.t("\(clipCount) 次点击", L10n.plural(clipCount, "click"))) }
+        if p.camera != nil { parts.append(L10n.t("含摄像头", "Camera PiP")) }
         if p.isGIF {
             let plan = RecordGIF.plan(duration: span > 0 ? span : duration, size: target, fps: p.gifFps, width: 0)
             let bytes = RecordUtil.gifBytes(frames: plan.frames, width: Int(plan.size.width), height: Int(plan.size.height))
@@ -724,19 +724,19 @@ final class RecordExportController: NSObject, NSWindowDelegate {
             }
             RecordHistory.shared.add(url: out, duration: actualDur, isGIF: params.isGIF,
                                      source: deleteSource ? nil : url)
-            let title = params.isGIF ? L10n.t("GIF 已导出", "GIF exported") : L10n.t("导出完成", "Export finished")
+            let title = params.isGIF ? L10n.t("GIF 已导出", "GIF Exported") : L10n.t("导出完成", "Export Complete")
             RecordNotify.saved(out, duration: actualDur, interrupted: false, title: title)
             if activeJobID == jobID { statusLabel?.stringValue = title }
         } catch RecordExportError.cancelled {
             if deleteSource {
                 RecordHistory.shared.add(url: url, duration: capturedDuration)
             }
-            if activeJobID == jobID { statusLabel?.stringValue = L10n.t("已取消", "Cancelled") }
+            if activeJobID == jobID { statusLabel?.stringValue = L10n.t("已取消", "Canceled") }
         } catch GIFError.cancelled {
             if deleteSource {
                 RecordHistory.shared.add(url: url, duration: capturedDuration)
             }
-            if activeJobID == jobID { statusLabel?.stringValue = L10n.t("已取消", "Cancelled") }
+            if activeJobID == jobID { statusLabel?.stringValue = L10n.t("已取消", "Canceled") }
         } catch {
             if activeJobID == jobID { statusLabel?.stringValue = error.localizedDescription }
             if deleteSource {
@@ -765,7 +765,7 @@ final class RecordExportController: NSObject, NSWindowDelegate {
                                               progress: progress, isCancelled: isCancelled)
         }
         let temp = FileManager.default.temporaryDirectory
-            .appendingPathComponent("PopBar-gif-\(UUID().uuidString).mp4")
+            .appendingPathComponent("EasyBar-gif-\(UUID().uuidString).mp4")
         defer { try? FileManager.default.removeItem(at: temp) }
         var vp = params
         vp.container = "mp4"

@@ -523,7 +523,7 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
         if c.mode == .record {
             return [
                 .button(id: "record", symbol: "record.circle",
-                        tooltip: L10n.t("录屏（⌥ 直接录 GIF）", "Record (⌥ for GIF)"), tint: Theme.danger,
+                        tooltip: L10n.t("录屏（⌥ 直接录 GIF）", "Record (⌥-click for GIF)"), tint: Theme.danger,
                         action: { [weak self] in
                             guard let self else { return }
                             let gif = NSApp.currentEvent?.modifierFlags.contains(.option) ?? false
@@ -547,7 +547,7 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
             .pen: ("scribble", L10n.t("画笔", "Pen"), Theme.text2),
             .text: ("textformat", L10n.t("文字", "Text"), Theme.text2),
             .mosaic: ("checkerboard.rectangle", L10n.t("马赛克", "Mosaic"), Theme.text2),
-            .number: ("1.circle", L10n.t("序号", "Number"), Theme.text2),
+            .number: ("1.circle", L10n.t("序号", "Step Number"), Theme.text2),
         ]
         var items: [SnapToolbarItem] = SnapTool.allCases.map { tool in
             let (symbol, tip, tint) = toolInfo[tool]!
@@ -572,7 +572,7 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
             items.append(
                 // 录屏:⌥+点击 = 直接录成 GIF
                 .button(id: "record", symbol: "record.circle",
-                        tooltip: L10n.t("录屏（⌥ 直接录 GIF）", "Record (⌥ for GIF)"), tint: Theme.danger,
+                        tooltip: L10n.t("录屏（⌥ 直接录 GIF）", "Record (⌥-click for GIF)"), tint: Theme.danger,
                         action: { [weak self] in
                             guard let self else { return }
                             let gif = NSApp.currentEvent?.modifierFlags.contains(.option) ?? false
@@ -581,13 +581,13 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
             )
         }
         items += [
-            .button(id: "pin", symbol: "pin", tooltip: L10n.t("贴图", "Pin"), tint: Theme.text2, action: act(.pin)),
-            .button(id: "ocr", symbol: "text.viewfinder", tooltip: L10n.t("文字识别", "OCR"), tint: Theme.text2, action: act(.ocr)),
+            .button(id: "pin", symbol: "pin", tooltip: L10n.t("贴图", "Pin to Screen"), tint: Theme.text2, action: act(.pin)),
+            .button(id: "ocr", symbol: "text.viewfinder", tooltip: L10n.t("文字识别", "Recognize Text"), tint: Theme.text2, action: act(.ocr)),
             .button(id: "save", symbol: "square.and.arrow.down", tooltip: L10n.t("保存", "Save"), tint: Theme.text2, action: act(.save)),
             .separator,
             .button(id: "cancel", symbol: "xmark", tooltip: L10n.t("取消", "Cancel"), tint: Theme.danger,
                     action: { c.cancel() }),
-            .button(id: "done", symbol: "checkmark", tooltip: L10n.t("完成并复制", "Done (Copy)"), tint: Self.accent,
+            .button(id: "done", symbol: "checkmark", tooltip: L10n.t("完成并复制", "Done & Copy"), tint: Self.accent,
                     action: act(.copy)),
         ]
         return items
@@ -643,11 +643,11 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
         toolbar?.setEnabled("scroll", plain)
         toolbar?.setEnabled("record", plain)
         toolbar?.setTooltip("scroll", hasAnn
-            ? L10n.t("请先清除标注再长截图", "Clear annotations before scrolling")
+            ? L10n.t("请先清除标注再长截图", "Clear annotations before scrolling capture")
             : L10n.t("长截图", "Scrolling Capture"))
         toolbar?.setTooltip("record", hasAnn
             ? L10n.t("请先清除标注再录屏", "Clear annotations before recording")
-            : L10n.t("录屏（⌥ 直接录 GIF）", "Record (⌥ for GIF)"))
+            : L10n.t("录屏（⌥ 直接录 GIF）", "Record (⌥-click for GIF)"))
     }
 
     /// 选区至少 2×2 pt,否则录制/长截图按钮禁用

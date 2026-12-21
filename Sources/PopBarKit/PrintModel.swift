@@ -297,7 +297,7 @@ enum PrintOptionBuilder {
                 if a < 1 { throw PrintError.message(L10n.t("页码必须从 1 开始：\(part)", "Pages start at 1: \(part)")) }
                 out.append((a, openEnd))
             } else {
-                throw PrintError.message(L10n.t("页码范围格式应为 1-3,5:\(part)", "Page ranges look like 1-3,5: \(part)"))
+                throw PrintError.message(L10n.t("页码范围格式应为 1-3,5：\(part)", "Page ranges look like 1-3,5: \(part)"))
             }
         }
         return out.isEmpty ? nil : out

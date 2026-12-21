@@ -77,7 +77,9 @@ final class TranslationPanelController: NSObject, NSTextViewDelegate, NSTextFiel
     var frame: CGRect { panel?.frame ?? .zero }
 
     /// (语言代码, 中文名, 英文名);各语言母语名中英界面下保持一致
-    private let languageOptions = TranslateLanguage.options([("auto", L10n.t("自动检测", "Auto"))])
+    private var languageOptions: [(String, String)] {
+        TranslateLanguage.options([("auto", L10n.t("自动检测", "Auto"))])
+    }
 
     // MARK: - 显示 / 关闭
 
@@ -243,8 +245,8 @@ final class TranslationPanelController: NSObject, NSTextViewDelegate, NSTextFiel
         header.spacing = 6
 
         let pin = makeIconButton(isPinned ? "pin-off" : "pin",
-                                 isPinned ? L10n.t("取消钉住：恢复点击外部关闭", "Unpin: clicking outside closes")
-                                          : L10n.t("钉住：点击面板外不自动关闭", "Pin: stay open when clicking outside")) { [weak self] in
+                                 isPinned ? L10n.t("取消钉住：恢复点击外部关闭", "Unpin — close when clicking outside")
+                                          : L10n.t("钉住：点击面板外不自动关闭", "Pin — stay open when clicking outside")) { [weak self] in
             self?.togglePin()
         }
         pin.contentTintColor = isPinned ? theme.brandText : Theme.muted
@@ -254,7 +256,7 @@ final class TranslationPanelController: NSObject, NSTextViewDelegate, NSTextFiel
         let logo = NSImageView(image: Lucide.image("languages", size: 14))
         logo.contentTintColor = theme.brandText
         logo.symbolConfiguration = .init(pointSize: 12, weight: .semibold)
-        let panelTitle = inputMode ? L10n.t("输入翻译", "Input Translate")
+        let panelTitle = inputMode ? L10n.t("输入翻译", "Type to Translate")
                                    : L10n.t("AI 翻译", "AI Translate")
         let title = NSTextField(labelWithString: panelTitle)
         title.font = .systemFont(ofSize: 13, weight: .semibold)
@@ -336,7 +338,7 @@ final class TranslationPanelController: NSObject, NSTextViewDelegate, NSTextFiel
             go.controlSize = .small
             go.bezelColor = PanelTheme.brand
             go.font = .systemFont(ofSize: 11, weight: .medium)
-            go.toolTip = L10n.t("Enter 提交，Shift+Enter 换行", "Enter to translate, Shift+Enter for newline")
+            go.toolTip = L10n.t("Enter 提交，Shift+Enter 换行", "Return to translate, Shift+Return for a new line")
             translateButton = go
             langRow.addArrangedSubview(go)
         }
@@ -394,7 +396,7 @@ final class TranslationPanelController: NSObject, NSTextViewDelegate, NSTextFiel
         popup.action = #selector(followupTargetChanged)
         followupPopup = popup
         let field = NSTextField()
-        field.placeholderString = L10n.t("对结果继续追问，Enter 发送…", "Ask a follow-up, Enter to send…")
+        field.placeholderString = L10n.t("对结果继续追问，Enter 发送…", "Ask a follow-up (Return to send)…")
         field.font = .systemFont(ofSize: 11)
         field.controlSize = .small
         field.target = self
@@ -516,8 +518,8 @@ final class TranslationPanelController: NSObject, NSTextViewDelegate, NSTextFiel
         isPinned = on
         pinButton?.image = Lucide.image(isPinned ? "pin-off" : "pin", size: 14)
         pinButton?.contentTintColor = isPinned ? theme.brandText : Theme.muted
-        pinButton?.toolTip = isPinned ? L10n.t("取消钉住：恢复点击外部关闭", "Unpin: clicking outside closes")
-                                      : L10n.t("钉住：点击面板外不自动关闭", "Pin: stay open when clicking outside")
+        pinButton?.toolTip = isPinned ? L10n.t("取消钉住：恢复点击外部关闭", "Unpin — close when clicking outside")
+                                      : L10n.t("钉住：点击面板外不自动关闭", "Pin — stay open when clicking outside")
     }
 
     // MARK: - 请求
@@ -562,7 +564,7 @@ final class TranslationPanelController: NSObject, NSTextViewDelegate, NSTextFiel
             card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
             if pending {
                 card.showIdle(L10n.t("在上方输入文本，按 Enter 开始翻译",
-                                     "Type above and press Enter to translate"))
+                                     "Type above and press Return to translate"))
             } else {
                 request(provider: provider, card: card)
             }
@@ -592,10 +594,10 @@ final class TranslationPanelController: NSObject, NSTextViewDelegate, NSTextFiel
                         temperature: temperature, restore: restore)
         case .ask(let hits, let sendText, let map):
             let kinds = Array(Set(hits.map { $0.kind }))
-            let names = kinds.map { $0.displayName }.joined(separator: "、")
+            let names = kinds.map { $0.displayName }.joined(separator: L10n.listSeparator)
             card.showSensitiveDecision(
                 summary: L10n.t("检测到 \(hits.count) 处敏感信息：\(names)",
-                                "\(hits.count) sensitive item(s): \(names)")) { [weak self] decision in
+                                "\(L10n.plural(hits.count, "sensitive item")) detected: \(names)")) { [weak self] decision in
                 guard let self else { return }
                 switch decision {
                 case .masked:
@@ -606,7 +608,7 @@ final class TranslationPanelController: NSObject, NSTextViewDelegate, NSTextFiel
                     self.startStream(provider: provider, card: card, systemPrompt: msg.system,
                                      userText: msg.user, temperature: temperature, restore: nil)
                 case .cancel:
-                    card.fail(L10n.t("已取消发送", "Cancelled"))
+                    card.fail(L10n.t("已取消发送", "Canceled"))
                 }
             }
         }
@@ -689,11 +691,11 @@ final class TranslationPanelController: NSObject, NSTextViewDelegate, NSTextFiel
         box.layer?.borderWidth = 1
         box.layer?.borderColor = theme.surfaceBorder.cgColor
 
-        let title = NSTextField(labelWithString: L10n.t("还没有可用的翻译服务", "No translation service yet"))
+        let title = NSTextField(labelWithString: L10n.t("还没有可用的翻译服务", "No Translation Services Yet"))
         title.font = .systemFont(ofSize: 13, weight: .semibold)
         let body = NSTextField(wrappingLabelWithString: L10n.t(
             "添加一个 OpenAI 兼容的服务（DeepSeek、硅基流动、Ollama…），填好 Base URL、模型和 API Key 并启用即可。",
-            "Add an OpenAI-compatible service (DeepSeek, SiliconFlow, Ollama…), fill in Base URL, model and API key, then enable it."))
+            "Add an OpenAI-compatible service (DeepSeek, SiliconFlow, Ollama, etc.), enter the Base URL, model, and API key, and enable it."))
         body.font = .systemFont(ofSize: 11)
         body.textColor = Theme.muted
         body.preferredMaxLayoutWidth = 400
@@ -770,7 +772,7 @@ final class TranslationPanelController: NSObject, NSTextViewDelegate, NSTextFiel
         updateSourceActionsEnabled()
         setEnabled(swapButton, selectedSource != "auto",
                    tip: selectedSource == "auto"
-                       ? L10n.t("原文语言为自动检测时无法互换，先选定原文语言", "Pick a source language to swap")
+                       ? L10n.t("原文语言为自动检测时无法互换，先选定原文语言", "Select a source language first to swap")
                        : L10n.t("互换语言", "Swap languages"))
         if let go = translateButton {
             if isBusy {
@@ -780,7 +782,7 @@ final class TranslationPanelController: NSObject, NSTextViewDelegate, NSTextFiel
             } else {
                 go.title = L10n.t("翻译 ⏎", "Translate ⏎")
                 go.isEnabled = !currentSourceText().isEmpty && !cards.isEmpty
-                go.toolTip = L10n.t("Enter 提交，Shift+Enter 换行", "Enter to translate, Shift+Enter for newline")
+                go.toolTip = L10n.t("Enter 提交，Shift+Enter 换行", "Return to translate, Shift+Return for a new line")
             }
         }
         updateBadge()
@@ -815,8 +817,8 @@ final class TranslationPanelController: NSObject, NSTextViewDelegate, NSTextFiel
         var warning: String?
         if isStale {
             warning = currentSourceText().isEmpty
-                ? L10n.t("原文已清空 · 下方为旧结果", "Source cleared · showing old results")
-                : L10n.t("原文已修改 · Enter 重新翻译", "Edited · Enter to retranslate")
+                ? L10n.t("原文已清空 · 下方为旧结果", "Source cleared · Showing previous results")
+                : L10n.t("原文已修改 · Enter 重新翻译", "Edited · Press Return to retranslate")
         } else if sameLanguagePicked {
             warning = L10n.t("原文与目标语言相同", "Source and target are the same")
         }
@@ -843,7 +845,7 @@ final class TranslationPanelController: NSObject, NSTextViewDelegate, NSTextFiel
             icon.contentTintColor = Theme.warning
         } else if liveTooLong || (truncated && !isStale) {
             hint.stringValue = L10n.t("原文超过 \(limit) 字，只翻译前 \(limit) 字",
-                                      "Over \(limit) chars; only the first \(limit) are translated")
+                                      "Over \(limit) characters; only the first \(limit) will be translated")
             hint.textColor = Theme.warning
             icon.image = Lucide.image("triangle-alert", size: 14)
             icon.contentTintColor = Theme.warning
@@ -878,7 +880,7 @@ final class TranslationPanelController: NSObject, NSTextViewDelegate, NSTextFiel
         let hasText = !field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         setEnabled(followupSendButton, ready && hasText,
                    tip: ready ? L10n.t("发送追问", "Send")
-                              : L10n.t("目标服务还没有完成的回答", "Target has no finished result yet"))
+                              : L10n.t("目标服务还没有完成的回答", "Selected service hasn’t finished responding yet"))
     }
 
     // MARK: - NSTextViewDelegate(原文区)
@@ -1468,7 +1470,7 @@ final class ProviderCardView: NSView {
         decisionBox = nil
         bodyField.stringValue = transcript
         bodyField.textColor = Theme.text
-        setStatus(L10n.t("请求中…", "Requesting…"))
+        setStatus(L10n.t("请求中…", "Translating…"))
         spinner.startAnimation(nil)
         state = .loading
     }
@@ -1481,13 +1483,13 @@ final class ProviderCardView: NSView {
         bodyField.textColor = Theme.muted
         bodyField.stringValue = "🔒 " + summary
 
-        let mask = ClosureButton(title: L10n.t("脱敏后发送", "Mask & send")) {
+        let mask = ClosureButton(title: L10n.t("脱敏后发送", "Mask & Send")) {
             onChoice(.masked)
         }
         mask.bezelStyle = .rounded
         mask.controlSize = .small
         mask.bezelColor = PanelTheme.brand
-        let send = ClosureButton(title: L10n.t("仍然发送", "Send anyway")) {
+        let send = ClosureButton(title: L10n.t("仍然发送", "Send Anyway")) {
             onChoice(.sendAnyway)
         }
         send.bezelStyle = .rounded
@@ -1536,7 +1538,7 @@ final class ProviderCardView: NSView {
         decisionBox = nil
         bodyField.stringValue = transcript
         bodyField.textColor = Theme.text
-        setStatus(L10n.t("追问中…", "Following up…"))
+        setStatus(L10n.t("追问中…", "Replying…"))
         spinner.startAnimation(nil)
         state = .loading
     }

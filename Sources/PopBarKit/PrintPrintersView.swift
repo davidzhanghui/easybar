@@ -83,7 +83,8 @@ private struct PrinterCard: View {
                      symbol: p.accepting ? "hand.raised" : "tray.and.arrow.down", disabled: !center.cupsOK) {
                     Task { await center.setAccepting(p.name, !p.accepting) }
                 }
-                PBtn(title: L10n.t("任务 \(center.data.jobs.filter { $0.printer == p.name && $0.isLive }.count)", "Jobs"), symbol: "list.bullet") {
+                let liveCount = center.data.jobs.filter { $0.printer == p.name && $0.isLive }.count
+                PBtn(title: L10n.t("任务 \(liveCount)", liveCount == 0 ? "Jobs" : "Jobs (\(liveCount))"), symbol: "list.bullet") {
                     center.jobsPrinterFilter = p.name
                     center.tab = .jobs
                 }

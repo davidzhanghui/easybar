@@ -96,7 +96,12 @@ struct TVView: View {
     private func statusLine(_ d: TVDevice, _ st: TVState) -> String {
         guard st.online else { return st.error.isEmpty ? "\(d.ip) · " + L10n.t("连接中…", "Connecting…") : st.error }
         var parts = [d.ip]
-        if st.awake && !st.currentLabel.isEmpty { parts.append(L10n.t("正在使用 \(st.currentLabel)", "Running \(st.currentLabel)")) }
+        if st.awake && !st.currentLabel.isEmpty {
+            let label = st.currentLabel == "Home"
+                ? L10n.t("在主屏幕", "On Home Screen")
+                : L10n.t("正在使用 \(st.currentLabel)", "Running \(st.currentLabel)")
+            parts.append(label)
+        }
         if let v = st.volume { parts.append(st.muted == true ? L10n.t("静音", "Muted") : L10n.t("音量 \(v)", "Vol \(v)")) }
         if !st.resolution.isEmpty { parts.append(st.resolution) }
         return parts.joined(separator: " · ")
@@ -154,7 +159,7 @@ struct TVInstallGuide: View {
                 .font(.system(size: 11)).foregroundStyle(SysTheme.tertiary).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
-                PBtn(title: L10n.t("我已安装，重新检测", "Installed — recheck"), symbol: "arrow.clockwise", prominent: true) { model.recheckADB() }
+                PBtn(title: L10n.t("我已安装，重新检测", "Installed — Check Again"), symbol: "arrow.clockwise", prominent: true) { model.recheckADB() }
                 PBtn(title: L10n.t("打开 Homebrew 官网", "Open brew.sh"), symbol: "safari") {
                     if let u = URL(string: "https://brew.sh") { NSWorkspace.shared.open(u) }
                 }
@@ -224,11 +229,11 @@ struct TVRemoteTab: View {
     private var powerRow: some View {
         HStack(spacing: 8) {
             let st = model.selectedState
-            PBtn(title: st.online ? (st.awake ? L10n.t("待机", "Standby") : L10n.t("唤醒", "Wake")) : L10n.t("开机", "Power on"),
+            PBtn(title: st.online ? (st.awake ? L10n.t("待机", "Standby") : L10n.t("唤醒", "Wake")) : L10n.t("开机", "Power On"),
                  symbol: "power", prominent: true, disabled: !st.online && (model.selected?.powerMode == "manual")) {
                 model.powerToggle()
             }
-            .help(model.selected?.powerMode == "manual" ? L10n.t("这台电视只能用遥控器开机", "This TV can only be powered on with its remote") : "")
+            .help(model.selected?.powerMode == "manual" ? L10n.t("这台电视只能用遥控器开机", "This TV can only be powered on with its physical remote") : "")
             PBtn(title: L10n.t("重启", "Reboot"), symbol: "arrow.triangle.2.circlepath", destructive: true, disabled: !online) { model.reboot() }
             Spacer()
             if let d = model.selected {
@@ -472,7 +477,7 @@ struct TVScreenTab: View {
                     Image(nsImage: img).resizable().aspectRatio(contentMode: .fit)
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous)).padding(6)
                 } else {
-                    Text(model.shotError ?? (model.selectedState.online ? L10n.t("正在获取画面…", "Fetching the picture…") : L10n.t("电视离线", "TV offline")))
+                    Text(model.shotError ?? (model.selectedState.online ? L10n.t("正在获取画面…", "Capturing TV screen…") : L10n.t("电视离线", "TV offline")))
                         .font(.system(size: 12)).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center).padding(30)
                 }
             }
@@ -593,7 +598,7 @@ struct TVDevicesTab: View {
                     }
                     .background(CardBackground()).padding(.top, 4)
                 } label: {
-                    Text(L10n.t("其他 Android 设备（\(others.count)）——看起来不是电视，已折叠", "Other Android devices (\(others.count)) — don't look like TVs, collapsed"))
+                    Text(L10n.t("其他 Android 设备（\(others.count)）——看起来不是电视", "Other Android devices (\(others.count)) — don’t look like TVs"))
                         .font(.system(size: 11.5)).foregroundStyle(SysTheme.secondary)
                 }
             }
@@ -601,7 +606,7 @@ struct TVDevicesTab: View {
     }
 
     private var summary: String {
-        var parts = [L10n.t("找到 \(tvs.count) 台电视", "Found \(tvs.count) TV(s)")]
+        var parts = [L10n.t("找到 \(tvs.count) 台电视", "Found \(L10n.plural(tvs.count, "TV"))")]
         if !pendings.isEmpty { parts.append(L10n.t("\(pendings.count) 台待授权", "\(pendings.count) awaiting authorization")) }
         if !medias.isEmpty { parts.append(L10n.t("\(medias.count) 台未开 ADB", "\(medias.count) without ADB")) }
         return parts.joined(separator: " · ")
@@ -727,7 +732,7 @@ private struct TVDeviceRow: View {
         let a = NSAlert()
         a.messageText = L10n.t("实测开机能力？", "Test power-on?")
         a.informativeText = L10n.t("会让电视进入待机，再尝试远程唤醒（约 1 分钟）。请确认人在电视旁、手边有遥控器。",
-                                   "The TV will go to standby and PopBar will try to wake it remotely (about a minute). Keep the TV's remote at hand.")
+                                   "The TV will go into standby and EasyBar will try to wake it remotely (about a minute). Keep the physical remote at hand.")
         a.addButton(withTitle: L10n.t("开始实测", "Start"))
         a.addButton(withTitle: L10n.t("取消", "Cancel"))
         NSApp.activateForUI()
@@ -741,7 +746,7 @@ private struct TVInstallProgressBanner: View {
 
     private var titleText: String {
         if progress.fileCount > 1 {
-            return "\(progress.fileName)（\(progress.fileIndex)/\(progress.fileCount)）"
+            return L10n.t("\(progress.fileName)（\(progress.fileIndex)/\(progress.fileCount)）", "\(progress.fileName) (\(progress.fileIndex)/\(progress.fileCount))")
         }
         return progress.fileName
     }

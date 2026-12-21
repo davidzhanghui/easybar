@@ -332,12 +332,14 @@ final class AgentManagerModel: ObservableObject {
             }
 
             if cmdResult.ok {
-                let prefix = isAutomatic ? L10n.t("自动更新完成：", "Auto-update finished: ") : ""
+                let prefix = isAutomatic ? L10n.t("自动更新完成：", "Auto-updated: ") : ""
                 let ver = self.states.first(where: { $0.kind == kind })?.currentVersionText ?? ""
                 self.banner = ("\(prefix)\(kind.displayName) \(ver)", .success)
             } else {
                 let reason = cmdResult.errorMessage ?? L10n.t("执行失败", "Command failed")
-                self.banner = (L10n.t("\(kind.displayName) 更新失败：\(reason)", "\(kind.displayName) update failed: \(reason)"), .danger)
+                self.banner = (wasInstalled
+                               ? L10n.t("\(kind.displayName) 更新失败：\(reason)", "\(kind.displayName) update failed: \(reason)")
+                               : L10n.t("\(kind.displayName) 安装失败：\(reason)", "\(kind.displayName) install failed: \(reason)"), .danger)
             }
 
             self.scanProcessesOnce()
@@ -523,7 +525,7 @@ final class AgentManagerModel: ObservableObject {
                 self.banner = (
                     force
                         ? L10n.t("已强制结束 \(item.kind.displayName)（PID \(item.pid)）",
-                                 "Force stopped \(item.kind.displayName) (PID \(item.pid))")
+                                 "Force-stopped \(item.kind.displayName) (PID \(item.pid))")
                         : L10n.t("已发送结束信号至 \(item.kind.displayName)（PID \(item.pid)）",
                                  "Sent stop signal to \(item.kind.displayName) (PID \(item.pid))"),
                     .success

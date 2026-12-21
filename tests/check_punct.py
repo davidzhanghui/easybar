@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
-"""扫描 L10n.t("中文", "English") 的第一个参数：出现「中文字符 + 半角标点」就报错。
-
-只检查字符串字面量的顶层文本（跳过 \\( … ) 插值内部），半角标点紧跟在中文字符后面才算违规，
-这样 "http://"、"12:30"、"(Esc)" 这类不会误报。"""
+"""扫描 L10n.t("中文", "English")：
+1. 第一个参数（中文）出现「中文字符 + 半角标点」报错（保留原规则）。
+2. 第二个参数（英文）出现 CJK 字符或全角标点报错（允许显式语言名如「中文」）。
+3. 任一参数出现旧品牌名 PopBar 报错。
+4. 第二个参数出现英式拼写 cancelled / Cancelled 报错。
+"""
 import re, sys, pathlib
 
 CJK = re.compile(r'[一-鿿㐀-䶿]')
+FULLWIDTH_PUNCT = re.compile(r'[，。：；！？（）【】「」『』、]')
 PUNCT = ',.:;!?'
+ALLOW_EN_CJK = {'中文', '简体中文', '繁体中文', '日本語', '한국어'}
+BRAND_RE = re.compile(r'\bPopBar\b')
+BRITISH_CANCEL_RE = re.compile(r'\b[Cc]ancelled\b')
 
-def first_literal(src, i):
+def parse_literal(src, i):
     """src[i] 是开头的引号；返回 (顶层文本片段列表, 结束位置)"""
     assert src[i] == '"'
     i += 1
@@ -33,13 +39,21 @@ def first_literal(src, i):
             elif c == ')':
                 depth -= 1
             elif c == '"':
-                # 插值里的嵌套字符串：跳到配对引号
                 j = i + 1
                 while j < len(src) and src[j] != '"':
                     j += 2 if src[j] == '\\' else 1
                 i = j
         i += 1
     return top, i
+
+def skip_ws_and_comma(src, i):
+    while i < len(src) and src[i] in ' \t\r\n':
+        i += 1
+    if i < len(src) and src[i] == ',':
+        i += 1
+        while i < len(src) and src[i] in ' \t\r\n':
+            i += 1
+    return i
 
 def main(root):
     bad = 0
@@ -49,16 +63,46 @@ def main(root):
             start = m.end() - 1
             if src[start - 1:start + 3] == '""""':
                 continue
-            parts, _ = first_literal(src, start)
-            for part in parts:
+            zh_parts, end1 = parse_literal(src, start)
+            line = src.count('\n', 0, start) + 1
+            # 1) ZH halfwidth punctuation after CJK
+            for part in zh_parts:
                 for k in range(1, len(part)):
                     if part[k] in PUNCT and CJK.match(part[k - 1]):
-                        line = src.count('\n', 0, start) + 1
                         print(f'  ✗ {path}:{line} 「{part[max(0, k - 6):k + 4]}」中文后用了半角「{part[k]}」')
                         bad += 1
                         break
+            # 2) ZH old brand
+            zh_text = ''.join(zh_parts)
+            if BRAND_RE.search(zh_text):
+                print(f'  ✗ {path}:{line} 中文文案仍含旧品牌名 PopBar：「{zh_text[:40]}」')
+                bad += 1
+            # Parse second arg if it is a string literal
+            arg2 = skip_ws_and_comma(src, end1)
+            if arg2 < len(src) and src[arg2] == '"' and src[arg2:arg2 + 3] != '"""':
+                en_parts, _ = parse_literal(src, arg2)
+                en_text = ''.join(en_parts)
+                # 3) EN old brand
+                if BRAND_RE.search(en_text):
+                    print(f'  ✗ {path}:{line} 英文文案仍含旧品牌名 PopBar：「{en_text[:50]}」')
+                    bad += 1
+                # 4) EN British cancelled
+                if BRITISH_CANCEL_RE.search(en_text):
+                    print(f'  ✗ {path}:{line} 英文文案使用了英式拼写 cancelled：「{en_text[:50]}」')
+                    bad += 1
+                # 5) EN CJK or fullwidth punctuation
+                for part in en_parts:
+                    if part.strip() in ALLOW_EN_CJK:
+                        continue
+                    fw = FULLWIDTH_PUNCT.search(part)
+                    cj = CJK.search(part)
+                    if fw or cj:
+                        hit = fw.group(0) if fw else cj.group(0)
+                        print(f'  ✗ {path}:{line} 英文文案含中文或全角标点「{hit}」：「{part[:50]}」')
+                        bad += 1
+                        break
     if bad == 0:
-        print('  ✓ L10n.t 中文文案没有半角标点')
+        print('  ✓ L10n.t 中英文文案、标点、品牌名与美式拼写检查通过')
     return bad
 
 if __name__ == '__main__':

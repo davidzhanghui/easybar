@@ -14,8 +14,8 @@ enum StartupFilter: String, CaseIterable, Hashable {
     var title: String {
         switch self {
         case .all: return L10n.t("全部", "All")
-        case .loginItems: return L10n.t("登录项", "Login")
-        case .services: return L10n.t("后台服务", "Services")
+        case .loginItems: return L10n.t("登录项", "Login Items")
+        case .services: return L10n.t("后台服务", "Background")
         case .disabled: return L10n.t("已停用", "Disabled")
         case .broken: return L10n.t("异常", "Broken")
         }
@@ -189,9 +189,9 @@ final class StartupViewModel: ObservableObject {
                     self.message = (
                         enabled
                             ? L10n.t("已将 \(item.displayName) 加入登录项（立即生效）",
-                                     "Added \(item.displayName) to Login Items (immediate)")
+                                     "Added \(item.displayName) to Login Items (takes effect immediately)")
                             : L10n.t("已从登录项移除 \(item.displayName)（立即生效，可再次开启恢复）",
-                                     "Removed \(item.displayName) from Login Items (immediate; toggle on to restore)"),
+                                     "Removed \(item.displayName) from Login Items (takes effect immediately; toggle on to restore)"),
                         .success
                     )
                 } else {
@@ -199,7 +199,7 @@ final class StartupViewModel: ObservableObject {
                         ? ""
                         : (item.requiresAdminToggle
                             ? L10n.t("（重启生效）", " (takes effect after restart)")
-                            : L10n.t("（重新登录生效）", " (takes effect after re-login)"))
+                            : L10n.t("（重新登录生效）", " (takes effect at next login)"))
                     self.message = (
                         enabled
                             ? L10n.t("已启用 \(item.label)\(effectNote)", "Enabled \(item.label)\(effectNote)")
@@ -214,7 +214,7 @@ final class StartupViewModel: ObservableObject {
                 }
                 self.message = (
                     L10n.t("\(item.displayName) 由应用自身注册开机启动，请点击「系统设置」或在其应用偏好中管理",
-                           "\(item.displayName) registers its own login service; manage it in System Settings or the app's preferences"),
+                           "\(item.displayName) registers its own login service; manage it in System Settings or the app’s settings"),
                     .warning
                 )
 
@@ -228,7 +228,7 @@ final class StartupViewModel: ObservableObject {
             case .cancelled:
                 self.message = (
                     L10n.t("已取消管理员授权，未修改 \(item.displayName)",
-                           "Administrator authorization cancelled; \(item.displayName) unchanged"),
+                           "Administrator authorization canceled; \(item.displayName) unchanged"),
                     .neutral
                 )
 
@@ -239,7 +239,7 @@ final class StartupViewModel: ObservableObject {
             case .failure(let reason):
                 self.message = (
                     L10n.t("修改失败（\(item.displayName)）：\(reason)",
-                           "Failed to change \(item.displayName): \(reason)"),
+                           "Couldn’t update \(item.displayName): \(reason)"),
                     .danger
                 )
             }
@@ -301,13 +301,13 @@ final class StartupViewModel: ObservableObject {
                 if changedCount == 0 {
                     return (
                         L10n.t("已取消管理员授权，未修改 \(groupTitle)（其余 \(skippedAfterCancel) 项未执行）",
-                               "Administrator authorization cancelled; \(groupTitle) unchanged (\(skippedAfterCancel) skipped)"),
+                               "Administrator authorization canceled; \(groupTitle) unchanged (\(skippedAfterCancel) skipped)"),
                         .neutral
                     )
                 }
                 return (
                     L10n.t("已取消后续授权：\(groupTitle) 已\(action) \(changedCount) 项，未执行 \(skippedAfterCancel) 项",
-                           "Authorization cancelled: \(changedCount) changed for \(groupTitle), \(skippedAfterCancel) skipped"),
+                           "Authorization canceled: \(changedCount) changed for \(groupTitle), \(skippedAfterCancel) skipped"),
                     .warning
                 )
             }
@@ -325,10 +325,10 @@ final class StartupViewModel: ObservableObject {
             if changedCount > 0 {
                 let effectNote = includesSystemService
                     ? L10n.t("重启生效", "takes effect after restart")
-                    : L10n.t("重新登录生效", "takes effect after re-login")
+                    : L10n.t("重新登录生效", "takes effect at next login")
                 return (
                     L10n.t("已\(action) \(groupTitle) 的 \(changedCount) 个项目（\(effectNote)）",
-                           "\(enabled ? "Enabled" : "Disabled") \(changedCount) items for \(groupTitle) (\(effectNote))"),
+                           "\(enabled ? "Enabled" : "Disabled") \(L10n.plural(changedCount, "item")) for \(groupTitle) (\(effectNote))"),
                     .success
                 )
             }
@@ -371,7 +371,7 @@ final class StartupViewModel: ObservableObject {
 
     func pickAndAddLoginItem() {
         let panel = NSOpenPanel()
-        panel.title = L10n.t("选择登录时打开的应用", "Choose an Application to Open at Login")
+        panel.title = L10n.t("选择登录时打开的应用", "Choose an App to Open at Login")
         panel.prompt = L10n.t("添加", "Add")
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         panel.allowedContentTypes = [.application]
@@ -408,7 +408,7 @@ final class StartupViewModel: ObservableObject {
                 }
                 self.message = (
                     L10n.t("已添加登录项 \(candidate.displayName)（立即生效）",
-                           "Added \(candidate.displayName) to Login Items (immediate)"),
+                           "Added \(candidate.displayName) to Login Items (takes effect immediately)"),
                     .success
                 )
             case .permissionDenied:
@@ -420,11 +420,11 @@ final class StartupViewModel: ObservableObject {
             case .managedBySystemSettings:
                 self.message = (
                     L10n.t("请前往「系统设置 → 登录项与扩展」添加该应用",
-                           "Please add this app in System Settings → Login Items & Extensions"),
+                           "Add this app in System Settings → Login Items & Extensions"),
                     .warning
                 )
             case .cancelled:
-                self.message = (L10n.t("已取消授权", "Authorization cancelled"), .neutral)
+                self.message = (L10n.t("已取消授权", "Authorization canceled"), .neutral)
             case .timedOut(let msg):
                 self.message = (msg, .warning)
             case .failure(let reason):
@@ -479,11 +479,11 @@ final class StartupViewModel: ObservableObject {
                 if let bootoutWarning {
                     self.message = (
                         L10n.t("已将 \(item.label) 移入废纸篓，但卸载提示：\(bootoutWarning)",
-                               "Moved \(item.label) to Trash (bootout note: \(bootoutWarning))"),
+                               "Moved \(item.label) to Trash (unload note: \(bootoutWarning))"),
                         .warning
                     )
                 } else {
-                    self.message = (L10n.t("已移除损坏的启动代理 \(item.label)", "Removed broken launch agent \(item.label)"), .success)
+                    self.message = (L10n.t("已移除损坏的启动代理 \(item.label)", "Removed broken LaunchAgent \(item.label)"), .success)
                 }
             case .repairedOrChanged(let reason):
                 self.message = (reason, .warning)
@@ -547,7 +547,7 @@ struct StartupView: View {
                 }
             }
 
-            DSSearchField(L10n.t("搜索名称、标识、应用或路径", "Search name, label, app or path"), text: $vm.query)
+            DSSearchField(L10n.t("搜索名称、标识、应用或路径", "Search name, label, app, or path"), text: $vm.query)
 
             listContainer
 
@@ -567,7 +567,7 @@ struct StartupView: View {
         if !vm.loaded && vm.isLoading {
             VStack(spacing: 10) {
                 ProgressView().controlSize(.regular)
-                Text(L10n.t("正在扫描启动项与后台服务…", "Scanning login items & background services…"))
+                Text(L10n.t("正在扫描启动项与后台服务…", "Scanning login items and background services…"))
                     .font(DS.caption).foregroundStyle(DS.muted)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -714,7 +714,7 @@ private struct StartupGroupRow: View {
 
             if let item = single, item.canRemoveBroken {
                 DSButton(L10n.t("移入废纸篓", "Move to Trash"), icon: "trash-2", kind: .danger, action: onRemoveBroken)
-                    .help(L10n.t("指向的程序已不存在，从会话卸载并移入废纸篓", "Program missing; boot out and move plist to Trash"))
+                    .help(L10n.t("指向的程序已不存在，从会话卸载并移入废纸篓", "Program missing; unload and move plist to Trash"))
             }
 
             if isPending {
@@ -730,7 +730,7 @@ private struct StartupGroupRow: View {
                     if group.effectiveEnabled {
                         DSChip(L10n.t("已启用", "Enabled"), tone: .success)
                     }
-                    DSButton(L10n.t("系统设置", "Settings"), icon: "external-link", kind: .ghost, action: onOpenSettings)
+                    DSButton(L10n.t("系统设置", "System Settings"), icon: "external-link", kind: .ghost, action: onOpenSettings)
                         .help(toggleHelpText)
                 }
             }
@@ -807,7 +807,7 @@ private struct StartupGroupRow: View {
     private var toggleHelpText: String {
         if group.anyBtmDisallowed {
             return L10n.t("已被 macOS「系统设置 → 登录项与扩展」禁用，点击前往系统设置开启",
-                          "Disallowed in macOS System Settings → Login Items & Extensions; click to open Settings")
+                          "Managed by macOS System Settings → Login Items & Extensions; click to open Settings")
         }
         if group.needsSystemSettings {
             return L10n.t("受 macOS 系统设置保护，点击前往「系统设置 → 登录项与扩展」管理",
@@ -818,17 +818,17 @@ private struct StartupGroupRow: View {
         }
         if group.isLoginItem {
             return group.effectiveEnabled
-                ? L10n.t("点击从登录项移除（立即生效）", "Click to remove from Login Items (immediate)")
-                : L10n.t("点击重新加入登录项（立即生效）", "Click to add back to Login Items (immediate)")
+                ? L10n.t("点击从登录项移除（立即生效）", "Click to remove from Login Items (takes effect immediately)")
+                : L10n.t("点击重新加入登录项（立即生效）", "Click to add back to Login Items (takes effect immediately)")
         }
         if group.requiresAdmin {
             return group.effectiveEnabled
-                ? L10n.t("点击停用系统服务（需要管理员密码，重启生效）", "Click to disable system service (requires admin password)")
-                : L10n.t("点击启用系统服务（需要管理员密码，重启生效）", "Click to enable system service (requires admin password)")
+                ? L10n.t("点击停用系统服务（需要管理员密码，重启生效）", "Click to disable system service (requires admin password, takes effect after restart)")
+                : L10n.t("点击启用系统服务（需要管理员密码，重启生效）", "Click to enable system service (requires admin password, takes effect after restart)")
         }
         return group.effectiveEnabled
-            ? L10n.t("点击停用（重新登录生效）", "Click to disable (takes effect after re-login)")
-            : L10n.t("点击启用（重新登录生效）", "Click to enable (takes effect after re-login)")
+            ? L10n.t("点击停用（重新登录生效）", "Click to disable (takes effect at next login)")
+            : L10n.t("点击启用（重新登录生效）", "Click to enable (takes effect at next login)")
     }
 }
 

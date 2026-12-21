@@ -16,7 +16,7 @@ struct TodayPage: View {
 
     var body: some View {
         DSPageShell(L10n.t("今日", "Today"),
-                    subtitle: L10n.t("待办与番茄钟；钉住后常驻桌面", "To-dos and Pomodoro; pin to keep it on screen"),
+                    subtitle: L10n.t("待办与番茄钟；钉住后常驻桌面", "To-dos and Pomodoro timer; pin to keep on your desktop"),
                     scrolls: false) {
             DSButton(L10n.t("钉在桌面", "Pin to Desktop"), icon: "pin") { TodayPinWindow.shared.pin() }
         } content: {
@@ -219,7 +219,7 @@ struct ClipboardPage: View {
             .padding(.leading, 12).padding(.trailing, 8).frame(height: 30)
             .background(RoundedRectangle(cornerRadius: Theme.Radius.button, style: .continuous).fill(DS.surface))
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.button, style: .continuous).strokeBorder(DS.borderStrong, lineWidth: 1))
-            .help(L10n.t("密码管理器复制的内容和临时写入会自动跳过", "Password-manager copies and transient writes are skipped"))
+            .help(L10n.t("密码管理器复制的内容和临时写入会自动跳过", "Items from password managers and temporary clipboard entries are skipped automatically"))
         } pinned: {
             if config.enabled && !items.isEmpty {
                 DSSearchField(L10n.t("搜索内容或文件名", "Search contents or filenames"), text: $query)
@@ -237,7 +237,7 @@ struct ClipboardPage: View {
             if !config.enabled {
                 DSEmptyState(icon: "clipboard", title: L10n.t("剪贴板记录已关闭", "Clipboard history is off"),
                              message: L10n.t("开启后，复制过的文字、图片和文件会出现在这里。密码管理器复制的内容和临时写入会自动跳过。",
-                                             "When on, copied text, images and files show up here. Password-manager copies and transient writes are skipped."),
+                                             "When on, copied text, images, and files show up here. Items from password managers and temporary clipboard entries are skipped automatically."),
                              actionTitle: L10n.t("开始记录", "Start Recording")) { recording.wrappedValue = true }
                     .dsCardBackground()
             } else if items.isEmpty {
@@ -262,7 +262,7 @@ struct ClipboardPage: View {
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
                     .dsCardBackground()
                     Text(L10n.t("点击一行即可复制；密码管理器复制的内容和临时写入会自动跳过。",
-                                "Click a row to copy. Password-manager copies and transient writes are skipped."))
+                                "Click a row to copy. Items from password managers and temporary clipboard entries are skipped automatically."))
                         .font(DS.font(11.5)).foregroundStyle(DS.faint).padding(.horizontal, 4)
                 }
             }
@@ -275,7 +275,7 @@ struct ClipboardPage: View {
                 query = ""
             }
         } message: {
-            Text(L10n.t("包括当前筛选之外的记录。置顶记录会保留。", "This includes hidden results. Pinned items will be kept."))
+            Text(L10n.t("包括当前筛选之外的记录。置顶记录会保留。", "This includes items outside your current filter. Pinned items will be kept."))
         }
         .onReceive(changed) { _ in items = ClipboardHistory.shared.items }
         .onReceive(configChanged) { _ in
@@ -429,7 +429,7 @@ struct SnapPage: View {
     var body: some View {
         DSPageShell(L10n.t("截屏", "Screenshot"),
                     subtitle: L10n.t("快捷键 \(KeyCombo.display(ConfigStore.shared.config.hotkeys.snap))；框选后可标注、贴图、长截屏",
-                                     "Shortcut \(KeyCombo.display(ConfigStore.shared.config.hotkeys.snap)); annotate, pin or scroll after selecting")) {
+                                     "Shortcut \(KeyCombo.display(ConfigStore.shared.config.hotkeys.snap)); annotate, pin, or take a scrolling capture after selecting")) {
             if historyOn && !entries.isEmpty {
                 DSButton(L10n.t("一键清理", "Clear All"), icon: "trash-2", kind: .ghost) {
                     confirmClear = true
@@ -456,7 +456,8 @@ struct SnapPage: View {
                 .dsCardBackground()
             } else if entries.isEmpty {
                 DSEmptyState(icon: "image", title: L10n.t("还没有截图", "No screenshots yet"),
-                             message: L10n.t("按 \(KeyCombo.display(ConfigStore.shared.config.hotkeys.snap)) 截一张试试。", "Press the shortcut to capture."))
+                             message: L10n.t("按 \(KeyCombo.display(ConfigStore.shared.config.hotkeys.snap)) 截一张试试。",
+                                             "Press \(KeyCombo.display(ConfigStore.shared.config.hotkeys.snap)) to take a screenshot."))
                     .dsCardBackground()
             } else {
                 LazyVGrid(columns: cols, spacing: 14) {
@@ -475,7 +476,9 @@ struct SnapPage: View {
             Button(L10n.t("移入废纸篓", "Move to Trash"), role: .destructive) { cleanAll() }
         } message: {
             Text(L10n.t("将把当前 \(entries.count) 张历史截图移入废纸篓，需要时可在废纸篓中恢复。",
-                        "Moves \(entries.count) screenshots to the Trash. You can restore them from the Trash if needed."))
+                        entries.count == 1
+                            ? "Moves 1 screenshot to the Trash. You can restore it from the Trash if needed."
+                            : "Moves \(entries.count) screenshots to the Trash. You can restore them from the Trash if needed."))
         }
         .onAppear(perform: reload)
         .onReceive(snapChanged) { _ in reload() }
@@ -542,13 +545,13 @@ struct SnapTile: View {
                         DSIconButton("copy", tint: DS.text, help: L10n.t("复制", "Copy"), size: 26) {
                             if let img = SnapPage.load(entry) { SnapOutput.copy(img, scale: entry.scale) }
                         }
-                        DSIconButton("pin", tint: DS.text, help: L10n.t("贴图", "Pin"), size: 26) {
+                        DSIconButton("pin", tint: DS.text, help: L10n.t("贴图", "Pin to Screen"), size: 26) {
                             if let img = SnapPage.load(entry) { SnapPage.pin(img, entry: entry) }
                         }
-                        DSIconButton("folder-open", tint: DS.text, help: L10n.t("在访达中显示", "Reveal"), size: 26) {
+                        DSIconButton("folder-open", tint: DS.text, help: L10n.t("在访达中显示", "Show in Finder"), size: 26) {
                             NSWorkspace.shared.activateFileViewerSelecting([entry.url])
                         }
-                        DSIconButton("trash-2", tint: DS.danger, help: L10n.t("删除", "Delete"), size: 26) {
+                        DSIconButton("trash-2", tint: DS.danger, help: L10n.t("移入废纸篓", "Move to Trash"), size: 26) {
                             trashTile()
                         }
                     }
@@ -581,17 +584,17 @@ struct SnapTile: View {
         .onTapGesture { onPreview() }
         .contextMenu {
             Button(L10n.t("预览", "Preview")) { onPreview() }
-            Button(L10n.t("用默认应用打开", "Open in Default App")) {
+            Button(L10n.t("用默认应用打开", "Open with Default App")) {
                 NSWorkspace.shared.open(entry.url)
             }
             Divider()
             Button(L10n.t("复制", "Copy")) {
                 if let img = SnapPage.load(entry) { SnapOutput.copy(img, scale: entry.scale) }
             }
-            Button(L10n.t("贴图", "Pin")) {
+            Button(L10n.t("贴图", "Pin to Screen")) {
                 if let img = SnapPage.load(entry) { SnapPage.pin(img, entry: entry) }
             }
-            Button(L10n.t("在访达中显示", "Reveal in Finder")) {
+            Button(L10n.t("在访达中显示", "Show in Finder")) {
                 NSWorkspace.shared.activateFileViewerSelecting([entry.url])
             }
             Divider()
@@ -719,10 +722,10 @@ struct RecordPage: View {
             if !onlineEntries.isEmpty {
                 let sizeText = ByteCountFormatter.string(fromByteCount: onlineTotalBytes, countStyle: .file)
                 Text(L10n.t("共 \(entries.count) 条记录（含 \(onlineEntries.count) 个磁盘文件，约 \(sizeText)）。可将其连同旁挂数据移入废纸篓（支持恢复），或仅清空列表保留视频文件。",
-                            "\(entries.count) entries (\(onlineEntries.count) files on disk, about \(sizeText)). Move files and sidecar data to the Trash (recoverable), or clear only the list."))
+                            "\(L10n.plural(entries.count, "recording")) (\(L10n.plural(onlineEntries.count, "file")) on disk, about \(sizeText)). Move the files and related data to the Trash (recoverable), or clear the list while keeping the video files."))
             } else {
                 Text(L10n.t("共 \(entries.count) 条离线记录，清空后将移除列表记录及对应旁挂缓存。",
-                            "\(entries.count) offline entries. Clearing removes list entries and their sidecar cache."))
+                            "\(L10n.plural(entries.count, "offline recording")). Clearing removes the list entries and their cached data."))
             }
         }
         .onAppear(perform: reload)
@@ -744,7 +747,7 @@ struct RecordPage: View {
                 var parts: [String] = []
                 parts.append(L10n.t("已清理 \(result.removedCount) 条", "Cleared \(result.removedCount)"))
                 if result.skippedProtectedCount > 0 {
-                    parts.append(L10n.t("跳过 \(result.skippedProtectedCount) 条录制中会话", "skipped \(result.skippedProtectedCount) active"))
+                    parts.append(L10n.t("跳过 \(result.skippedProtectedCount) 条录制中会话", "skipped \(L10n.plural(result.skippedProtectedCount, "active recording"))"))
                 }
                 if result.failedCount > 0 {
                     parts.append(L10n.t("\(result.failedCount) 条失败", "\(result.failedCount) failed"))
@@ -804,7 +807,7 @@ struct RecordRow: View {
                     }
                 }
                 Text("\(RecordUtil.durationText(entry.duration)) · \(ByteCountFormatter.string(fromByteCount: entry.bytes, countStyle: .file)) · "
-                     + Date(timeIntervalSince1970: entry.createdAt).formatted(date: .abbreviated, time: .shortened))
+                     + L10n.formatDate(Date(timeIntervalSince1970: entry.createdAt)))
                     .font(DS.small).foregroundStyle(DS.faint)
             }
             Spacer()
@@ -819,11 +822,11 @@ struct RecordRow: View {
                     // 导出永远从原始录屏出发:导出成品点这里会打开它的原始文件;原始文件已删就不给入口
                     if let src = exportSource {
                         DSIconButton("wand-sparkles",
-                                     help: entry.isExported ? L10n.t("从原始录屏重新导出…", "Re-export from the original…")
+                                     help: entry.isExported ? L10n.t("从原始录屏重新导出…", "Re-export from Original…")
                                                             : L10n.t("编辑并导出…", "Edit & Export…"),
                                      size: 26) { RecordExportController.shared.show(url: src) }
                     }
-                    DSIconButton("folder-open", help: L10n.t("在访达中显示", "Reveal"), size: 26) {
+                    DSIconButton("folder-open", help: L10n.t("在访达中显示", "Show in Finder"), size: 26) {
                         NSWorkspace.shared.activateFileViewerSelecting([entry.url])
                     }
                     DSIconButton("trash-2", tint: DS.danger, help: L10n.t("移入废纸篓", "Move to Trash"), size: 26) {
@@ -839,22 +842,22 @@ struct RecordRow: View {
         .animation(.easeOut(duration: 0.1), value: hovering)
         .onHover { hovering = $0 }
         .onTapGesture { if !entry.isOffline { onPreview() } }
-        .help(entry.isOffline ? L10n.t("文件已离线", "File offline") : L10n.t("点击预览", "Click to preview"))
+        .help(entry.isOffline ? L10n.t("文件已离线", "File is offline") : L10n.t("点击预览", "Click to preview"))
         .contextMenu {
             if entry.isOffline {
                 Button(L10n.t("重新关联文件…", "Relink File…")) { relinkFile() }
                 Button(L10n.t("移除记录", "Remove Entry")) { RecordHistory.shared.remove(path: entry.path) }
             } else {
                 Button(L10n.t("预览", "Preview")) { onPreview() }
-                Button(L10n.t("用默认应用打开", "Open in Default App")) { NSWorkspace.shared.open(entry.url) }
+                Button(L10n.t("用默认应用打开", "Open with Default App")) { NSWorkspace.shared.open(entry.url) }
                 Divider()
                 if let src = exportSource {
-                    Button(entry.isExported ? L10n.t("从原始录屏重新导出…", "Re-export from the original…")
+                    Button(entry.isExported ? L10n.t("从原始录屏重新导出…", "Re-export from Original…")
                                             : L10n.t("编辑并导出…", "Edit & Export…")) {
                         RecordExportController.shared.show(url: src)
                     }
                 }
-                Button(L10n.t("在访达中显示", "Reveal in Finder")) {
+                Button(L10n.t("在访达中显示", "Show in Finder")) {
                     NSWorkspace.shared.activateFileViewerSelecting([entry.url])
                 }
                 Divider()
@@ -898,7 +901,7 @@ struct RecordRow: View {
 struct MonitorPage: View {
     @ObservedObject var model: SystemMonitorModel
     var body: some View {
-        DSPageShell(L10n.t("监控", "Monitor"), subtitle: L10n.t("CPU、内存、进程；只在这一页打开时采样", "CPU, memory and processes; sampled only while this page is open"),
+        DSPageShell(L10n.t("监控", "Monitor"), subtitle: L10n.t("CPU、内存、进程；只在这一页打开时采样", "CPU, memory, and processes; sampled only while this page is open"),
                     scrolls: false) {
             SystemMonitorView(vm: model, onClose: { model.closeDetail() })
         }
@@ -945,7 +948,7 @@ struct MaintenancePage: View {
 
 struct PrintPage: View {
     var body: some View {
-        DSPageShell(L10n.t("打印", "Print"), subtitle: L10n.t("打印机、作业、批量打印与统计", "Printers, jobs, batch printing and stats"), scrolls: false) {
+        DSPageShell(L10n.t("打印", "Print"), subtitle: L10n.t("打印机、作业、批量打印与统计", "Printers, jobs, batch printing, and stats"), scrolls: false) {
             PrintView(center: PrintCenter.shared)
         }
     }
@@ -953,7 +956,7 @@ struct PrintPage: View {
 
 struct TVPage: View {
     var body: some View {
-        DSPageShell(L10n.t("电视", "TV"), subtitle: L10n.t("通过 ADB 遥控局域网里的安卓电视", "Remote-control Android TVs on your network over ADB"), scrolls: false) {
+        DSPageShell(L10n.t("电视", "TV"), subtitle: L10n.t("通过 ADB 遥控局域网里的安卓电视", "Control Android TVs on your local network over ADB"), scrolls: false) {
             TVView(model: TVModel.shared)
         }
     }

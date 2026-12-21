@@ -161,7 +161,7 @@ final class SnapPinView: NSView {
         }
         add(L10n.t("复制", "Copy"), #selector(copyImage), to: m)
         add(L10n.t("保存", "Save"), #selector(saveImage), to: m)
-        add(L10n.t("文字识别", "OCR"), #selector(ocrImage), to: m)
+        add(L10n.t("文字识别", "Recognize Text"), #selector(ocrImage), to: m)
         m.addItem(.separator())
         add(L10n.t("恢复原始大小", "Actual Size"), #selector(actualSize), to: m)
         add(L10n.t("适配屏幕", "Fit to Screen"), #selector(fitScreen), to: m)

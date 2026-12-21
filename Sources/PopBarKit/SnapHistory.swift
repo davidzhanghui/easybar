@@ -177,14 +177,19 @@ enum SnapHistory {
         let sub = NSMenu()
         let cal = Calendar.current
         let timeFmt = DateFormatter()
+        timeFmt.locale = L10n.locale
         for e in list {
-            timeFmt.dateFormat = cal.isDateInToday(e.date) ? "HH:mm:ss" : "MM-dd HH:mm"
+            timeFmt.dateFormat = DateFormatter.dateFormat(
+                fromTemplate: cal.isDateInToday(e.date) ? "j:mm:ss" : "MMM d, j:mm",
+                options: 0,
+                locale: L10n.locale
+            )
             let item = NSMenuItem(title: "\(timeFmt.string(from: e.date)) · \(Int(e.pixelSize.width))×\(Int(e.pixelSize.height))",
                                   action: nil, keyEquivalent: "")
             item.image = thumbnail(e.url)
             let actions = NSMenu()
             for (title, sel) in [(L10n.t("复制", "Copy"), #selector(HistoryActions.copy(_:))),
-                                 (L10n.t("贴图", "Pin"), #selector(HistoryActions.pin(_:))),
+                                 (L10n.t("贴图", "Pin to Screen"), #selector(HistoryActions.pin(_:))),
                                  (L10n.t("在 Finder 中显示", "Show in Finder"), #selector(HistoryActions.reveal(_:)))] {
                 let a = NSMenuItem(title: title, action: sel, keyEquivalent: "")
                 a.target = HistoryActions.shared
@@ -254,9 +259,9 @@ enum SnapHistory {
 
         @objc func clearAll() {
             let a = NSAlert()
-            a.messageText = L10n.t("清空截图历史？", "Clear screenshot history?")
-            a.informativeText = L10n.t("将删除历史目录中的所有截图，不可恢复。", "All screenshots in the history folder will be deleted permanently.")
-            a.addButton(withTitle: L10n.t("清空", "Clear"))
+            a.messageText = L10n.t("清空截图历史？", "Clear Screenshot History?")
+            a.informativeText = L10n.t("将删除历史目录中的所有截图，不可恢复。", "All screenshots in the history folder will be permanently deleted. This action cannot be undone.")
+            a.addButton(withTitle: L10n.t("清空", "Clear History"))
             a.addButton(withTitle: L10n.t("取消", "Cancel"))
             NSApp.activateForUI()
             if a.runModal() == .alertFirstButtonReturn { SnapHistory.clear() }

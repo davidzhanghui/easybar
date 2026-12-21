@@ -180,7 +180,7 @@ struct TodoView: View {
     private var addField: some View {
         HStack(spacing: 8) {
             Image(systemName: "plus.circle.fill").foregroundStyle(PanelTheme.brandColor)
-            TextField(L10n.t("添加一件今天要做的事，回车确认", "Add something for today, press Return"), text: $draft)
+            TextField(L10n.t("添加一件今天要做的事，回车确认", "Add a task for today (press Return)"), text: $draft)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .focused($addFocused)
@@ -203,12 +203,12 @@ struct TodoView: View {
                 Image(systemName: "checklist").font(.system(size: 26)).foregroundStyle(SysTheme.tertiary)
                 Text(L10n.t("今天还没有待办", "Nothing planned yet"))
                     .font(.system(size: 12)).foregroundStyle(SysTheme.secondary)
-                Text(L10n.t("选中文字，点工具条上的「加入待办」也行", "Or select text anywhere and tap “Add to To-Do” on the bar"))
+                Text(L10n.t("选中文字，点工具条上的「加入待办」也行", "Or select text anywhere and click “Add to To-Do” on the bar"))
                     .font(.system(size: 11)).foregroundStyle(SysTheme.tertiary)
                     .multilineTextAlignment(.center)
                 if store.allDoneCount > 0 {
                     Button { tab = .done } label: {
-                        Text(L10n.t("查看 \(store.allDoneCount) 条已完成历史", "View \(store.allDoneCount) completed items"))
+                        Text(L10n.t("查看 \(store.allDoneCount) 条已完成历史", "View \(L10n.plural(store.allDoneCount, "completed item"))"))
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(DS.accent)
                             .padding(.top, 4)
@@ -260,7 +260,7 @@ struct TodoView: View {
             } label: {
                 HStack(spacing: 5) {
                     Icon(expanded ? "chevron-down" : "chevron-right", size: 12, color: DS.muted)
-                    Text(L10n.t("今日已完成 \(store.done.count)", "Completed today \(store.done.count)"))
+                    Text(L10n.t("今日已完成 \(store.done.count)", "Completed Today (\(store.done.count))"))
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(DS.muted)
                 }
@@ -282,7 +282,7 @@ struct TodoView: View {
             Button {
                 let count = store.done.count
                 store.clearDone()
-                showUndo(L10n.t("已将 \(count) 条移至「已删除」", "Moved \(count) items to Deleted"),
+                showUndo(L10n.t("已将 \(count) 条移至「已删除」", "Moved \(L10n.plural(count, "item")) to Deleted"),
                          actionLabel: L10n.t("查看", "View")) {
                     tab = .deleted
                 }
@@ -403,7 +403,7 @@ struct TodoView: View {
         if allGroups.isEmpty {
             historyEmpty(
                 icon: "trash-2",
-                title: L10n.t("没有已删除的待办", "Trash is empty"),
+                title: L10n.t("没有已删除的待办", "No deleted items"),
                 subtitle: L10n.t("删除的待办会暂存在这里，随时可以恢复", "Deleted items stay here so you can restore them anytime")
             )
         } else if filtered.isEmpty {
@@ -472,7 +472,7 @@ struct TodoView: View {
             Text(L10n.t("没有找到匹配的记录", "No matching items"))
                 .font(.system(size: 12)).foregroundStyle(DS.muted)
             Button { query = "" } label: {
-                Text(L10n.t("清空搜索", "Clear search"))
+                Text(L10n.t("清空搜索", "Clear Search"))
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(DS.accent)
             }
@@ -497,7 +497,7 @@ struct TodoView: View {
         let wasDone = item.done
         store.toggle(item.id)
         if !wasDone {
-            showUndo(L10n.t("已完成，可在「已完成」查看", "Marked done — view in Done")) {
+            showUndo(L10n.t("已完成，可在「已完成」查看", "Marked as done — view in Done")) {
                 store.toggle(item.id)
             }
         }
@@ -588,7 +588,7 @@ private struct ExpandableTodoText: View {
                             .padding(.top, 4)
                     }
                     if let s = source, !s.isEmpty {
-                        Text(L10n.t("来自 \(s)", "from \(s)"))
+                        Text(L10n.t("来自 \(s)", "From \(s)"))
                             .font(.system(size: 10))
                             .foregroundStyle(SysTheme.tertiary)
                     }
@@ -857,7 +857,7 @@ private struct DeletedHistoryRow: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(L10n.t("恢复到今日待办", "Restore to today"))
+                .help(L10n.t("恢复到今日待办", "Restore to Today"))
 
                 Button(action: onPurge) {
                     Icon("x", size: 13, color: DS.danger)
@@ -865,7 +865,7 @@ private struct DeletedHistoryRow: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(L10n.t("彻底删除", "Delete permanently"))
+                .help(L10n.t("彻底删除", "Delete Permanently"))
             }
             .opacity(hover ? 1 : 0)
         }
@@ -883,10 +883,10 @@ private struct DeletedHistoryRow: View {
             if isExpanded || isTruncated {
                 Button(isExpanded ? L10n.t("收起", "Collapse") : L10n.t("展开", "Expand"), action: onToggleExpand)
             }
-            Button(L10n.t("恢复到今日待办", "Restore to today"), action: onRestore)
+            Button(L10n.t("恢复到今日待办", "Restore to Today"), action: onRestore)
             Button(L10n.t("复制", "Copy")) { PasteboardGuard.write(item.text) }
             Divider()
-            Button(L10n.t("彻底删除", "Delete permanently"), role: .destructive, action: onPurge)
+            Button(L10n.t("彻底删除", "Delete Permanently"), role: .destructive, action: onPurge)
         }
     }
 }

@@ -832,10 +832,10 @@ enum HealthScore {
         var factors: [HealthFactor] = []
 
         if cpuPercent > 85 {
-            factors.append(.init(id: "cpu", title: L10n.t("CPU 负载偏高", "High CPU load"), points: 20))
+            factors.append(.init(id: "cpu", title: L10n.t("CPU 负载偏高", "High CPU usage"), points: 20))
             score = 80
         } else if cpuPercent > 50 {
-            factors.append(.init(id: "cpu", title: L10n.t("CPU 负载偏高", "High CPU load"), points: 10))
+            factors.append(.init(id: "cpu", title: L10n.t("CPU 负载偏高", "High CPU usage"), points: 10))
             score = 90
         }
 
@@ -857,7 +857,7 @@ enum HealthScore {
         }
 
         if hasBattery && cycleCount >= 801 {
-            factors.append(.init(id: "batteryCycles", title: L10n.t("电池老化", "Battery aging"), points: 10))
+            factors.append(.init(id: "batteryCycles", title: L10n.t("电池老化", "Aging battery"), points: 10))
             score -= 10
         }
 
@@ -885,10 +885,10 @@ enum HealthScore {
         }
 
         if uptimeSec > 14 * 86400 {
-            factors.append(.init(id: "uptime", title: L10n.t("很久没重启了", "Long uptime, consider a restart"), points: 6))
+            factors.append(.init(id: "uptime", title: L10n.t("很久没重启了", "Restart recommended"), points: 6))
             score -= 6
         } else if uptimeSec > 7 * 86400 {
-            factors.append(.init(id: "uptime", title: L10n.t("很久没重启了", "Long uptime, consider a restart"), points: 3))
+            factors.append(.init(id: "uptime", title: L10n.t("很久没重启了", "Restart recommended"), points: 3))
             score -= 3
         }
 
@@ -912,7 +912,7 @@ enum HealthScore {
         } else if score > 44 {
             band = L10n.t("一般", "Fair")
         } else {
-            band = L10n.t("需要留意", "Needs attention")
+            band = L10n.t("需要留意", "Needs Attention")
         }
         return HealthReport(score: score, band: band, factors: factors)
     }
@@ -932,10 +932,10 @@ enum LoadLabel {
 enum PressureLabel {
     static func from(_ level: Int) -> String {
         switch level {
-        case 1: return L10n.t("压力正常", "Pressure OK")
-        case 2: return L10n.t("压力偏高", "Pressure high")
-        case 4: return L10n.t("压力严重", "Pressure critical")
-        default: return L10n.t("压力未知", "Pressure unknown")
+        case 1: return L10n.t("压力正常", "Normal pressure")
+        case 2: return L10n.t("压力偏高", "High pressure")
+        case 4: return L10n.t("压力严重", "Critical pressure")
+        default: return L10n.t("压力未知", "Unknown pressure")
         }
     }
 }
