@@ -164,7 +164,8 @@ enum TVBrand {
         let bn = displayName(brand)
         if !friendly.isEmpty {
             // 纯品牌名信息量太低("乐视"),补上型号
-            return (friendly == bn && !model.isEmpty) ? "\(bn) \(model)" : friendly
+            let isBrandOnly = !bn.isEmpty && (friendly == bn || friendly == names[brand] || friendly == englishNames[brand])
+            return (isBrandOnly && !model.isEmpty) ? "\(bn) \(model)" : friendly
         }
         let head = bn.isEmpty ? manufacturer : bn
         let n = [head, model].filter { !$0.isEmpty }.joined(separator: " ")

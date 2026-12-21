@@ -50,7 +50,7 @@ func runTVTests() async {
     expectEqual(TVParse.parseVolume("nothing").volume, nil, "无音量信息")
     expect(TVParse.isLauncher("com.letv.combine"), "识别桌面包名")
     expect(!TVParse.isLauncher("com.cibn.tv"), "普通应用不是桌面")
-    expectEqual(TVParse.label(for: "com.cibn.tv"), "优酷 TV", "包名映射中文名")
+    expectEqual(TVParse.label(for: "com.cibn.tv"), L10n.t("优酷 TV", "Youku TV"), "包名映射本地化名称")
     expectEqual(TVParse.label(for: "com.unknown.app"), "com.unknown.app", "未知包名原样显示")
     let pkgs = TVParse.parsePackages("""
     package:/data/app/x/base.apk=com.foo.a uid:10058
@@ -73,10 +73,10 @@ func runTVTests() async {
     expectEqual(TVBrand.guess(mac: "bc:6b:ff:30:e3:1c", texts: []), "letv", "OUI 认乐视")
     expectEqual(TVBrand.guess(mac: "", texts: ["Xiaomi", "MiTV-AESP0"]), "xiaomi", "关键字认小米")
     expectEqual(TVBrand.guess(mac: "06:b7:2d:d6:19:65", texts: ["", ""]), "", "随机 MAC 且无信息 → 未知")
-    expectEqual(TVBrand.displayName("letv"), "乐视", "品牌中文名")
-    expectEqual(TVBrand.deviceName(friendly: "", brand: "letv", manufacturer: "Letv", model: "G55ES", fallback: "x"), "乐视 G55ES", "品牌 + 型号命名")
+    expectEqual(TVBrand.displayName("letv"), L10n.t("乐视", "Letv"), "品牌本地化名称")
+    expectEqual(TVBrand.deviceName(friendly: "", brand: "letv", manufacturer: "Letv", model: "G55ES", fallback: "x"), L10n.t("乐视 G55ES", "Letv G55ES"), "品牌 + 型号命名")
     expectEqual(TVBrand.deviceName(friendly: "客厅电视", brand: "letv", manufacturer: "", model: "G55ES", fallback: "x"), "客厅电视", "友好名优先")
-    expectEqual(TVBrand.deviceName(friendly: "乐视", brand: "letv", manufacturer: "", model: "G55ES", fallback: "x"), "乐视 G55ES", "纯品牌名补型号")
+    expectEqual(TVBrand.deviceName(friendly: "乐视", brand: "letv", manufacturer: "", model: "G55ES", fallback: "x"), L10n.t("乐视 G55ES", "Letv G55ES"), "纯品牌名补型号")
     expectEqual(TVBrand.deviceName(friendly: "", brand: "", manufacturer: "", model: "", fallback: "TV 1.2.3.4"), "TV 1.2.3.4", "全空用兜底")
     expectEqual(TVBrand.deviceName(friendly: "", brand: "", manufacturer: "Acme", model: "X1", fallback: ""), "Acme X1", "未知品牌用厂商名")
     expect(TVBrand.looksLikeTV(characteristics: "tv,default", brand: "", model: ""), "characteristics 含 tv → 电视")
@@ -120,7 +120,7 @@ func runTVTests() async {
     expectEqual(TVParse.parseRemoteFileSize("-rw-rw-rw- 1 shell shell 4128768 2026-12-02 15:33 /data/local/tmp/a.apk\n"), 4_128_768, "toybox ls -l 文件大小")
     expectEqual(TVParse.parseRemoteFileSize("-rw-rw-rw- shell shell 2097152 2026-12-02 15:33 /data/local/tmp/a.apk\n"), 2_097_152, "toolbox ls -l 文件大小")
     expectEqual(TVParse.parseRemoteFileSize("ls: /data/local/tmp/a.apk: No such file or directory\n"), nil, "文件不存在返回 nil")
-    expectEqual(TVParse.formatDuration(42), L10n.t("42 秒", "42 s"), "秒级耗时格式化")
+    expectEqual(TVParse.formatDuration(42), L10n.t("42 秒", "42s"), "秒级耗时格式化")
     expectEqual(TVParse.formatDuration(125), L10n.t("2 分 5 秒", "2m 5s"), "分级耗时格式化")
     let pPush = TVInstallProgress(fileName: "demo.apk", fileIndex: 1, fileCount: 1, phase: .pushing,
                                   totalBytes: 100_000_000, sentBytes: 40_000_000, bytesPerSecond: 5_000_000, elapsed: 8)
