@@ -66,20 +66,34 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
     private var mouse = CGPoint.zero
     private var mouseInside = false
 
-    private enum Drag { case none, new(CGPoint), move(CGPoint), resize(SnapHandle, CGRect), draw(SnapTool, CGPoint) }
+    private enum Drag {
+        case none
+        case new(CGPoint)
+        case move(CGPoint)
+        case resize(SnapHandle, CGRect)
+        case draw(SnapTool, CGPoint)
+        case moveAnnotation(index: Int, start: CGPoint, original: SnapAnnotation, snapshot: [SnapAnnotation])
+        case resizeAnnotation(index: Int, handle: SnapAnnotationHandle, original: SnapAnnotation, snapshot: [SnapAnnotation])
+    }
     private var drag = Drag.none
     private var didDrag = false
     private var colorCopied = false
     private var toolbar: SnapToolbar?
     private var styleBar: SnapStyleBar?
+    private var styleBarTool: SnapTool?
+    private var emojiPicker: SnapEmojiPicker?
+    private var emojiInsertCount = 0
 
     private var currentTool: SnapTool?
-    private var annotations = SnapUndoStack<SnapAnnotation>()
+    private var history = SnapCanvasHistory()
     private var inProgress: SnapAnnotation?
+    private var selectedIndex: Int?
     private var strokePoints: [CGPoint] = []
     private var style: SnapStyle
     private var textView: SnapTextView?
     private var textOrigin = CGPoint.zero
+    private var textEditingStyle: SnapStyle?
+    private var editingTextIndex: Int?
     private lazy var mosaicImage: CGImage? = SnapMosaic.make(shot.image, scale: shot.scale)
 
     private static let accent = NSColor(srgbRed: 0x1A / 255, green: 0xAD / 255, blue: 0x19 / 255, alpha: 1)
@@ -123,13 +137,13 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
         return false
     }
 
-    private var isLocked: Bool { currentTool != nil || !annotations.items.isEmpty }
+    private var isLocked: Bool { currentTool != nil || !history.items.isEmpty }
 
-    var annotationItems: [SnapAnnotation] { annotations.items }
-    var exportMosaic: CGImage? { annotations.items.contains { $0.isMosaic } ? mosaicImage : nil }
+    var annotationItems: [SnapAnnotation] { history.items }
+    var exportMosaic: CGImage? { history.items.contains { $0.isMosaic } ? mosaicImage : nil }
 
     private var liveMosaic: CGImage? {
-        currentTool == .mosaic || annotations.items.contains { $0.isMosaic } ? mosaicImage : nil
+        currentTool == .mosaic || history.items.contains { $0.isMosaic } ? mosaicImage : nil
     }
 
     /// 窗口显示前先算好悬停状态,避免首帧先画全屏变暗
@@ -147,9 +161,13 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
 
     func clear() {
         removeTextView()
+        editingTextIndex = nil
+        textEditingStyle = nil
         currentTool = nil
-        annotations = SnapUndoStack()
+        history.reset()
         inProgress = nil
+        selectedIndex = nil
+        emojiInsertCount = 0
         selection = nil
         selectedWindowID = nil
         hoverRect = nil
@@ -174,11 +192,13 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
         NSColor.black.withAlphaComponent(0.4).setFill()
         dim.fill()
 
-        if let sel = selection, !(annotations.items.isEmpty && inProgress == nil) {
+        if let sel = selection, !(history.items.isEmpty && inProgress == nil) {
             ctx.saveGState()
             ctx.clip(to: sel)
             let mosaic = liveMosaic
-            for a in annotations.items { a.draw(in: ctx, mosaicImage: mosaic, imageBounds: bounds) }
+            for (i, a) in history.items.enumerated() where i != editingTextIndex {
+                a.draw(in: ctx, mosaicImage: mosaic, imageBounds: bounds)
+            }
             inProgress?.draw(in: ctx, mosaicImage: mosaic, imageBounds: bounds)
             ctx.restoreGState()
         }
@@ -188,6 +208,11 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
             let border = NSBezierPath(rect: hole)
             border.lineWidth = 2
             border.stroke()
+        }
+        if let tv = textView {
+            drawDashedBox(tv.frame.insetBy(dx: -4, dy: -3))
+        } else if let idx = selectedIndex, history.items.indices.contains(idx) {
+            drawSelectionOverlay(for: history.items[idx])
         }
         if let sel = selection {
             if !isLocked { drawHandles(sel) }
@@ -201,12 +226,47 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
         }
     }
 
+    private func drawDashedBox(_ r: CGRect) {
+        let dash = NSBezierPath(rect: r)
+        dash.setLineDash([4, 3], count: 2, phase: 0)
+        dash.lineWidth = 1
+        NSColor(white: 0.45, alpha: 0.95).setStroke()
+        dash.stroke()
+    }
+
+    private func drawSelectionOverlay(for ann: SnapAnnotation) {
+        if case let .arrow(a, b, _) = ann {
+            drawCircleHandle(at: a)
+            drawCircleHandle(at: b)
+            return
+        }
+        let r = ann.selectionBox
+        drawDashedBox(r)
+        let pts = [
+            CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.midX, y: r.minY), CGPoint(x: r.maxX, y: r.minY),
+            CGPoint(x: r.minX, y: r.midY), CGPoint(x: r.maxX, y: r.midY),
+            CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.midX, y: r.maxY), CGPoint(x: r.maxX, y: r.maxY),
+        ]
+        for p in pts { drawCircleHandle(at: p) }
+    }
+
+    private func drawCircleHandle(at p: CGPoint) {
+        let d: CGFloat = 7
+        let r = CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d)
+        NSColor.white.setFill()
+        NSBezierPath(ovalIn: r).fill()
+        NSColor(white: 0.42, alpha: 1).setStroke()
+        let ring = NSBezierPath(ovalIn: r)
+        ring.lineWidth = 1.2
+        ring.stroke()
+    }
+
     private var showsMagnifier: Bool {
         guard ConfigStore.shared.config.snap.showMagnifier, mouseInside else { return false }
         switch drag {
         case .none: return selection == nil
         case .new, .resize: return true
-        case .move, .draw: return false
+        case .move, .draw, .moveAnnotation, .resizeAnnotation: return false
         }
     }
 
@@ -266,13 +326,29 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
         guard mouseInside else { return }
         if let sel = selection {
             switch drag {
-            case .move: NSCursor.closedHand.set(); return
+            case .move, .moveAnnotation: NSCursor.closedHand.set(); return
             case let .resize(h, _): Self.cursor(for: h).set(); return
+            case let .resizeAnnotation(_, h, _, _): Self.cursor(for: h).set(); return
             default: break
             }
             if let t = toolbar, t.frame.contains(mouse) { NSCursor.arrow.set(); return }
             if let b = styleBar, b.frame.contains(mouse) { NSCursor.arrow.set(); return }
-            if let tool = currentTool {
+            if let e = emojiPicker, e.frame.contains(mouse) { NSCursor.arrow.set(); return }
+            if let idx = selectedIndex, history.items.indices.contains(idx) {
+                if let h = history.items[idx].hitHandle(mouse) {
+                    Self.cursor(for: h).set()
+                    return
+                }
+                if history.items[idx].hitTest(mouse) {
+                    NSCursor.openHand.set()
+                    return
+                }
+            }
+            if currentTool != .pen && currentTool != .mosaic, hitAnnotationIndex(at: mouse) != nil {
+                NSCursor.openHand.set()
+                return
+            }
+            if let tool = currentTool, tool != .emoji {
                 if sel.contains(mouse) { (tool == .text ? NSCursor.iBeam : NSCursor.crosshair).set() }
                 else { NSCursor.arrow.set() }
                 return
@@ -282,6 +358,13 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
             else { NSCursor.arrow.set() }
         } else {
             NSCursor.crosshair.set()
+        }
+    }
+
+    private static func cursor(for h: SnapAnnotationHandle) -> NSCursor {
+        switch h {
+        case .arrowStart, .arrowEnd: return .crosshair
+        case let .rect(sh): return cursor(for: sh)
         }
     }
 
@@ -317,17 +400,77 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
         }
     }
 
+    private func hitAnnotationIndex(at p: CGPoint) -> Int? {
+        for idx in history.items.indices.reversed() {
+            if idx == editingTextIndex { continue }
+            if history.items[idx].hitTest(p) { return idx }
+        }
+        return nil
+    }
+
     override func mouseDown(with event: NSEvent) {
         window?.makeKey()
         window?.makeFirstResponder(self)
         mouse = convert(event.locationInWindow, from: nil)
         didDrag = false
-        if let tool = currentTool, let sel = selection {
+        if emojiPicker != nil {
+            closeEmojiPicker()
+        }
+        if let tv = textView {
+            if tv.frame.contains(mouse) { return }
             commitText()
-            if sel.contains(mouse) { beginAnnotation(tool, at: clamp(mouse, to: sel), in: sel) }
-            return
         }
         if let sel = selection {
+            // 1. 优先命中当前选中标注的控制柄
+            if let idx = selectedIndex, history.items.indices.contains(idx),
+               let h = history.items[idx].hitHandle(mouse) {
+                drag = .resizeAnnotation(index: idx, handle: h, original: history.items[idx], snapshot: history.items)
+                updateCursor()
+                return
+            }
+            // 2. 命中已有标注：双击文字进入二次编辑，否则选中并拖动
+            let hitIdx: Int?
+            if currentTool == .pen || currentTool == .mosaic {
+                if let idx = selectedIndex, history.items.indices.contains(idx),
+                   history.items[idx].hitTest(mouse) {
+                    hitIdx = idx
+                } else {
+                    hitIdx = nil
+                }
+            } else {
+                hitIdx = hitAnnotationIndex(at: mouse)
+            }
+            if let idx = hitIdx {
+                if event.clickCount >= 2, case .text = history.items[idx] {
+                    beginEditText(atIndex: idx)
+                    return
+                }
+                selectedIndex = idx
+                drag = .moveAnnotation(index: idx, start: mouse, original: history.items[idx], snapshot: history.items)
+                syncFloatingAccessory()
+                updateCursor()
+                needsDisplay = true
+                return
+            }
+            // 3. 空白处 + 绘画工具：取消选中并开始新标注
+            if let tool = currentTool, tool != .emoji {
+                if selectedIndex != nil {
+                    selectedIndex = nil
+                    syncFloatingAccessory()
+                }
+                if sel.contains(mouse) {
+                    beginAnnotation(tool, at: clamp(mouse, to: sel), in: sel)
+                }
+                needsDisplay = true
+                return
+            }
+            // 4. 空白处 + 无工具
+            if selectedIndex != nil {
+                selectedIndex = nil
+                syncFloatingAccessory()
+                needsDisplay = true
+                return
+            }
             if isLocked {
                 if sel.contains(mouse), event.clickCount >= 2 {
                     SnapController.shared.complete(from: self, action: SnapController.shared.defaultAction)
@@ -370,6 +513,19 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
         case let .draw(tool, start):
             guard let sel = selection else { return }
             updateAnnotation(tool, start: start, to: clamp(mouse, to: sel), shift: event.modifierFlags.contains(.shift))
+        case let .moveAnnotation(index, start, original, _):
+            guard let sel = selection, history.items.indices.contains(index) else { return }
+            let dx = mouse.x - start.x, dy = mouse.y - start.y
+            if !didDrag, hypot(dx, dy) > 1 { didDrag = true }
+            var items = history.items
+            items[index] = original.moved(by: CGVector(dx: dx, dy: dy), in: sel)
+            history.replaceLive(items)
+        case let .resizeAnnotation(index, handle, original, _):
+            guard let sel = selection, history.items.indices.contains(index) else { return }
+            didDrag = true
+            var items = history.items
+            items[index] = original.resized(handle: handle, to: mouse, in: sel, shift: event.modifierFlags.contains(.shift))
+            history.replaceLive(items)
         case .none:
             return
         }
@@ -397,7 +553,25 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
         if case let .draw(tool, _) = drag {
             finishAnnotation(tool)
             drag = .none
+            syncFloatingAccessory()
             refreshToolbarState()
+            needsDisplay = true
+            return
+        }
+        if case let .moveAnnotation(_, _, _, snapshot) = drag {
+            if didDrag { history.commit(from: snapshot, to: history.items) }
+            drag = .none
+            refreshToolbarState()
+            updateCursor()
+            needsDisplay = true
+            return
+        }
+        if case let .resizeAnnotation(_, _, _, snapshot) = drag {
+            if didDrag { history.commit(from: snapshot, to: history.items) }
+            drag = .none
+            syncFloatingAccessory()
+            refreshToolbarState()
+            updateCursor()
             needsDisplay = true
             return
         }
@@ -415,11 +589,22 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
     }
 
     override func rightMouseDown(with event: NSEvent) {
+        if emojiPicker != nil {
+            closeEmojiPicker()
+            return
+        }
+        if selectedIndex != nil {
+            selectedIndex = nil
+            syncFloatingAccessory()
+            updateCursor()
+            needsDisplay = true
+            return
+        }
         if currentTool != nil {
             selectTool(nil)
             return
         }
-        if !annotations.items.isEmpty { return }
+        if !history.items.isEmpty { return }
         if selection != nil {
             selection = nil
             selectedWindowID = nil
@@ -453,7 +638,19 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
     override func keyDown(with event: NSEvent) {
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         switch event.keyCode {
-        case 53: SnapController.shared.cancel()
+        case 53:
+            if emojiPicker != nil {
+                closeEmojiPicker()
+            } else if selectedIndex != nil {
+                selectedIndex = nil
+                syncFloatingAccessory()
+                updateCursor()
+                needsDisplay = true
+            } else {
+                SnapController.shared.cancel()
+            }
+        case 51, 117:
+            target().deleteSelectedAnnotation()
         case 36, 76: target().commit(SnapController.shared.defaultAction)
         case 15 where mods.isEmpty && SnapController.shared.mode == .record:
             restoreLastRecordRect()     // R:恢复上次录屏选区(仅录屏模式)
@@ -470,6 +667,16 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
         case 8 where mods.isEmpty: copyColor()
         default: super.keyDown(with: event)
         }
+    }
+
+    private func deleteSelectedAnnotation() {
+        guard textView == nil, let idx = selectedIndex, history.items.indices.contains(idx) else { return }
+        var items = history.items
+        items.remove(at: idx)
+        history.commit(items)
+        selectedIndex = nil
+        syncFloatingAccessory()
+        annotationsChanged()
     }
 
     private func target() -> SnapOverlayView { SnapController.shared.selectionView ?? self }
@@ -494,7 +701,15 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
     }
 
     private func nudge(_ d: CGVector) {
-        guard isIdleSelected, !isLocked, let sel = selection else { return }
+        guard let sel = selection else { return }
+        if textView == nil, let idx = selectedIndex, history.items.indices.contains(idx) {
+            var items = history.items
+            items[idx] = items[idx].moved(by: d, in: sel)
+            history.commit(items)
+            annotationsChanged()
+            return
+        }
+        guard isIdleSelected, !isLocked else { return }
         selectedWindowID = nil
         selection = SnapGeometry.move(sel, by: d, bounds: bounds)
         layoutToolbar()
@@ -543,10 +758,11 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
         let toolInfo: [SnapTool: (String, String, NSColor)] = [
             .rect: ("rectangle", L10n.t("矩形", "Rectangle"), Theme.text2),
             .ellipse: ("circle", L10n.t("椭圆", "Ellipse"), Theme.text2),
+            .emoji: ("face.smiling", L10n.t("表情", "Emoji"), Theme.text2),
             .arrow: ("arrow.up.right", L10n.t("箭头", "Arrow"), Theme.text2),
             .pen: ("scribble", L10n.t("画笔", "Pen"), Theme.text2),
-            .text: ("textformat", L10n.t("文字", "Text"), Theme.text2),
             .mosaic: ("checkerboard.rectangle", L10n.t("马赛克", "Mosaic"), Theme.text2),
+            .text: ("textformat", L10n.t("文字", "Text"), Theme.text2),
             .number: ("1.circle", L10n.t("序号", "Step Number"), Theme.text2),
         ]
         var items: [SnapToolbarItem] = SnapTool.allCases.map { tool in
@@ -610,6 +826,9 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
         toolbar = nil
         styleBar?.removeFromSuperview()
         styleBar = nil
+        styleBarTool = nil
+        emojiPicker?.removeFromSuperview()
+        emojiPicker = nil
     }
 
     private func layoutToolbar() {
@@ -626,19 +845,42 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
             }
         }
         t.setFrameOrigin(CGPoint(x: x, y: y))
+        layoutFloatingAccessory()
+    }
+
+    private func layoutFloatingAccessory() {
+        guard let t = toolbar, let sel = selection else { return }
+        if let picker = emojiPicker {
+            let ps = picker.frame.size
+            let anchorRect = t.buttonFrame(for: SnapTool.emoji.id) ?? CGRect(x: 0, y: 0, width: 28, height: 26)
+            let anchorX = t.frame.minX + anchorRect.minX
+            let px = min(max(anchorX, 0), max(0, bounds.maxX - ps.width))
+            var py = t.frame.maxY + 8
+            if py + ps.height > bounds.maxY {
+                py = t.frame.minY - 8 - ps.height
+            }
+            py = min(max(py, 0), max(0, bounds.maxY - ps.height))
+            picker.setFrameOrigin(CGPoint(x: px, y: py))
+        }
         guard let bar = styleBar else { return }
         let bs = bar.frame.size
+        let anchorTool = styleBarTool ?? currentTool
+        let anchorRect = anchorTool.flatMap { t.buttonFrame(for: $0.id) }
+        let rawX = anchorRect.map { t.frame.minX + $0.minX } ?? (t.frame.maxX - bs.width)
+        let bx = min(max(rawX, 0), max(0, bounds.maxX - bs.width))
         var by = t.frame.minY < sel.minY ? t.frame.minY - 6 - bs.height : t.frame.maxY + 6
-        by = min(max(by, 0), bounds.maxY - bs.height)
-        bar.setFrameOrigin(CGPoint(x: min(max(t.frame.maxX - bs.width, 0), bounds.maxX - bs.width), y: by))
+        if by < 0 { by = t.frame.maxY + 6 }
+        if by + bs.height > bounds.maxY { by = t.frame.minY - 6 - bs.height }
+        by = min(max(by, 0), max(0, bounds.maxY - bs.height))
+        bar.setFrameOrigin(CGPoint(x: bx, y: by))
     }
 
     private func refreshToolbarState() {
         toolbar?.setSelected(currentTool?.id)
-        toolbar?.setEnabled("undo", annotations.canUndo)
-        toolbar?.setEnabled("redo", annotations.canRedo)
+        toolbar?.setEnabled("undo", history.canUndo)
+        toolbar?.setEnabled("redo", history.canRedo)
         /// 长截图与录屏都要求:无标注工具在手上、无标注内容、选区够大
-        let hasAnn = currentTool != nil || !annotations.items.isEmpty
+        let hasAnn = currentTool != nil || !history.items.isEmpty
         let plain = !hasAnn && selectionIsRecordable
         toolbar?.setEnabled("scroll", plain)
         toolbar?.setEnabled("record", plain)
@@ -667,13 +909,21 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
 
     private func undo() {
         commitText()
-        annotations.undo()
+        guard history.undo() else { return }
+        if let idx = selectedIndex, !history.items.indices.contains(idx) {
+            selectedIndex = nil
+        }
+        syncFloatingAccessory()
         annotationsChanged()
     }
 
     private func redo() {
         commitText()
-        annotations.redo()
+        guard history.redo() else { return }
+        if let idx = selectedIndex, !history.items.indices.contains(idx) {
+            selectedIndex = nil
+        }
+        syncFloatingAccessory()
         annotationsChanged()
     }
 
@@ -683,38 +933,153 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
         needsDisplay = true
     }
 
-    private func selectTool(_ tool: SnapTool?) {
-        commitText()
-        currentTool = tool
-        styleBar?.removeFromSuperview()
-        styleBar = nil
-        if let tool, toolbar != nil {
-            let bar = SnapStyleBar(style: style, showColors: tool != .mosaic,
-                                   onSize: { [weak self] in self?.setStyle(tier: $0) },
-                                   onColor: { [weak self] in self?.setStyle(color: $0) })
-            addSubview(bar)
-            styleBar = bar
-        }
+    private func closeEmojiPicker() {
+        guard emojiPicker != nil else { return }
+        emojiPicker?.removeFromSuperview()
+        emojiPicker = nil
+        if currentTool == .emoji { currentTool = nil }
+        syncFloatingAccessory()
         refreshToolbarState()
-        layoutToolbar()
         updateCursor()
         needsDisplay = true
     }
 
-    private func setStyle(tier: Int? = nil, color: NSColor? = nil) {
-        if let tier { style.tier = tier }
-        if let color { style.color = color }
-        styleBar?.refresh(style)
-        if let tv = textView {
-            tv.font = NSFont.systemFont(ofSize: style.fontSize, weight: .medium)
-            tv.textColor = style.color
-            tv.insertionPointColor = style.color
-            resizeTextView()
+    private func selectTool(_ tool: SnapTool?) {
+        commitText()
+        if tool == .emoji {
+            if emojiPicker != nil {
+                closeEmojiPicker()
+                return
+            }
+            selectedIndex = nil
+            currentTool = .emoji
+            styleBar?.removeFromSuperview()
+            styleBar = nil
+            styleBarTool = nil
+            let picker = SnapEmojiPicker { [weak self] emoji in self?.insertEmoji(emoji) }
+            addSubview(picker)
+            emojiPicker = picker
+            layoutFloatingAccessory()
+            refreshToolbarState()
+            updateCursor()
+            needsDisplay = true
+            return
         }
+        emojiPicker?.removeFromSuperview()
+        emojiPicker = nil
+        selectedIndex = nil
+        currentTool = tool
+        syncFloatingAccessory()
+        refreshToolbarState()
+        updateCursor()
+        needsDisplay = true
+    }
+
+    private func syncFloatingAccessory() {
+        guard toolbar != nil, emojiPicker == nil else {
+            layoutFloatingAccessory()
+            return
+        }
+        let target: (tool: SnapTool, style: SnapStyle)?
+        if let idx = selectedIndex, history.items.indices.contains(idx),
+           let s = history.items[idx].style {
+            target = (history.items[idx].tool, s)
+        } else if let tool = currentTool, tool != .emoji {
+            target = (tool, style)
+        } else {
+            target = nil
+        }
+        guard let target else {
+            styleBar?.removeFromSuperview()
+            styleBar = nil
+            styleBarTool = nil
+            return
+        }
+        if let bar = styleBar, styleBarTool == target.tool {
+            bar.refresh(target.style)
+        } else {
+            styleBar?.removeFromSuperview()
+            let bar = SnapStyleBar(
+                tool: target.tool,
+                style: target.style,
+                onSize: { [weak self] in self?.setStyle(tier: $0) },
+                onFilled: { [weak self] in self?.setStyle(filled: $0) },
+                onColor: { [weak self] in self?.setStyle(color: $0) }
+            )
+            addSubview(bar)
+            styleBar = bar
+            styleBarTool = target.tool
+        }
+        layoutFloatingAccessory()
+    }
+
+    private func setStyle(tier: Int? = nil, filled: Bool? = nil, color: NSColor? = nil) {
+        if let tier {
+            style.tier = tier
+            style.fontSizeOverride = nil
+            style.numberDiameterOverride = nil
+        }
+        if let filled { style.filled = filled }
+        if let color { style.color = color }
+
+        if let tv = textView {
+            var ns = textEditingStyle ?? style
+            if let tier {
+                ns.tier = tier
+                ns.fontSizeOverride = nil
+            }
+            if let color { ns.color = color }
+            textEditingStyle = ns
+            tv.font = NSFont.systemFont(ofSize: ns.effectiveFontSize, weight: .medium)
+            tv.textColor = ns.color
+            tv.insertionPointColor = ns.color
+            resizeTextView()
+            styleBar?.refresh(ns)
+        } else if let idx = selectedIndex, history.items.indices.contains(idx), history.items[idx].style != nil {
+            var items = history.items
+            items[idx] = items[idx].applyingStyle { s in
+                if let tier {
+                    s.tier = tier
+                    s.fontSizeOverride = nil
+                    s.numberDiameterOverride = nil
+                }
+                if let filled, items[idx].tool == .rect || items[idx].tool == .ellipse {
+                    s.filled = filled
+                }
+                if let color { s.color = color }
+            }
+            history.commit(items)
+            if let updated = history.items[idx].style {
+                styleBar?.refresh(updated)
+            }
+            refreshToolbarState()
+            needsDisplay = true
+        } else {
+            styleBar?.refresh(style)
+        }
+
         var c = ConfigStore.shared.config
         c.snap.lastColor = style.hex
         c.snap.lastWidth = Double(style.tier)
         try? ConfigStore.shared.save(c)
+    }
+
+    private func insertEmoji(_ emoji: String) {
+        guard let sel = selection else { return }
+        SnapEmojiCatalog.recordRecent(emoji)
+        let side: CGFloat = min(48, max(min(sel.width, sel.height) * 0.6, 20))
+        let offset = CGFloat(emojiInsertCount % 5) * 16 - 32
+        emojiInsertCount += 1
+        let raw = CGRect(x: sel.midX - side / 2 + offset, y: sel.midY - side / 2 - offset, width: side, height: side)
+        let rect = SnapGeometry.move(raw, by: .zero, bounds: sel)
+        var items = history.items
+        items.append(.emoji(emoji, rect))
+        history.commit(items)
+        selectedIndex = items.count - 1
+        closeEmojiPicker()
+        refreshToolbarState()
+        updateCursor()
+        needsDisplay = true
     }
 
     // MARK: - 标注
@@ -726,8 +1091,12 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
     private func beginAnnotation(_ tool: SnapTool, at p: CGPoint, in sel: CGRect) {
         switch tool {
         case .number:
-            let n = annotations.items.filter { $0.isNumber }.count + 1
-            annotations.push(.number(n, p, style))
+            let n = (history.items.compactMap(\.numberValue).max() ?? 0) + 1
+            var items = history.items
+            items.append(.number(n, p, style))
+            history.commit(items)
+            selectedIndex = items.count - 1
+            syncFloatingAccessory()
             refreshToolbarState()
             needsDisplay = true
         case .text:
@@ -739,6 +1108,8 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
             needsDisplay = true
         case .rect, .ellipse, .arrow:
             drag = .draw(tool, p)
+        case .emoji:
+            break
         }
     }
 
@@ -759,7 +1130,7 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
         case .mosaic:
             strokePoints.append(p)
             inProgress = .mosaic(strokePoints, style)
-        case .text, .number:
+        case .text, .number, .emoji:
             break
         }
         needsDisplay = true
@@ -769,14 +1140,30 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
         defer { inProgress = nil; strokePoints = [] }
         guard let a = inProgress else { return }
         switch tool {
-        case .rect, .ellipse, .arrow: if didDrag { annotations.push(a) }
-        default: annotations.push(a)
+        case .rect, .ellipse, .arrow:
+            if didDrag {
+                var items = history.items
+                items.append(a)
+                history.commit(items)
+                selectedIndex = items.count - 1
+            }
+        case .pen, .mosaic:
+            var items = history.items
+            items.append(a)
+            history.commit(items)
+            selectedIndex = nil
+        default:
+            var items = history.items
+            items.append(a)
+            history.commit(items)
+            selectedIndex = items.count - 1
         }
     }
 
     // MARK: - 文字
 
-    private func beginText(at p: CGPoint) {
+    private func beginText(at p: CGPoint, initialText: String = "", textStyle: SnapStyle? = nil, editingIndex: Int? = nil) {
+        let s = textStyle ?? style
         let tv = SnapTextView(frame: .zero)
         tv.drawsBackground = false
         tv.isRichText = false
@@ -787,19 +1174,36 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
         tv.textContainer?.containerSize = CGSize(width: 100000, height: 100000)
         tv.isHorizontallyResizable = true
         tv.isVerticallyResizable = true
-        tv.font = NSFont.systemFont(ofSize: style.fontSize, weight: .medium)
-        tv.textColor = style.color
-        tv.insertionPointColor = style.color
+        tv.font = NSFont.systemFont(ofSize: s.effectiveFontSize, weight: .medium)
+        tv.textColor = s.color
+        tv.insertionPointColor = s.color
+        tv.string = initialText
         tv.delegate = self
         tv.onEscape = { [weak self] in self?.commitText() }
         textOrigin = p
+        textEditingStyle = s
+        editingTextIndex = editingIndex
         addSubview(tv)
         textView = tv
         resizeTextView()
         window?.makeFirstResponder(tv)
+        if editingIndex != nil {
+            tv.selectAll(nil)
+        }
+        needsDisplay = true
     }
 
-    func textDidChange(_ notification: Notification) { resizeTextView() }
+    private func beginEditText(atIndex idx: Int) {
+        guard history.items.indices.contains(idx), let content = history.items[idx].textContent else { return }
+        selectedIndex = idx
+        beginText(at: content.origin, initialText: content.text, textStyle: content.style, editingIndex: idx)
+        syncFloatingAccessory()
+    }
+
+    func textDidChange(_ notification: Notification) {
+        resizeTextView()
+        needsDisplay = true
+    }
 
     private func resizeTextView() {
         guard let tv = textView, let lm = tv.layoutManager, let tc = tv.textContainer else { return }
@@ -813,11 +1217,41 @@ final class SnapOverlayView: NSView, NSTextViewDelegate {
     func commitText() {
         guard let tv = textView else { return }
         let str = tv.string
-        let textStyle = style
-        if !str.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            annotations.push(.text(str, textOrigin, textStyle))
-        }
+        let trimmedEmpty = str.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let textStyle = textEditingStyle ?? style
+        let editIdx = editingTextIndex
+        let origin = textOrigin
+        editingTextIndex = nil
+        textEditingStyle = nil
         removeTextView()
+
+        if let idx = editIdx, history.items.indices.contains(idx) {
+            var items = history.items
+            if trimmedEmpty {
+                items.remove(at: idx)
+                history.commit(items)
+                selectedIndex = nil
+            } else {
+                let prev = items[idx].textContent
+                let newAnn = SnapAnnotation.text(str, origin, textStyle)
+                let changed = prev?.text != str
+                    || prev?.origin != origin
+                    || prev?.style.hex != textStyle.hex
+                    || prev?.style.tier != textStyle.tier
+                    || prev?.style.effectiveFontSize != textStyle.effectiveFontSize
+                if changed {
+                    items[idx] = newAnn
+                    history.commit(items)
+                }
+                selectedIndex = idx
+            }
+        } else if !trimmedEmpty {
+            var items = history.items
+            items.append(.text(str, origin, textStyle))
+            history.commit(items)
+            selectedIndex = items.count - 1
+        }
+        syncFloatingAccessory()
         refreshToolbarState()
         needsDisplay = true
     }

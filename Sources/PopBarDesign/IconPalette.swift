@@ -63,6 +63,7 @@ public enum IconPalette {
         // —— 截屏 / 录屏条（SF Symbols）——
         "rectangle": red,
         "circle": orange,
+        "face.smiling": amber,
         "arrow.up.right": pink,
         "scribble": purple,
         "textformat": blue,

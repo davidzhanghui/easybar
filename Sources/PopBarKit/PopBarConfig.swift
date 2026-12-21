@@ -456,6 +456,8 @@ struct SnapConfig: Codable, Equatable {
     var history = SnapHistoryConfig()
     var lastColor: String = "#FF3B30"
     var lastWidth: Double = 3
+    var recentEmojis: [String] = []
+    var favoriteEmojis: [String] = []
     /// 录屏(M1 起与截屏并列的功能)
     var record = RecordConfig()
 
@@ -470,6 +472,8 @@ struct SnapConfig: Codable, Equatable {
         history = (try? c.decode(SnapHistoryConfig.self, forKey: .history)) ?? d.history
         lastColor = (try? c.decode(String.self, forKey: .lastColor)) ?? d.lastColor
         lastWidth = (try? c.decode(Double.self, forKey: .lastWidth)) ?? d.lastWidth
+        recentEmojis = (try? c.decode([String].self, forKey: .recentEmojis)) ?? d.recentEmojis
+        favoriteEmojis = (try? c.decode([String].self, forKey: .favoriteEmojis)) ?? d.favoriteEmojis
         record = (try? c.decode(RecordConfig.self, forKey: .record)) ?? d.record
     }
 }
