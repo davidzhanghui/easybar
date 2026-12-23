@@ -30,11 +30,11 @@
 
 ## Why EasyBar
 
-- **Zero-Friction Selection (`⌃⌥B`)**: Drag or double-click any text and a non-activating `NSPanel` bar pops right above your selection without stealing focus or clearing your highlight.
+- **Zero-Friction Selection (`⌃⌥B`)**: Drag or double-click any text and a non-activating `NSPanel` bar pops right above your selection without stealing focus or clearing your highlight — now with enhanced arrow-key navigation.
 - **Smart Context Capsule**: Automatically detects **14 content types** (URL, email, arithmetic expression, Unix timestamp, JSON, Base64, URL-encoding, HEX/RGB/HSL color, file path, phone, address, date, currency, unit) and puts the one-click action on the far left.
 - **Privacy Guard Before AI**: Detects phone numbers, ID cards, bank cards, emails, API keys, private keys, and internal IPs locally before outbound requests — ask, auto-mask with reversible `⟦KIND_n⟧` placeholders, or bypass for local models (Ollama).
-- **12-in-1 Modular Deck (`⌃⌥D`)**: Work, Media, System, and Devices organized in a single window (`Today`, `Clipboard`, `Agent Manager`, `Screenshot`, `Recording`, `Monitor`, `VPS Monitor`, `Startup`, `Maintenance`, `Mac Check`, `Print`, `TV Remote`). Disabled modules leave no sidebar entry, register no hotkeys, and run zero background tasks.
-- **Pure Native & Zero Idle Overhead**: `LSUIElement` menu-bar-only app written in Swift (`AppKit` + `SwiftUI`) with a lightweight C collector (`Sources/CMetrics`). Idle CPU stays near `0%`.
+- **12-in-1 Modular Deck (`⌃⌥D`)**: Work, Media, System, and Devices organized in a single window (`Today`, `Clipboard`, `Agent Manager`, `Screenshot`, `Recording`, `Monitor`, `VPS Monitor`, `Startup`, `Maintenance`, `Mac Check`, `Print`, `TV Remote`), with **Deck quick find** and a **collapsible sidebar**. Disabled modules leave no sidebar entry, register no hotkeys, and run zero background tasks.
+- **Pure Native & Violet Design Tokens**: `LSUIElement` menu-bar-only app written in Swift (`AppKit` + `SwiftUI`) with a lightweight C collector (`Sources/CMetrics`). Idle CPU stays near `0%`, styled with cool-gray surfaces (`#F7F8FC` / `#15161C`) and violet accents (`#5545CF` / `#A99AFF`) matching the app icon, plus polished English localization (v3.9.6).
 
 ---
 
@@ -62,15 +62,15 @@ Modules are grouped into **Work / Media / System / Devices** and toggled individ
 | Group | Module | Default | Key Capabilities |
 |---|---|---|---|
 | **Work** | **Today** (`⌃⌥T`) | On | One Markdown file per day, auto-carryover, pinnable desktop window, Pomodoro timer, optional two-way Reminders & Calendar sync |
-| **Work** | **Clipboard** (`⌥⌘V`) | On | Opt-in memory-only history (up to 10 items, pinnable), quick picker (`⌘1–9`, Return to paste), automatically skips concealed/password entries |
+| **Work** | **Clipboard** (`⌥⌘V`) | On | Opt-in memory-only history (up to 10 items, pinnable) with enhanced filters, quick picker (`⌘1–9`, Return to paste), and automatic skipping of concealed/password entries |
 | **Work** | **Agent Manager** | On | Manage versions, updates, restarts, and live processes for Claude Code/Desktop, Codex CLI/Desktop, Command Code, OpenCode, Pi, DeepSeek Harness, and Antigravity |
-| **Media** | **Screenshot** (`⌃⌥P`) | On | Instant freeze, window snapping, 8× pixel magnifier (`C` copies HEX), 7 annotation tools, screen pinning, offline Vision OCR, scrolling capture (up to 20,000 px) |
-| **Media** | **Recording** (`⌃⌥R`) | On | Region / follow-window / full-screen capture (`SCRecordingOutput`), countdown, pause/resume, markers, click ripples, camera PiP, watermark, unified MP4/MOV/GIF export |
-| **System** | **Monitor** | On | Health score, per-core CPU/GPU/Memory/Battery/Disk/Network/Thermal telemetry (`CMetrics`), app-grouped searchable process table & launch-chain inspector; samples only while open |
+| **Media** | **Screenshot** (`⌃⌥P`) | On | Instant freeze, window snapping, 8× pixel magnifier (`C` copies HEX), selectable/resizable annotations, native emoji stickers & WeChat-style floating style bar, screen pinning, offline Vision OCR, scrolling capture (up to 20,000 px), plus one-click history cleanup & popup preview |
+| **Media** | **Recording** (`⌃⌥R`) | On | Region / follow-window / full-screen capture (`SCRecordingOutput`), countdown, pause/resume, markers, click ripples, camera PiP, watermark, unified MP4/MOV/GIF export, plus one-click history cleanup, popup preview & hardened privacy/lifecycle |
+| **System** | **Monitor** | On | Health score, per-core CPU/GPU/Memory/Disk/Network/Thermal telemetry (`CMetrics`), macOS-aligned battery health, NVMe SSD SMART wear & TBW, app-grouped searchable process table & launch-chain inspector; samples only while open |
 | **System** | **VPS Monitor** | On | Auto-imports `~/.ssh/config` hosts; checks CPU/mem/disk, SSH/fail2ban/firewall/patching/Xray status, generates VLESS links with E2E 204 & download speed tests |
 | **System** | **Startup** | Off | Unified view of Login Items, `SMAppService`/BTM services, and LaunchAgents/LaunchDaemons; toggle user agents or clean broken plists to Trash |
 | **System** | **Maintenance** | Off | Flush DNS, thin local Time Machine snapshots, rebuild Spotlight index, tidy Launch Services, reset Quick Look, restart Finder/Dock/audio, clear font cache |
-| **System** | **Mac Check** | Off | Offline hardware diagnostics, NVMe SMART wear check, MDM enrollment risk audit, interactive display/camera/mic/keyboard tests, and report export |
+| **System** | **Mac Check** | Off | Offline hardware diagnostics, NVMe SMART wear check, MDM enrollment risk audit, interactive display/camera/mic/keyboard tests, and full-detail Markdown report export |
 | **Devices** | **Print** (`⌃⌥O`) | Off | Direct macOS CUPS (`libcups`) integration: 6 tabs, ink alerts, batch PDF/Image/Office printing, Quick Look preview, page-thumbnail selection, and toolbar **Print Selection** |
 | **Devices** | **TV Remote** (`⌃⌥V`) | Off | ADB-over-TCP control for LAN Android TVs (requires `brew install android-platform-tools`), D-pad/media/volume, drag-to-install `.apk`, live screen grab, and toolbar **Open on TV** |
 
@@ -109,7 +109,7 @@ cd easybar
 ./tests/run.sh        # swift test + static checks (activation, Shell isolation, punctuation)
 ```
 
-> **Config & Backup**: Settings and app data are stored locally in `~/Library/Application Support/EasyBar/` (`config.json` uses 0600 permissions and hot-reloads on save). You can create or restore full `.tar.gz` backups anytime in **Settings → General → Data & Backup**.
+> **Config & Backup**: Settings and app data are stored locally in `~/Library/Application Support/EasyBar/` (`config.json` uses 0600 permissions and hot-reloads on save). You can create or restore full `.tar.gz` backups anytime in the refined **Settings → General → Data & Backup** panel (v3.9.6).
 
 ---
 
@@ -136,15 +136,16 @@ easybar/
 
 ---
 
-## Easy Series · 「轻」系列工具家族
+## Easy Series · [「轻」系列工具家族](https://easy-series.zkf15138.workers.dev/)
 
 | App | Chinese Name | Description | Repository |
 |---|---|---|---|
-| **EasyLib** | 轻阅 | Lightweight e-book & document reader | [davidzhanghui/easylib](https://github.com/davidzhanghui/easylib) |
-| **EasyGame** | 轻游 | Lightweight mini-game launcher & desktop suite | [davidzhanghui/easygame](https://github.com/davidzhanghui/easygame) |
-| **EasyMail** | 轻邮 | Lightweight native mail client | [davidzhanghui/easymail](https://github.com/davidzhanghui/easymail) |
+| **EasyLib** | 轻阅 | Zero-dependency native iOS/iPadOS e-book reader & AI reading companion | [davidzhanghui/easylib](https://github.com/davidzhanghui/easylib) |
+| **EasyBook** | 轻书 | 42 classics, 777 question-driven deep book teardowns (static HTML) | [davidzhanghui/easybook](https://github.com/davidzhanghui/easybook) |
+| **EasyGame** | 轻游 | 31 zero-dependency classic mini-games (Web & Tauri v2 desktop) | [davidzhanghui/easygame](https://github.com/davidzhanghui/easygame) |
+| **EasyMail** | 轻邮 | Local-first multi-account macOS mail client (Rust + GPUI) | [davidzhanghui/easymail](https://github.com/davidzhanghui/easymail) |
 | **EasyBar** | **轻吧** | **macOS selection toolbar & 12-in-1 desktop Deck (this repo)** | **[davidzhanghui/easybar](https://github.com/davidzhanghui/easybar)** |
-| **EasyLark** | 轻雀 | Lightweight notes & quick capture | [davidzhanghui/easylark](https://github.com/davidzhanghui/easylark) |
+| **EasyLark** | 轻雀 | Local-first block document editor with whiteboard, sketch, sheets & base | [davidzhanghui/easylark](https://github.com/davidzhanghui/easylark) |
 
 ---
 

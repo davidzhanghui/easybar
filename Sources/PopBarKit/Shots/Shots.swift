@@ -47,6 +47,14 @@ public enum PopBarShots {
                 .map { LLMProvider(name: $0.0, baseURL: url, model: $0.1, apiKey: "sk-demo", enabled: true) }
             c.targetLanguage = "zh-CN"
         }
+        if ProcessInfo.processInfo.environment["POPBAR_SHOT_GUARD_REMOTE"] == "1" {
+            c.providers = [
+                LLMProvider(name: "DeepSeek", baseURL: "https://api.deepseek.com/v1", model: "deepseek-chat", apiKey: "sk-demo", enabled: true),
+                LLMProvider(name: "硅基流动", baseURL: "https://api.siliconflow.cn/v1", model: "Qwen/Qwen2.5-7B-Instruct", apiKey: "sk-demo", enabled: true),
+            ]
+            c.privacy.guardMode = .ask
+            c.targetLanguage = "en"
+        }
         let demo = ProcessInfo.processInfo.environment["POPBAR_SHOT_DEMO"] == "1"
         if demo {
             c.clipboardHistory.enabled = true
@@ -62,7 +70,7 @@ public enum PopBarShots {
     private static func seedDemoData() {
         let todo = TodoStore.shared
         todo.reload()
-        for (text, src) in [("整理 3.0 发布说明", "备忘录"), ("回复设计评审的意见", "邮件"),
+        for (text, src) in [("整理 3.9.7 发布说明", "备忘录"), ("回复设计评审的意见", "邮件"),
                             ("给落地页换新截图", "Safari"), ("周五前确认合同", "微信")] {
             todo.add(text, source: src)
         }
@@ -70,11 +78,11 @@ public enum PopBarShots {
 
         let now = Date().timeIntervalSince1970
         let clips: [[String: Any]] = [
-            ["type": "text", "text": "https://github.com/davidzhanghui/popbar", "time": now - 60, "pinned": true],
+            ["type": "text", "text": "https://github.com/davidzhanghui/easybar", "time": now - 60, "pinned": true],
             ["type": "text", "text": "选中文字，事就办了", "time": now - 300, "pinned": false],
             ["type": "text", "text": "swift build -c release", "time": now - 900, "pinned": false],
-            ["type": "text", "text": "#D9480F", "time": now - 1800, "pinned": false],
-            ["type": "text", "text": "PopBar shows a floating toolbar right above your selection.", "time": now - 3600, "pinned": false],
+            ["type": "text", "text": "#5545CF", "time": now - 1800, "pinned": false],
+            ["type": "text", "text": "EasyBar shows a floating toolbar right above your selection.", "time": now - 3600, "pinned": false],
         ]
         if let data = try? JSONSerialization.data(withJSONObject: clips) {
             try? data.write(to: PopBarConfig.directoryURL.appendingPathComponent("clipboard-history.json"))
@@ -88,7 +96,7 @@ public enum PopBarShots {
                 SnapHistory.add(cg, scale: 2)
             }
         }
-        let video = URL(fileURLWithPath: "docs/popbar-promo-v2.0.mp4")
+        let video = URL(fileURLWithPath: "docs/assets/easybar-promo.mp4")
         if FileManager.default.fileExists(atPath: video.path) {
             for (i, title) in ["发布会彩排", "Bug 复现步骤", "新功能演示"].enumerated() {
                 let dst = PopBarConfig.directoryURL.appendingPathComponent("\(title).mp4")
@@ -105,10 +113,10 @@ public enum PopBarShots {
             framed(bar.makeViews(for: SourceContext(text: "The quick brown fox jumps over the lazy dog.", origin: .selection)).bar)
         })
         list.append(Shot(name: "bar-capsule") {
-            framed(bar.makeViews(for: SourceContext(text: "https://github.com/davidzhanghui/popbar", origin: .selection)).bar)
+            framed(bar.makeViews(for: SourceContext(text: "https://github.com/davidzhanghui/easybar", origin: .selection)).bar)
         })
         list.append(Shot(name: "bar-capsule-color") {
-            framed(bar.makeViews(for: SourceContext(text: "#D9480F", origin: .selection)).bar)
+            framed(bar.makeViews(for: SourceContext(text: "#5545CF", origin: .selection)).bar)
         })
         list.append(Shot(name: "bar-capsule-time") {
             framed(bar.makeViews(for: SourceContext(text: "1794038400", origin: .selection)).bar)
@@ -119,7 +127,7 @@ public enum PopBarShots {
         })
         list.append(Shot(name: "result-card") {
             framed(hosting(ResultCardView(title: L10n.t("扩展结果", "Extension Result"),
-                                          text: "{\n  \"sub\": \"1234567890\",\n  \"name\": \"PopBar\",\n  \"iat\": 1516239022\n}",
+                                          text: "{\n  \"sub\": \"1234567890\",\n  \"name\": \"EasyBar\",\n  \"iat\": 1516239022\n}",
                                           mono: true, onCopy: {}, onClose: {}), width: ResultCard.width))
         })
         list.append(Shot(name: "clipboard-paused") {
@@ -141,7 +149,7 @@ public enum PopBarShots {
                 TranslationPanelController.shared.close()
                 return framed(snapshot)
             }, settle: 0.2, prepare: {
-                TranslationPanelController.shared.show(text: "PopBar shows a floating toolbar right above your selection — copy, search, translate, without leaving the app.")
+                TranslationPanelController.shared.show(text: "EasyBar shows a floating toolbar right above your selection — copy, search, translate, without leaving the app.")
                 try? await Task.sleep(nanoseconds: 4_000_000_000)   // 等三家流式返回完
             }))
             // 隐私：文本含手机号 / 邮箱时，发送前先询问（privacy.guard = ask）
@@ -151,6 +159,8 @@ public enum PopBarShots {
                 TranslationPanelController.shared.close()
                 return framed(snapshot)
             }, settle: 0.2, prepare: {
+                TranslationPanelController.shared.close()
+                try? await Task.sleep(nanoseconds: 300_000_000)
                 TranslationPanelController.shared.show(text: "请把合同发给陈经理，手机 13812345678，邮箱 chen@example.com，周五前确认。")
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
             }))

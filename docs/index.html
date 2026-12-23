@@ -12,20 +12,20 @@
 <link rel="icon" href="assets/app-icon.png">
 <style>
   :root {
-    --bg:#F7F6F3; --surface:#FFFFFF; --surface2:#F1EFEB; --border:#E7E5E0; --border-strong:#D6D3CC;
-    --text:#1C1B19; --text2:#3D3B37; --muted:#6B6862; --faint:#A19D96;
-    --accent:#D9480F; --accent-soft:rgba(217,72,15,.10); --selection:rgba(217,72,15,.22);
-    --success:#2F9E6B; --success-soft:rgba(47,158,107,.12);
-    --shadow:0 24px 48px rgba(28,27,25,.10), 0 2px 6px rgba(28,27,25,.06);
+    --bg:#F7F8FC; --surface:#FFFFFF; --surface2:#EFF1F8; --border:#E0E3EE; --border-strong:#CFD4E3;
+    --text:#191B2A; --text2:#35384D; --muted:#5B6177; --faint:#70778C;
+    --accent:#5545CF; --accent-soft:rgba(85,69,207,.10); --selection:rgba(85,69,207,.20);
+    --success:#147954; --success-soft:rgba(47,158,107,.12);
+    --shadow:0 24px 48px rgba(25,27,42,.10), 0 2px 6px rgba(25,27,42,.06);
     --en:"SF Pro Display",-apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;
     --zh:"PingFang SC","Hiragino Sans GB","Noto Sans CJK SC",sans-serif;
     --mono:"SF Mono",Menlo,monospace;
     color-scheme:light dark;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg:#161615; --surface:#1F1E1C; --surface2:#282725; --border:#34322F; --border-strong:#46433F;
-      --text:#EDEBE7; --text2:#D5D2CC; --muted:#A19D96; --faint:#6F6B65; --accent:#F0652A; --accent-soft:rgba(240,101,42,.14);
-      --selection:rgba(240,101,42,.30); --success:#4CC38A; --success-soft:rgba(76,195,138,.15);
+    :root { --bg:#15161C; --surface:#20212B; --surface2:#2B2D39; --border:#353744; --border-strong:#484C60;
+      --text:#F4F5FC; --text2:#D8DBEB; --muted:#B0B5CB; --faint:#939AB3; --accent:#A99AFF; --accent-soft:rgba(169,154,255,.14);
+      --selection:rgba(169,154,255,.28); --success:#54D5A3; --success-soft:rgba(76,195,138,.15);
       --shadow:0 24px 48px rgba(0,0,0,.45), 0 2px 6px rgba(0,0,0,.3); }
   }
   * { box-sizing:border-box; }
@@ -161,7 +161,7 @@
       <a href="#demo" data-i18n="navPromo">宣传片</a>
       <a href="#selection" data-i18n="navSelection">划词</a>
       <a href="#deck" data-i18n="navDeck">Deck</a>
-      <a href="https://davidzhanghui.github.io/easy-series/" target="_blank" rel="noopener" data-i18n="navFamily">轻系列</a>
+      <a href="https://easy-series.zkf15138.workers.dev/" target="_blank" rel="noopener" data-i18n="navFamily">轻系列</a>
       <a href="#install" data-i18n="navInstall">安装</a>
       <button class="lang-btn" id="lang-toggle" type="button">EN / 中文</button>
       <a class="gh" href="https://github.com/davidzhanghui/easybar" target="_blank" rel="noopener">
@@ -233,7 +233,7 @@
     <div class="head">
       <div class="eyebrow en">Promo Film · 1080p</div>
       <h2 data-i18n="promoTitle">48 秒，看懂 EasyBar · 轻吧</h2>
-      <p data-i18n="promoDesc">暖纸与朱砂原生视觉体系，呈现划词弹出、智能胶囊、隐私脱敏与 Deck 工作台。</p>
+      <p data-i18n="promoDesc">冷灰与紫罗兰原生视觉体系，呈现划词弹出、可编辑标注与 Emoji 贴纸、NVMe SMART 监控与 Deck 快捷查找。</p>
     </div>
     <div class="video">
       <video controls playsinline preload="metadata" poster="assets/promo-poster.png">
@@ -241,7 +241,7 @@
       </video>
     </div>
     <div class="video-note">
-      <span data-i18n="videoTags">划词即弹 · 14 类智能胶囊 · 本地脱敏 · 并行翻译 · 12 模块 Deck · 原创合成配乐与动作音效</span>
+      <span data-i18n="videoTags">划词即弹 · 14 类智能胶囊 · 本地脱敏 · 并行翻译 · 可编辑标注贴纸 · NVMe SMART · 12 模块 Deck</span>
       <a href="assets/easybar-promo.mp4" download data-i18n="videoDownload">下载 1080p MP4</a>
     </div>
   </div>
@@ -284,24 +284,24 @@
     <div class="head">
       <div class="eyebrow en">Deck · ⌃⌥D</div>
       <h2 data-i18n="deckTitle">一个 Deck，装下十二个原生工具</h2>
-      <p data-i18n="deckDesc">按「工作 / 媒体 / 系统 / 设备」四组收纳：今日待办、剪贴板、Agent 管理、截屏、录屏、系统监控、VPS 监控、启动项、维护、硬件验机、打印与电视遥控。</p>
+      <p data-i18n="deckDesc">支持快速查找与可折叠侧栏，按「工作 / 媒体 / 系统 / 设备」四组收纳：今日待办、剪贴板、Agent 管理、截屏、录屏、系统监控、VPS 监控、启动项、维护、硬件验机、打印与电视遥控。</p>
     </div>
     <div class="deck">
       <div class="tabs" role="tablist" aria-label="Deck 页面">
         <button role="tab" aria-selected="true" data-shot="deck-today" data-cap-zh="每天一个 Markdown 文件，未完成自动顺延；内置番茄钟，可选与提醒事项、日历双向同步。" data-cap-en="One plain Markdown file per day with auto-carryover, built-in Pomodoro, and optional two-way Reminders &amp; Calendar sync.">
           <span data-i18n="tabToday">今日待办</span><small data-i18n="tabTodaySub">待办 + 番茄钟</small>
         </button>
-        <button role="tab" aria-selected="false" data-shot="deck-clipboard" data-cap-zh="可选开启、默认纯内存不落盘；⌥⌘V 速选面板支持 ⌘1–9 直接粘贴，自动跳过密码类条目。" data-cap-en="Opt-in memory-only history; ⌥⌘V quick picker pastes via ⌘1–9 and automatically skips password markers.">
+        <button role="tab" aria-selected="false" data-shot="deck-clipboard" data-cap-zh="可选开启、默认纯内存不落盘；支持增强筛选与 ⌥⌘V 速选面板（⌘1–9 直粘贴），自动跳过密码类条目。" data-cap-en="Opt-in memory-only history with enhanced filters; ⌥⌘V quick picker pastes via ⌘1–9 and automatically skips password markers.">
           <span data-i18n="tabClip">剪贴板</span><small data-i18n="tabClipSub">历史与速选</small>
         </button>
-        <button role="tab" aria-selected="false" data-shot="deck-snap" data-cap-zh="⌃⌥P 微信式截屏：冻结屏幕、识别窗口、8× 放大镜、7 种标注、贴图、Vision 离线 OCR 与滚动长截图。" data-cap-en="⌃⌥P capture: freeze screens, snap windows, 8× magnifier, 7 annotations, pin to screen, Vision OCR &amp; scrolling stitch.">
-          <span data-i18n="tabSnap">截屏</span><small data-i18n="tabSnapSub">标注 · 贴图 · OCR</small>
+        <button role="tab" aria-selected="false" data-shot="deck-snap" data-cap-zh="⌃⌥P 微信式截屏：可选中缩放标注、原生 Emoji 贴纸与微信风格样式栏、8× 放大镜、贴图、Vision OCR、滚动长截图与历史一键清理预览。" data-cap-en="⌃⌥P capture: selectable/resizable annotations, native emoji stickers, WeChat-style style bar, 8× magnifier, pin, Vision OCR, scrolling stitch &amp; one-click cleanup preview.">
+          <span data-i18n="tabSnap">截屏</span><small data-i18n="tabSnapSub">标注 · 贴纸 · OCR</small>
         </button>
-        <button role="tab" aria-selected="false" data-shot="deck-record" data-cap-zh="⌃⌥R 选区 / 跟随窗口 / 整屏录制：点击涟漪、摄像头画中画、水印、裁剪压缩与一键导出 GIF。" data-cap-en="⌃⌥R region, window-follow, or full-screen recording with click ripples, camera PiP, watermark, trim, and GIF export.">
+        <button role="tab" aria-selected="false" data-shot="deck-record" data-cap-zh="⌃⌥R 选区 / 跟随窗口 / 整屏录制：点击涟漪、摄像头画中画、水印、历史一键清理与弹窗预览、裁剪压缩与一键导出 GIF。" data-cap-en="⌃⌥R region, window-follow, or full-screen recording with click ripples, camera PiP, watermark, one-click cleanup &amp; preview, trim, and GIF export.">
           <span data-i18n="tabRec">录屏</span><small data-i18n="tabRecSub">涟漪 · 画中画 · GIF</small>
         </button>
-        <button role="tab" aria-selected="false" data-shot="deck-monitor" data-cap-zh="健康评分、CPU/GPU/内存/电池/网络/温度及按应用分组进程表；C 层采集仅在面板打开时运行。" data-cap-en="Health score, CPU/GPU/Memory/Battery/Thermal telemetry &amp; app-grouped process inspector; samples only while open.">
-          <span data-i18n="tabMon">系统监控</span><small data-i18n="tabMonSub">CMetrics 实时采样</small>
+        <button role="tab" aria-selected="false" data-shot="deck-monitor" data-cap-zh="健康评分、CPU/GPU/内存/网络/温度、与 macOS 对齐的电池健康度、NVMe SSD SMART 磨损/TBW 与按应用分组进程表；仅打开时采样。" data-cap-en="Health score, CPU/GPU/Memory/Thermal telemetry, macOS-aligned battery health, NVMe SMART wear/TBW &amp; app-grouped process inspector; samples only while open.">
+          <span data-i18n="tabMon">系统监控</span><small data-i18n="tabMonSub">CMetrics &amp; SMART</small>
         </button>
         <button role="tab" aria-selected="false" data-shot="deck-maintenance" data-cap-zh="刷新 DNS、精简 Time Machine 本地快照、重建 Spotlight 索引等系统维护，另含 VPS 监控、硬件验机、CUPS 打印与电视遥控。" data-cap-en="Flush DNS, thin snapshots, rebuild Spotlight, plus VPS Monitor, Mac Check, CUPS Print, and ADB TV Remote.">
           <span data-i18n="tabMaint">系统维护</span><small data-i18n="tabMaintSub">及更多系统/设备工具</small>
@@ -340,8 +340,8 @@
       <div class="chip"><b data-i18n="m2t">VPS 监控 &amp; VLESS 测速</b><span data-i18n="m2d">自动读取 ~/.ssh/config，巡检负载与安全项，端到端 204 连通性与下载测速</span></div>
       <div class="chip"><b data-i18n="m3t">CUPS 批量打印</b><span data-i18n="m3d">直连系统 libcups，批量拖入 Office/PDF、Quick Look 对照预览与缩略图选页</span></div>
       <div class="chip"><b data-i18n="m4t">Android TV 遥控</b><span data-i18n="m4d">局域网 ADB over TCP 控制、拖入安装 .apk，划词选中视频链接直接投屏播放</span></div>
-      <div class="chip"><b data-i18n="m5t">硬件验机</b><span data-i18n="m5d">离线体检、NVMe SSD 寿命读取、MDM 管控风险排查与屏幕/键盘交互测试</span></div>
-      <div class="chip"><b data-i18n="m6t">按应用规则与扩展</b><span data-i18n="m6d">1Password 等敏感应用自动屏蔽；支持 URL 模板、Shell（stdin 防注入）与快捷指令</span></div>
+      <div class="chip"><b data-i18n="m5t">硬件验机 &amp; Markdown 报告</b><span data-i18n="m5d">离线体检、NVMe SSD 寿命读取、MDM 管控风险排查、屏幕/键盘测试与完整细节 Markdown 报告导出</span></div>
+      <div class="chip"><b data-i18n="m6t">按应用规则与数据备份</b><span data-i18n="m6d">1Password 等敏感应用自动屏蔽；支持 URL/Shell/快捷指令扩展与精修版一键打包备份恢复</span></div>
     </div>
   </div>
 </section>
@@ -380,7 +380,7 @@ cd easybar
     </div>
     <div style="display:flex;gap:18px;flex-wrap:wrap;">
       <a href="https://github.com/davidzhanghui/easybar" target="_blank" rel="noopener">github.com/davidzhanghui/easybar</a>
-      <a href="https://davidzhanghui.github.io/easy-series/" target="_blank" rel="noopener" data-i18n="footSeries">轻系列主页</a>
+      <a href="https://easy-series.zkf15138.workers.dev/" target="_blank" rel="noopener" data-i18n="footSeries">轻系列主页</a>
     </div>
   </div>
 </footer>
@@ -397,8 +397,8 @@ cd easybar
       pTranslate: '划词翻译', pPrivacy: '隐私脱敏', pCalc: '算式胶囊', pUrl: '链接胶囊',
       actTranslate: '翻译', actMask: '脱敏', actTodo: '待办', actCopy: '复制',
       promoTitle: '48 秒，看懂 EasyBar · 轻吧',
-      promoDesc: '暖纸与朱砂原生视觉体系，呈现划词弹出、智能胶囊、隐私脱敏与 Deck 工作台。',
-      videoTags: '划词即弹 · 14 类智能胶囊 · 本地脱敏 · 并行翻译 · 12 模块 Deck · 原创合成配乐与动作音效',
+      promoDesc: '冷灰与紫罗兰原生视觉体系，呈现划词弹出、可编辑标注与 Emoji 贴纸、NVMe SMART 监控与 Deck 快捷查找。',
+      videoTags: '划词即弹 · 14 类智能胶囊 · 本地脱敏 · 并行翻译 · 可编辑标注贴纸 · NVMe SMART · 12 模块 Deck',
       videoDownload: '下载 1080p MP4',
       selTitle: '认出你选中的是什么，也守住隐私',
       selDesc: '工具条只在选中文字时出现，用完即收；发送 AI 前在本地自动拦截敏感信息。',
@@ -411,12 +411,12 @@ cd easybar
       c4Title: '常用在前，其余收进四列「更多」',
       c4Desc: '剪切、大小写就地替换、字数统计、离线二维码、Dev 工具箱、打印与投屏……可在「设置 → 浮动条」自由排序。',
       deckTitle: '一个 Deck，装下十二个原生工具',
-      deckDesc: '按「工作 / 媒体 / 系统 / 设备」四组收纳：今日待办、剪贴板、Agent 管理、截屏、录屏、系统监控、VPS 监控、启动项、维护、硬件验机、打印与电视遥控。',
+      deckDesc: '支持快速查找与可折叠侧栏，按「工作 / 媒体 / 系统 / 设备」四组收纳：今日待办、剪贴板、Agent 管理、截屏、录屏、系统监控、VPS 监控、启动项、维护、硬件验机、打印与电视遥控。',
       tabToday: '今日待办', tabTodaySub: '待办 + 番茄钟',
       tabClip: '剪贴板', tabClipSub: '历史与速选',
-      tabSnap: '截屏', tabSnapSub: '标注 · 贴图 · OCR',
+      tabSnap: '截屏', tabSnapSub: '标注 · 贴纸 · OCR',
       tabRec: '录屏', tabRecSub: '涟漪 · 画中画 · GIF',
-      tabMon: '系统监控', tabMonSub: 'CMetrics 实时采样',
+      tabMon: '系统监控', tabMonSub: 'CMetrics & SMART',
       tabMaint: '系统维护', tabMaintSub: '及更多系统/设备工具',
       setTitle: '用哪个开哪个，热键冲突标红',
       setDesc: '关掉的模块不出现在侧栏、浮动条与菜单中，也不注册热键或驻留后台；Carbon 系统级注册不漏键。',
@@ -427,8 +427,8 @@ cd easybar
       m2t: 'VPS 监控 & VLESS 测速', m2d: '自动读取 ~/.ssh/config，巡检负载与安全项，端到端 204 连通性与下载测速',
       m3t: 'CUPS 批量打印', m3d: '直连系统 libcups，批量拖入 Office/PDF、Quick Look 对照预览与缩略图选页',
       m4t: 'Android TV 遥控', m4d: '局域网 ADB over TCP 控制、拖入安装 .apk，划词选中视频链接直接投屏播放',
-      m5t: '硬件验机', m5d: '离线体检、NVMe SSD 寿命读取、MDM 管控风险排查与屏幕/键盘交互测试',
-      m6t: '按应用规则与扩展', m6d: '1Password 等敏感应用自动屏蔽；支持 URL 模板、Shell（stdin 防注入）与快捷指令',
+      m5t: '硬件验机 & Markdown 报告', m5d: '离线体检、NVMe SSD 寿命读取、MDM 管控风险排查、屏幕/键盘测试与完整细节 Markdown 报告导出',
+      m6t: '按应用规则与数据备份', m6d: '1Password 等敏感应用自动屏蔽；支持 URL/Shell/快捷指令扩展与精修版一键打包备份恢复',
       instTitle: '两种方式，装上就用',
       i1Title: '下载 DMG（macOS 15+）', i1Desc: '从 GitHub Releases 下载 EasyBar-3.9.7-arm64.dmg，拖进「应用程序」。',
       i1Note: '未公证 DMG 首次打开若提示「已损坏」，在终端执行 xattr -cr /Applications/EasyBar.app 即可。',
@@ -447,8 +447,8 @@ cd easybar
       pTranslate: 'AI Translate', pPrivacy: 'Mask Secrets', pCalc: 'Math Capsule', pUrl: 'URL Capsule',
       actTranslate: 'Translate', actMask: 'Mask', actTodo: 'To-Do', actCopy: 'Copy',
       promoTitle: 'EasyBar · 轻吧 in 48 Seconds',
-      promoDesc: 'Warm-paper & cinnabar native design — live selection pop, 14-type Smart Capsule, privacy masking, and 12-module Deck.',
-      videoTags: 'Select-to-Pop · 14-Type Smart Capsule · Local Masking · Parallel AI · 12-Module Deck · Original Score & SFX',
+      promoDesc: 'Cool-gray & violet native design — live selection pop, editable annotations & emoji stickers, NVMe SMART telemetry, and Deck quick find.',
+      videoTags: 'Select-to-Pop · 14-Type Smart Capsule · Local Masking · Editable Stickers · NVMe SMART · 12-Module Deck',
       videoDownload: 'Download 1080p MP4',
       selTitle: 'Knows what you selected, guards what is private',
       selDesc: 'Appears only when you select text and auto-hides after acting; scrubs secrets locally before AI requests leave your Mac.',
@@ -461,12 +461,12 @@ cd easybar
       c4Title: 'Favorites Up Front, Overflow in 4 Columns',
       c4Desc: 'Cut, in-place case toggle, word count, offline QR code, Dev toolbox, Print Selection and TV Cast — reorder freely in Settings.',
       deckTitle: 'One Deck, Twelve Native Tools',
-      deckDesc: 'Organized into Work / Media / System / Devices: Today, Clipboard, Agent Manager, Screenshot, Recording, Monitor, VPS, Startup, Maintenance, Mac Check, Print & TV Remote.',
+      deckDesc: 'With Deck quick find & collapsible sidebar, organized into Work / Media / System / Devices: Today, Clipboard, Agent Manager, Screenshot, Recording, Monitor, VPS, Startup, Maintenance, Mac Check, Print & TV Remote.',
       tabToday: 'Today', tabTodaySub: 'To-Do + Pomodoro',
       tabClip: 'Clipboard', tabClipSub: 'History & Picker',
-      tabSnap: 'Screenshot', tabSnapSub: 'Annotate · Pin · OCR',
+      tabSnap: 'Screenshot', tabSnapSub: 'Annotate · Stickers · OCR',
       tabRec: 'Recording', tabRecSub: 'Ripples · PiP · GIF',
-      tabMon: 'Monitor', tabMonSub: 'CMetrics Telemetry',
+      tabMon: 'Monitor', tabMonSub: 'CMetrics & SMART',
       tabMaint: 'Maintenance', tabMaintSub: '& System / Device Tools',
       setTitle: 'Enable Only What You Use',
       setDesc: 'Disabled modules vanish from sidebar, bar and menu with zero background polling; Carbon hotkeys flag conflicts in red.',
@@ -477,8 +477,8 @@ cd easybar
       m2t: 'VPS & VLESS Probe', m2d: 'Auto-imports ~/.ssh/config hosts, audits security posture and runs E2E 204 & download speed checks',
       m3t: 'CUPS Batch Printing', m3d: 'Native libcups integration with batch PDF/Office conversion, Quick Look preview and per-page selection',
       m4t: 'Android TV Remote', m4d: 'LAN ADB-over-TCP D-pad, drag-to-install .apk, live screen grab and Open on TV for selected video URLs',
-      m5t: 'Mac Check', m5d: 'Offline hardware check, NVMe SMART wear, MDM risk audit and interactive display/camera/mic tests',
-      m6t: 'Per-App Rules & Extensions', m6d: 'Auto-disable in 1Password/Terminal; run URL templates, stdin-safe Shell scripts and Apple Shortcuts',
+      m5t: 'Mac Check & Markdown Report', m5d: 'Offline hardware check, NVMe SMART wear, MDM risk audit, display/keyboard tests & full Markdown export',
+      m6t: 'Per-App Rules & Backup', m6d: 'Auto-disable in 1Password/Terminal; URL/Shell/Shortcuts extensions & refined one-click Data & Backup UI',
       instTitle: 'Two Ways to Install',
       i1Title: 'Download DMG (macOS 15+)', i1Desc: 'Grab EasyBar-3.9.7-arm64.dmg from GitHub Releases and drag into Applications.',
       i1Note: 'Unsigned release DMGs may warn on first open; run xattr -cr /Applications/EasyBar.app once in Terminal.',
