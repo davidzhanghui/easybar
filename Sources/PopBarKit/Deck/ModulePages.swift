@@ -11,16 +11,13 @@ import PopBarDesign
 // MARK: - 今日
 
 struct TodayPage: View {
-    @ObservedObject var store = TodoStore.shared
-    @ObservedObject var pomo = Pomodoro.shared
-
     var body: some View {
         DSPageShell(L10n.t("今日", "Today"),
                     subtitle: L10n.t("待办与番茄钟；钉住后常驻桌面", "To-dos and Pomodoro timer; pin to keep on your desktop"),
                     scrolls: false) {
             DSButton(L10n.t("钉在桌面", "Pin to Desktop"), icon: "pin") { TodayPinWindow.shared.pin() }
         } content: {
-            TodoView(store: store, pomo: pomo)
+            TodoView(store: TodoStore.shared, pomo: Pomodoro.shared)
                 .frame(maxWidth: 760, maxHeight: .infinity, alignment: .top)
         }
     }

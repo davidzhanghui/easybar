@@ -140,42 +140,140 @@ enum TodoMarkdown {
     }
 
     static func dayKey(_ date: Date = Date()) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: date)
+        let comps = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", comps.year ?? 0, comps.month ?? 0, comps.day ?? 0)
     }
 
     static func isDayFile(_ name: String) -> Bool {
-        name.count == 13 && name.hasSuffix(".md") && name.range(of: #"^\d{4}-\d{2}-\d{2}\.md$"#, options: .regularExpression) != nil
+        let bytes = Array(name.utf8)
+        guard bytes.count == 13,
+              bytes[4] == 45, bytes[7] == 45,               // '-'
+              bytes[10] == 46, bytes[11] == 109, bytes[12] == 100 // ".md"
+        else { return false }
+        for idx in [0, 1, 2, 3, 5, 6, 8, 9] {
+            let b = bytes[idx]
+            if b < 48 || b > 57 { return false }
+        }
+        return true
+    }
+
+    private struct DayTitleCacheKey: Hashable {
+        let day: String
+        let today: String
+        let isEnglish: Bool
+    }
+
+    private static let dateFormatLock = NSLock()
+    nonisolated(unsafe) private static var dayTitleCache: [DayTitleCacheKey: String] = [:]
+    nonisolated(unsafe) private static var mdFormatters: [Bool: DateFormatter] = [:]
+    nonisolated(unsafe) private static var sameYearFormatters: [Bool: DateFormatter] = [:]
+    nonisolated(unsafe) private static var crossYearFormatters: [Bool: DateFormatter] = [:]
+
+    private static func parseDayComponents(_ key: String) -> DateComponents? {
+        let bytes = Array(key.utf8)
+        guard bytes.count == 10, bytes[4] == 45, bytes[7] == 45 else { return nil }
+        func digit(_ i: Int) -> Int? {
+            let b = bytes[i]
+            guard b >= 48 && b <= 57 else { return nil }
+            return Int(b - 48)
+        }
+        guard let y0 = digit(0), let y1 = digit(1), let y2 = digit(2), let y3 = digit(3),
+              let m0 = digit(5), let m1 = digit(6),
+              let d0 = digit(8), let d1 = digit(9)
+        else { return nil }
+        let y = y0 * 1000 + y1 * 100 + y2 * 10 + y3
+        let m = m0 * 10 + m1
+        let d = d0 * 10 + d1
+        guard (1...12).contains(m), (1...31).contains(d) else { return nil }
+        return DateComponents(year: y, month: m, day: d)
     }
 
     /// 把 YYYY-MM-DD 格式化为分组标题：今天 / 昨天 / 同年 M月d日 EEEE / 跨年 yyyy年M月d日
     static func dayDisplayTitle(_ key: String, today: String = dayKey(), isEnglish: Bool = L10n.isEnglish) -> String {
-        let parser = DateFormatter()
-        parser.locale = Locale(identifier: "en_US_POSIX")
-        parser.dateFormat = "yyyy-MM-dd"
-        guard let date = parser.date(from: key), let todayDate = parser.date(from: today) else { return key }
+        let cacheKey = DayTitleCacheKey(day: key, today: today, isEnglish: isEnglish)
+        dateFormatLock.lock()
+        if let cached = dayTitleCache[cacheKey] {
+            dateFormatLock.unlock()
+            return cached
+        }
+        dateFormatLock.unlock()
 
         let cal = Calendar.current
-        let locale = Locale(identifier: isEnglish ? "en_US" : "zh_CN")
-        let md = DateFormatter()
-        md.locale = locale
-        md.setLocalizedDateFormatFromTemplate("MMMd")
-        let mdText = md.string(from: date)
+        guard let dateComps = parseDayComponents(key),
+              let todayComps = parseDayComponents(today),
+              let date = cal.date(from: dateComps),
+              let todayDate = cal.date(from: todayComps)
+        else { return key }
+
+        let result: String
+        dateFormatLock.lock()
+        let mdFormatter: DateFormatter
+        if let existing = mdFormatters[isEnglish] {
+            mdFormatter = existing
+        } else {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: isEnglish ? "en_US" : "zh_CN")
+            f.setLocalizedDateFormatFromTemplate("MMMd")
+            mdFormatters[isEnglish] = f
+            mdFormatter = f
+        }
+        let mdText = mdFormatter.string(from: date)
 
         if key == today {
-            return isEnglish ? "Today · \(mdText)" : "今天 · \(mdText)"
+            result = isEnglish ? "Today · \(mdText)" : "今天 · \(mdText)"
+        } else if let yesterday = cal.date(byAdding: .day, value: -1, to: todayDate),
+                  cal.isDate(date, inSameDayAs: yesterday) {
+            result = isEnglish ? "Yesterday · \(mdText)" : "昨天 · \(mdText)"
+        } else {
+            let sameYear = dateComps.year == todayComps.year
+            let formatter: DateFormatter
+            if sameYear {
+                if let existing = sameYearFormatters[isEnglish] {
+                    formatter = existing
+                } else {
+                    let f = DateFormatter()
+                    f.locale = Locale(identifier: isEnglish ? "en_US" : "zh_CN")
+                    f.setLocalizedDateFormatFromTemplate("MMMdEEEE")
+                    sameYearFormatters[isEnglish] = f
+                    formatter = f
+                }
+            } else {
+                if let existing = crossYearFormatters[isEnglish] {
+                    formatter = existing
+                } else {
+                    let f = DateFormatter()
+                    f.locale = Locale(identifier: isEnglish ? "en_US" : "zh_CN")
+                    f.setLocalizedDateFormatFromTemplate("yMMMd")
+                    crossYearFormatters[isEnglish] = f
+                    formatter = f
+                }
+            }
+            result = formatter.string(from: date)
         }
-        if let yesterday = cal.date(byAdding: .day, value: -1, to: todayDate),
-           cal.isDate(date, inSameDayAs: yesterday) {
-            return isEnglish ? "Yesterday · \(mdText)" : "昨天 · \(mdText)"
+
+        if dayTitleCache.count > 512 { dayTitleCache.removeAll(keepingCapacity: true) }
+        dayTitleCache[cacheKey] = result
+        dateFormatLock.unlock()
+        return result
+    }
+
+    /// 头部当日标题（如 "12月24日 星期四" / "Thu, Dec 24"），按日期与语言缓存
+    static func headerDateTitle(day: String = dayKey(), isEnglish: Bool = L10n.isEnglish) -> String {
+        let cal = Calendar.current
+        guard let comps = parseDayComponents(day), let date = cal.date(from: comps) else { return day }
+        dateFormatLock.lock()
+        defer { dateFormatLock.unlock() }
+        let formatter: DateFormatter
+        if let existing = sameYearFormatters[isEnglish] {
+            formatter = existing
+        } else {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: isEnglish ? "en_US" : "zh_CN")
+            f.setLocalizedDateFormatFromTemplate("MMMdEEEE")
+            sameYearFormatters[isEnglish] = f
+            formatter = f
         }
-        let f = DateFormatter()
-        f.locale = locale
-        let sameYear = cal.component(.year, from: date) == cal.component(.year, from: todayDate)
-        f.setLocalizedDateFormatFromTemplate(sameYear ? "MMMdEEEE" : "yMMMd")
-        return f.string(from: date)
+        return formatter.string(from: date)
     }
 
     /// 按关键词过滤日期分组（匹配任务正文或来源 App，忽略大小写；空关键词原样返回）
@@ -226,6 +324,13 @@ enum PomodoroMath {
     static func format(_ seconds: Int) -> String {
         let s = max(0, seconds)
         return String(format: "%02d:%02d", s / 60, s % 60)
+    }
+
+    /// 由结束时间换算当前剩余整秒（保留 50ms 容差，避免 1s Timer 提前 0.5ms 触发时首秒卡住两秒）
+    static func remainingSeconds(until endDate: Date, now: Date = Date()) -> Int {
+        let delta = endDate.timeIntervalSince(now)
+        if delta <= 0.05 { return 0 }
+        return Int((delta - 0.05).rounded(.up))
     }
 }
 

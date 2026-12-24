@@ -1,4 +1,6 @@
+import Cocoa
 import SwiftUI
+import UniformTypeIdentifiers
 import PopBarCore
 import PopBarPlatform
 import PopBarDesign
@@ -16,7 +18,8 @@ struct TodoView: View {
     }
 
     @ObservedObject var store: TodoStore
-    @ObservedObject var pomo: Pomodoro
+    let pomo: Pomodoro
+
     @State private var tab: Tab = .todo
     @State private var draft = ""
     @State private var query = ""
@@ -27,14 +30,21 @@ struct TodoView: View {
     @State private var confirmResetTask: DispatchWorkItem?
     @State private var undoNotice: UndoNotice?
     @State private var undoDismissTask: DispatchWorkItem?
+    @State private var listWidth: CGFloat = 0
+    @State private var draggingID: UUID?
     @FocusState private var addFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
-            pomodoroCard
+            PomodoroCardView(pomo: pomo)
             tabBar
             tabBody
+        }
+        .onGeometryChange(for: CGFloat.self) { floor($0.size.width) } action: { newWidth in
+            if abs(newWidth - listWidth) >= 1 {
+                listWidth = newWidth
+            }
         }
         .overlay(alignment: .bottom) {
             if let notice = undoNotice {
@@ -45,20 +55,20 @@ struct TodoView: View {
         }
         .animation(.easeOut(duration: 0.18), value: undoNotice?.id)
         .onAppear {
-            store.reloadHistory()
+            store.reloadHistoryAsync()
             // 面板刚显示、窗口成为 key 之后再抢输入焦点
             if tab == .todo {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { addFocused = true }
             }
         }
         .onChange(of: tab) { _, next in
-            query = ""
-            expanded.removeAll()
-            resetConfirmTrash()
-            if next == .todo {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { addFocused = true }
-            } else {
-                store.reloadHistory()
+            if !query.isEmpty { query = "" }
+            if !expanded.isEmpty { expanded.removeAll() }
+            if confirmEmptyTrash { resetConfirmTrash() }
+            if draggingID != nil { draggingID = nil }
+            if next != .todo {
+                // 异步比对磁盘指纹，不阻塞 Tab 切换动画与主线程
+                store.reloadHistoryAsync()
             }
         }
     }
@@ -67,7 +77,7 @@ struct TodoView: View {
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(Self.dateText)
+            Text(TodoMarkdown.headerDateTitle(day: store.day))
                 .font(.system(size: 15, weight: .semibold))
             Spacer()
             Text(headerSummary)
@@ -82,83 +92,6 @@ struct TodoView: View {
         }
         return L10n.t("\(store.undoneCount) 项待办 · 今日已完成 \(store.done.count)",
                       "\(store.undoneCount) to do · \(store.done.count) done today")
-    }
-
-    private static var dateText: String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: L10n.isEnglish ? "en_US" : "zh_CN")
-        f.setLocalizedDateFormatFromTemplate("MMMdEEEE")
-        return f.string(from: Date())
-    }
-
-    // MARK: - 番茄钟
-
-    private var pomodoroCard: some View {
-        HStack(spacing: 14) {
-            timerDial
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) {
-                    timerStatus.fixedSize()
-                    Spacer(minLength: 8)
-                    timerControls.fixedSize()
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    timerStatus
-                    timerControls
-                }
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(CardBackground())
-    }
-
-    private var timerDial: some View {
-        ZStack {
-            Circle().stroke(SysTheme.track, lineWidth: 5)
-            Circle().trim(from: 0, to: pomo.progress)
-                .stroke(pomo.phase == .focus ? PanelTheme.brandColor : SysTheme.mem,
-                        style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .animation(.linear(duration: 0.3), value: pomo.progress)
-            Text(PomodoroMath.format(pomo.remaining))
-                .font(.system(size: 16, weight: .semibold, design: .rounded).monospacedDigit())
-        }
-        .frame(width: 66, height: 66)
-    }
-
-    private var timerStatus: some View {
-        HStack(spacing: 6) {
-            Text(pomo.phase == .focus ? L10n.t("专注", "Focus") : L10n.t("休息", "Break"))
-                .font(.system(size: 13, weight: .semibold))
-            Text(L10n.t("今天 \(pomo.todayCount) 轮", "\(pomo.todayCount) today"))
-                .font(.system(size: 11)).foregroundStyle(SysTheme.secondary)
-        }
-    }
-
-    private var timerControls: some View {
-        HStack(spacing: 8) {
-            pill(pomo.running ? L10n.t("暂停", "Pause") : (pomo.started ? L10n.t("继续", "Resume") : L10n.t("开始", "Start")),
-                 symbol: pomo.running ? "pause.fill" : "play.fill", prominent: true) { pomo.toggle() }
-            pill(L10n.t("重置", "Reset"), symbol: "arrow.counterclockwise") { pomo.reset() }
-                .disabled(!pomo.started)
-            pill(pomo.phase == .focus ? L10n.t("去休息", "Break") : L10n.t("去专注", "Focus"),
-                 symbol: "forward.end.fill") { pomo.switchPhase() }
-        }
-    }
-
-    private func pill(_ title: String, symbol: String, prominent: Bool = false,
-                      action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: symbol).font(.system(size: 9, weight: .bold))
-                Text(title).font(.system(size: 11, weight: .medium))
-            }
-            .padding(.horizontal, 9).padding(.vertical, 5)
-            .foregroundStyle(prominent ? DS.onAccent : DS.text)
-            .background(Capsule().fill(prominent ? DS.accent : SysTheme.track))
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: - 视图切换栏
@@ -217,7 +150,9 @@ struct TodoView: View {
 
     @ViewBuilder
     private var todoList: some View {
-        if store.undone.isEmpty && store.done.isEmpty {
+        let undone = store.undone
+        let done = store.done
+        if undone.isEmpty && done.isEmpty {
             VStack(spacing: 6) {
                 Image(systemName: "checklist").font(.system(size: 26)).foregroundStyle(SysTheme.tertiary)
                 Text(L10n.t("今天还没有待办", "Nothing planned yet"))
@@ -237,49 +172,67 @@ struct TodoView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            let todayDoneExpanded = store.undone.isEmpty || showTodayDone
-            List {
-                if store.undone.isEmpty {
-                    HStack(spacing: 8) {
-                        Icon("circle-check", size: 15, color: DS.success)
-                        Text(L10n.t("今天的待办已全部完成", "All caught up for today"))
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(DS.text2)
-                        Spacer()
+            let todayDoneExpanded = undone.isEmpty || showTodayDone
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    if undone.isEmpty {
+                        HStack(spacing: 8) {
+                            Icon("circle-check", size: 15, color: DS.success)
+                            Text(L10n.t("今天的待办已全部完成", "All caught up for today"))
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(DS.text2)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 10)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DS.successSoft))
+                        .padding(.top, 2)
+                        .padding(.bottom, 6)
+                    } else {
+                        ForEach(undone) { item in
+                            todoRow(item)
+                                .onDrag {
+                                    draggingID = item.id
+                                    return NSItemProvider(object: item.id.uuidString as NSString)
+                                }
+                                .onDrop(
+                                    of: [.text],
+                                    delegate: TodoRowDropDelegate(
+                                        targetID: item.id,
+                                        draggingID: $draggingID,
+                                        onMove: { fromID, toID in
+                                            withAnimation(.easeInOut(duration: 0.14)) {
+                                                store.moveUndoneItem(fromID, to: toID)
+                                            }
+                                        }
+                                    )
+                                )
+                        }
                     }
-                    .padding(.horizontal, 10).padding(.vertical, 10)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DS.successSoft))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 6, trailing: 0))
-                } else {
-                    ForEach(store.undone) { row($0) }
-                        .onMove { store.moveUndone(from: $0, to: $1) }
-                }
 
-                if !store.done.isEmpty {
-                    todayDoneHeader(expanded: todayDoneExpanded)
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 2, trailing: 0))
-                    if todayDoneExpanded {
-                        ForEach(store.done) { row($0) }
+                    if !done.isEmpty {
+                        todayDoneHeader(doneCount: done.count, expanded: todayDoneExpanded)
+                            .padding(.top, 8)
+                            .padding(.bottom, 2)
+                        if todayDoneExpanded {
+                            ForEach(done) { item in
+                                todoRow(item)
+                            }
+                        }
                     }
                 }
+                .padding(.vertical, 2)
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
         }
     }
 
-    private func todayDoneHeader(expanded: Bool) -> some View {
+    private func todayDoneHeader(doneCount: Int, expanded: Bool) -> some View {
         HStack(spacing: 6) {
             Button {
                 withAnimation(.easeOut(duration: 0.16)) { showTodayDone.toggle() }
             } label: {
                 HStack(spacing: 5) {
                     Icon(expanded ? "chevron-down" : "chevron-right", size: 12, color: DS.muted)
-                    Text(L10n.t("今日已完成 \(store.done.count)", "Completed Today (\(store.done.count))"))
+                    Text(L10n.t("今日已完成 \(doneCount)", "Completed Today (\(doneCount))"))
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(DS.muted)
                 }
@@ -299,7 +252,7 @@ struct TodoView: View {
             Text("·").font(.system(size: 11)).foregroundStyle(DS.faint)
 
             Button {
-                let count = store.done.count
+                let count = doneCount
                 store.clearDone()
                 showUndo(L10n.t("已将 \(count) 条移至「已删除」", "Moved \(L10n.plural(count, "item")) to Deleted"),
                          actionLabel: L10n.t("查看", "View")) {
@@ -316,19 +269,23 @@ struct TodoView: View {
         .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(DS.surface2.opacity(0.75)))
     }
 
-    private func row(_ item: TodoItem) -> some View {
-        TodoRow(
+    private func todoRow(_ item: TodoItem) -> some View {
+        let truncated = TodoTextMetrics.isTruncated(
+            text: item.text,
+            source: item.source,
+            containerWidth: listWidth,
+            trailingButtons: 1
+        )
+        return TodoRow(
             item: item,
-            store: store,
             editing: $editing,
             isExpanded: expanded.contains(item.id),
+            isTruncated: truncated,
             onToggleExpand: { toggleExpand(item.id) },
             onToggle: { handleToggle(item) },
+            onRename: { store.rename(item.id, to: $0) },
             onDelete: { handleDelete(item) }
         )
-        .listRowSeparator(.hidden)
-        .listRowBackground(Color.clear)
-        .listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 0))
     }
 
     // MARK: - 「已完成」跨天历史视图
@@ -336,7 +293,7 @@ struct TodoView: View {
     @ViewBuilder
     private var historyDoneView: some View {
         let allGroups = store.allDoneGroups
-        let filtered = TodoMarkdown.filterGroups(allGroups, query: query)
+        let filtered = query.isEmpty ? allGroups : TodoMarkdown.filterGroups(allGroups, query: query)
 
         DSSearchField(L10n.t("搜索已完成的历史…", "Search completed…"), text: $query)
 
@@ -350,14 +307,20 @@ struct TodoView: View {
             searchEmpty
         } else {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(filtered) { group in
-                        VStack(alignment: .leading, spacing: 2) {
-                            daySectionHeader(group.day, count: group.items.count)
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(filtered.enumerated()), id: \.element.id) { idx, group in
+                        Section {
                             ForEach(group.items) { item in
+                                let truncated = TodoTextMetrics.isTruncated(
+                                    text: item.text,
+                                    source: item.source,
+                                    containerWidth: listWidth,
+                                    trailingButtons: 2
+                                )
                                 DoneHistoryRow(
                                     item: item,
                                     isExpanded: expanded.contains(item.id),
+                                    isTruncated: truncated,
                                     onToggleExpand: { toggleExpand(item.id) },
                                     onReopen: {
                                         store.reopenDone(item, day: group.day)
@@ -375,6 +338,9 @@ struct TodoView: View {
                                     }
                                 )
                             }
+                        } header: {
+                            daySectionHeader(group.day, count: group.items.count)
+                                .padding(.top, idx == 0 ? 2 : 12)
                         }
                     }
                 }
@@ -388,7 +354,7 @@ struct TodoView: View {
     @ViewBuilder
     private var deletedTrashView: some View {
         let allGroups = store.allDeletedGroups
-        let filtered = TodoMarkdown.filterGroups(allGroups, query: query)
+        let filtered = query.isEmpty ? allGroups : TodoMarkdown.filterGroups(allGroups, query: query)
 
         HStack(spacing: 8) {
             DSSearchField(L10n.t("搜索已删除的待办…", "Search deleted…"), text: $query)
@@ -429,14 +395,20 @@ struct TodoView: View {
             searchEmpty
         } else {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(filtered) { group in
-                        VStack(alignment: .leading, spacing: 2) {
-                            daySectionHeader(group.day, count: group.items.count)
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(filtered.enumerated()), id: \.element.id) { idx, group in
+                        Section {
                             ForEach(group.items) { item in
+                                let truncated = TodoTextMetrics.isTruncated(
+                                    text: item.text,
+                                    source: item.source,
+                                    containerWidth: listWidth,
+                                    trailingButtons: 2
+                                )
                                 DeletedHistoryRow(
                                     item: item,
                                     isExpanded: expanded.contains(item.id),
+                                    isTruncated: truncated,
                                     onToggleExpand: { toggleExpand(item.id) },
                                     onRestore: {
                                         expanded.remove(item.id)
@@ -452,6 +424,9 @@ struct TodoView: View {
                                     }
                                 )
                             }
+                        } header: {
+                            daySectionHeader(group.day, count: group.items.count)
+                                .padding(.top, idx == 0 ? 2 : 12)
                         }
                     }
                 }
@@ -470,7 +445,7 @@ struct TodoView: View {
                 .font(.system(size: 10.5))
                 .foregroundStyle(DS.faint)
         }
-        .padding(.horizontal, 6).padding(.top, 2).padding(.bottom, 2)
+        .padding(.horizontal, 6).padding(.bottom, 2)
     }
 
     private func historyEmpty(icon: String, title: String, subtitle: String) -> some View {
@@ -581,110 +556,233 @@ struct TodoView: View {
     }
 }
 
+// MARK: - 独立番茄钟卡片（隔离每秒 tick，不触发下方待办列表重绘）
+
+private struct PomodoroCardView: View {
+    @ObservedObject var pomo: Pomodoro
+
+    var body: some View {
+        HStack(spacing: 14) {
+            timerDial
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) {
+                    timerStatus.fixedSize()
+                    Spacer(minLength: 8)
+                    timerControls.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    timerStatus
+                    timerControls
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(CardBackground())
+    }
+
+    private var timerDial: some View {
+        ZStack {
+            Circle().stroke(SysTheme.track, lineWidth: 5)
+            Circle().trim(from: 0, to: pomo.progress)
+                .stroke(pomo.phase == .focus ? PanelTheme.brandColor : SysTheme.mem,
+                        style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(.linear(duration: 0.25), value: pomo.progress)
+            Text(PomodoroMath.format(pomo.remaining))
+                .font(.system(size: 16, weight: .semibold, design: .rounded).monospacedDigit())
+        }
+        .frame(width: 66, height: 66)
+    }
+
+    private var timerStatus: some View {
+        HStack(spacing: 6) {
+            Text(pomo.phase == .focus ? L10n.t("专注", "Focus") : L10n.t("休息", "Break"))
+                .font(.system(size: 13, weight: .semibold))
+            Text(L10n.t("今天 \(pomo.todayCount) 轮", "\(pomo.todayCount) today"))
+                .font(.system(size: 11)).foregroundStyle(SysTheme.secondary)
+        }
+    }
+
+    private var timerControls: some View {
+        HStack(spacing: 8) {
+            pill(pomo.running ? L10n.t("暂停", "Pause") : (pomo.started ? L10n.t("继续", "Resume") : L10n.t("开始", "Start")),
+                 symbol: pomo.running ? "pause.fill" : "play.fill", prominent: true) { pomo.toggle() }
+            pill(L10n.t("重置", "Reset"), symbol: "arrow.counterclockwise") { pomo.reset() }
+                .disabled(!pomo.started)
+            pill(pomo.phase == .focus ? L10n.t("去休息", "Break") : L10n.t("去专注", "Focus"),
+                 symbol: "forward.end.fill") { pomo.switchPhase() }
+        }
+    }
+
+    private func pill(_ title: String, symbol: String, prominent: Bool = false,
+                      action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: symbol).font(.system(size: 9, weight: .bold))
+                Text(title).font(.system(size: 11, weight: .medium))
+            }
+            .padding(.horizontal, 9).padding(.vertical, 5)
+            .foregroundStyle(prominent ? DS.onAccent : DS.text)
+            .background(Capsule().fill(prominent ? DS.accent : SysTheme.track))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - 文本宽度缓存（替代每行双 Text + 双 onGeometryChange，彻底消除滚动布局反馈循环）
+
+@MainActor
+private enum TodoTextMetrics {
+    private static let bodyAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13)]
+    private static let sourceAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 10)]
+    private static let bodyCache: NSCache<NSString, NSNumber> = {
+        let c = NSCache<NSString, NSNumber>()
+        c.countLimit = 1024
+        return c
+    }()
+    private static let sourceCache: NSCache<NSString, NSNumber> = {
+        let c = NSCache<NSString, NSNumber>()
+        c.countLimit = 256
+        return c
+    }()
+
+    static func bodyWidth(_ text: String) -> CGFloat {
+        let key = text as NSString
+        if let cached = bodyCache.object(forKey: key) {
+            return CGFloat(cached.doubleValue)
+        }
+        let width = ceil(key.size(withAttributes: bodyAttrs).width)
+        bodyCache.setObject(NSNumber(value: Double(width)), forKey: key)
+        return width
+    }
+
+    static func sourcePillWidth(_ source: String?) -> CGFloat {
+        guard let source, !source.isEmpty else { return 0 }
+        let key = source as NSString
+        let textWidth: CGFloat
+        if let cached = sourceCache.object(forKey: key) {
+            textWidth = CGFloat(cached.doubleValue)
+        } else {
+            textWidth = ceil(key.size(withAttributes: sourceAttrs).width)
+            sourceCache.setObject(NSNumber(value: Double(textWidth)), forKey: key)
+        }
+        // horizontal padding 5 * 2 + spacing 6
+        return textWidth + 16
+    }
+
+    static func isTruncated(text: String, source: String?, containerWidth: CGFloat, trailingButtons: Int) -> Bool {
+        guard containerWidth > 120 else { return false }
+        // 行左右内边距 16 + 左侧图标(16)与间距(9) + 右侧按钮区与间距 + 展开小箭头预留(16)
+        let trailingReserved: CGFloat = trailingButtons == 1 ? (18 + 9) : (22 * 2 + 6 + 9)
+        let reserved: CGFloat = 16 + 25 + trailingReserved + sourcePillWidth(source) + 16
+        let available = containerWidth - reserved
+        guard available > 20 else { return true }
+        return bodyWidth(text) > available
+    }
+}
+
+// MARK: - 拖拽排序委托
+
+private struct TodoRowDropDelegate: DropDelegate {
+    let targetID: UUID
+    @Binding var draggingID: UUID?
+    let onMove: (UUID, UUID) -> Void
+
+    func dropEntered(info: DropInfo) {
+        guard let dragged = draggingID, dragged != targetID else { return }
+        onMove(dragged, targetID)
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        draggingID = nil
+        return true
+    }
+}
+
 // MARK: - 行组件
 
-private struct ExpandableTodoText: View {
+private struct ExpandableTodoText: View, Equatable {
     let text: String
     let source: String?
     let strikethrough: Bool
     let textColor: Color
     let isExpanded: Bool
-    let hover: Bool
-    @Binding var isTruncated: Bool
+    let isTruncated: Bool
 
-    @State private var visibleWidth: CGFloat = 0
-    @State private var fullWidth: CGFloat = 0
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.text == rhs.text
+            && lhs.source == rhs.source
+            && lhs.strikethrough == rhs.strikethrough
+            && lhs.isExpanded == rhs.isExpanded
+            && lhs.isTruncated == rhs.isTruncated
+    }
 
     var body: some View {
-        Group {
-            if isExpanded {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .top, spacing: 6) {
-                        measuredText(lineLimit: nil)
-                        Image(systemName: "chevron.up")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(SysTheme.secondary)
-                            .padding(.top, 4)
-                    }
-                    if let s = source, !s.isEmpty {
-                        Text(L10n.t("来自 \(s)", "From \(s)"))
-                            .font(.system(size: 10))
-                            .foregroundStyle(SysTheme.tertiary)
-                    }
+        if isExpanded {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .top, spacing: 6) {
+                    Text(text)
+                        .font(.system(size: 13))
+                        .strikethrough(strikethrough)
+                        .foregroundStyle(textColor)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(SysTheme.secondary)
+                        .padding(.top, 4)
                 }
-            } else {
-                HStack(alignment: .center, spacing: 6) {
-                    measuredText(lineLimit: 1)
-                        .truncationMode(.tail)
-                    if let s = source, !s.isEmpty {
-                        Text(s)
-                            .font(.system(size: 10))
-                            .foregroundStyle(SysTheme.tertiary)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(SysTheme.track.opacity(0.75)))
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                    if isTruncated {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(SysTheme.tertiary.opacity(hover ? 0.9 : 0.45))
-                    }
+                if let s = source, !s.isEmpty {
+                    Text(L10n.t("来自 \(s)", "From \(s)"))
+                        .font(.system(size: 10))
+                        .foregroundStyle(SysTheme.tertiary)
                 }
             }
-        }
-    }
-
-    private func measuredText(lineLimit: Int?) -> some View {
-        Text(text)
-            .font(.system(size: 13))
-            .strikethrough(strikethrough)
-            .foregroundStyle(textColor)
-            .lineLimit(lineLimit)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { newWidth in
-                visibleWidth = newWidth
-                updateTruncation()
+        } else {
+            HStack(alignment: .center, spacing: 6) {
+                Text(text)
+                    .font(.system(size: 13))
+                    .strikethrough(strikethrough)
+                    .foregroundStyle(textColor)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let s = source, !s.isEmpty {
+                    Text(s)
+                        .font(.system(size: 10))
+                        .foregroundStyle(SysTheme.tertiary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(SysTheme.track.opacity(0.75)))
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                if isTruncated {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(SysTheme.tertiary.opacity(0.65))
+                }
             }
-            .background(
-                Color.clear
-                    .overlay(alignment: .leading) {
-                        Text(text)
-                            .font(.system(size: 13))
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .hidden()
-                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { newWidth in
-                                fullWidth = newWidth
-                                updateTruncation()
-                            }
-                    }
-                    .clipped()
-                    .allowsHitTesting(false)
-            )
-    }
-
-    private func updateTruncation() {
-        let truncated = visibleWidth > 0 && fullWidth > visibleWidth + 1
-        if isTruncated != truncated {
-            isTruncated = truncated
         }
     }
 }
 
 private struct TodoRow: View {
     let item: TodoItem
-    @ObservedObject var store: TodoStore
     @Binding var editing: UUID?
     let isExpanded: Bool
+    let isTruncated: Bool
     let onToggleExpand: () -> Void
     let onToggle: () -> Void
+    let onRename: (String) -> Void
     let onDelete: () -> Void
     @State private var text = ""
     @State private var hover = false
-    @State private var isTruncated = false
     @FocusState private var editFocused: Bool
 
     var body: some View {
@@ -715,9 +813,9 @@ private struct TodoRow: View {
                     strikethrough: item.done,
                     textColor: item.done ? SysTheme.secondary : Color.primary,
                     isExpanded: isExpanded,
-                    hover: hover,
-                    isTruncated: $isTruncated
+                    isTruncated: isTruncated
                 )
+                .equatable()
                 .frame(minHeight: 18)
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { editing = item.id }
@@ -742,10 +840,12 @@ private struct TodoRow: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(hover ? SysTheme.track : (isExpanded ? SysTheme.track.opacity(0.55) : Color.clear))
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(isExpanded ? DS.border.opacity(0.7) : Color.clear, lineWidth: 1)
-        )
+        .overlay {
+            if isExpanded {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(DS.border.opacity(0.7), lineWidth: 1)
+            }
+        }
         .onHover { hover = $0 }
         .contextMenu {
             if isExpanded || isTruncated {
@@ -759,7 +859,7 @@ private struct TodoRow: View {
     }
 
     private func commit() {
-        store.rename(item.id, to: text)
+        onRename(text)
         editing = nil
     }
 }
@@ -767,11 +867,11 @@ private struct TodoRow: View {
 private struct DoneHistoryRow: View {
     let item: TodoItem
     let isExpanded: Bool
+    let isTruncated: Bool
     let onToggleExpand: () -> Void
     let onReopen: () -> Void
     let onDelete: () -> Void
     @State private var hover = false
-    @State private var isTruncated = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 9) {
@@ -790,9 +890,9 @@ private struct DoneHistoryRow: View {
                 strikethrough: true,
                 textColor: SysTheme.secondary,
                 isExpanded: isExpanded,
-                hover: hover,
-                isTruncated: $isTruncated
+                isTruncated: isTruncated
             )
+            .equatable()
             .frame(minHeight: 18)
             .contentShape(Rectangle())
             .onTapGesture {
@@ -823,10 +923,12 @@ private struct DoneHistoryRow: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(hover ? SysTheme.track : (isExpanded ? SysTheme.track.opacity(0.55) : Color.clear))
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(isExpanded ? DS.border.opacity(0.7) : Color.clear, lineWidth: 1)
-        )
+        .overlay {
+            if isExpanded {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(DS.border.opacity(0.7), lineWidth: 1)
+            }
+        }
         .onHover { hover = $0 }
         .contextMenu {
             if isExpanded || isTruncated {
@@ -843,11 +945,11 @@ private struct DoneHistoryRow: View {
 private struct DeletedHistoryRow: View {
     let item: TodoItem
     let isExpanded: Bool
+    let isTruncated: Bool
     let onToggleExpand: () -> Void
     let onRestore: () -> Void
     let onPurge: () -> Void
     @State private var hover = false
-    @State private var isTruncated = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 9) {
@@ -860,9 +962,9 @@ private struct DeletedHistoryRow: View {
                 strikethrough: true,
                 textColor: DS.muted,
                 isExpanded: isExpanded,
-                hover: hover,
-                isTruncated: $isTruncated
+                isTruncated: isTruncated
             )
+            .equatable()
             .frame(minHeight: 18)
             .contentShape(Rectangle())
             .onTapGesture {
@@ -893,10 +995,12 @@ private struct DeletedHistoryRow: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(hover ? SysTheme.track : (isExpanded ? SysTheme.track.opacity(0.55) : Color.clear))
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(isExpanded ? DS.border.opacity(0.7) : Color.clear, lineWidth: 1)
-        )
+        .overlay {
+            if isExpanded {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(DS.border.opacity(0.7), lineWidth: 1)
+            }
+        }
         .onHover { hover = $0 }
         .contextMenu {
             if isExpanded || isTruncated {

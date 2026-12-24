@@ -11,13 +11,45 @@ final class TodoStore: ObservableObject {
     static let shared = TodoStore()
     static let changed = Notification.Name("PopBarTodoChanged")
 
+    private struct HistoryFileStamp: Equatable, Sendable {
+        let name: String
+        let mtime: TimeInterval
+        let size: Int64
+    }
+
+    private struct HistorySnapshot: Sendable {
+        let directoryPath: String
+        let day: String
+        let stamps: [HistoryFileStamp]
+        let doneGroups: [TodoDayGroup]
+        let deletedGroups: [TodoDayGroup]
+        let updatedCache: [String: (stamp: HistoryFileStamp, doc: TodoDoc)]
+    }
+
     @Published private(set) var items: [TodoItem] = []
     @Published private(set) var deleted: [TodoItem] = []
     @Published private(set) var pastDoneGroups: [TodoDayGroup] = []
     @Published private(set) var pastDeletedGroups: [TodoDayGroup] = []
+
+    /// 预计算的派生快照，避免 SwiftUI 渲染期重复 filter / reduce
+    private(set) var undone: [TodoItem] = []
+    private(set) var done: [TodoItem] = []
+    private(set) var undoneCount: Int = 0
+    private(set) var allDoneGroups: [TodoDayGroup] = []
+    private(set) var allDeletedGroups: [TodoDayGroup] = []
+    private(set) var allDoneCount: Int = 0
+    private(set) var allDeletedCount: Int = 0
+
     private var extras: [String] = []
     private var lastCreatedAt: Int64 = 0
     private(set) var day = TodoMarkdown.dayKey()
+
+    /// 历史文件指纹与按天解析缓存：切 Tab 或重新进入页面时若磁盘无变化直接零开销跳过
+    private var historyDirectoryPath: String = ""
+    private var historyDay: String = ""
+    private var historyStamps: [HistoryFileStamp] = []
+    private var dayDocCache: [String: (stamp: HistoryFileStamp, doc: TodoDoc)] = [:]
+    private var historyReloadTask: Task<Void, Never>?
 
     private func nextCreatedAt() -> Int64 {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
@@ -27,33 +59,30 @@ final class TodoStore: ObservableObject {
         return ts
     }
 
-    var undone: [TodoItem] { items.filter { !$0.done } }
-    var done: [TodoItem] { items.filter { $0.done } }
-    var undoneCount: Int { items.lazy.filter { !$0.done }.count }
+    private func rebuildDerived() {
+        var u: [TodoItem] = []
+        var d: [TodoItem] = []
+        u.reserveCapacity(items.count)
+        for it in items {
+            if it.done { d.append(it) } else { u.append(it) }
+        }
+        undone = u
+        done = d
+        undoneCount = u.count
 
-    /// 今日 + 往日的全部已完成分组（按日期倒序，今天排第一）
-    var allDoneGroups: [TodoDayGroup] {
-        var groups: [TodoDayGroup] = []
-        let todayDone = done
-        if !todayDone.isEmpty { groups.append(TodoDayGroup(day: day, items: todayDone)) }
-        groups.append(contentsOf: pastDoneGroups)
-        return groups
-    }
+        var doneGroups: [TodoDayGroup] = []
+        doneGroups.reserveCapacity(pastDoneGroups.count + (d.isEmpty ? 0 : 1))
+        if !d.isEmpty { doneGroups.append(TodoDayGroup(day: day, items: d)) }
+        doneGroups.append(contentsOf: pastDoneGroups)
+        allDoneGroups = doneGroups
+        allDoneCount = d.count + pastDoneGroups.reduce(0) { $0 + $1.items.count }
 
-    /// 今日 + 往日的全部已删除分组（按日期倒序，今天排第一）
-    var allDeletedGroups: [TodoDayGroup] {
-        var groups: [TodoDayGroup] = []
-        if !deleted.isEmpty { groups.append(TodoDayGroup(day: day, items: deleted)) }
-        groups.append(contentsOf: pastDeletedGroups)
-        return groups
-    }
-
-    var allDoneCount: Int {
-        done.count + pastDoneGroups.reduce(0) { $0 + $1.items.count }
-    }
-
-    var allDeletedCount: Int {
-        deleted.count + pastDeletedGroups.reduce(0) { $0 + $1.items.count }
+        var deletedGroups: [TodoDayGroup] = []
+        deletedGroups.reserveCapacity(pastDeletedGroups.count + (deleted.isEmpty ? 0 : 1))
+        if !deleted.isEmpty { deletedGroups.append(TodoDayGroup(day: day, items: deleted)) }
+        deletedGroups.append(contentsOf: pastDeletedGroups)
+        allDeletedGroups = deletedGroups
+        allDeletedCount = deleted.count + pastDeletedGroups.reduce(0) { $0 + $1.items.count }
     }
 
     // MARK: - 位置
@@ -85,19 +114,83 @@ final class TodoStore: ObservableObject {
         reloadHistory()
     }
 
-    /// 扫描往日 YYYY-MM-DD.md（最多 90 天，按日期倒序），汇总历史已完成与已删除
+    /// 扫描往日 YYYY-MM-DD.md（最多 90 天，按日期倒序），汇总历史已完成与已删除（带文件 mtime/size 缓存与稳定 UUID 复用）
     func reloadHistory(limitDays: Int = 90) {
+        historyReloadTask?.cancel()
+        historyReloadTask = nil
+        let dir = directory
+        let currentDay = day
+        let sameContext = (historyDirectoryPath == dir.path && historyDay == currentDay)
+        let prevCache = (historyDirectoryPath == dir.path) ? dayDocCache : [:]
+        let prevStamps = sameContext ? historyStamps : nil
+        if let snap = Self.scanHistory(directory: dir, beforeDay: currentDay, limitDays: limitDays,
+                                       previousStamps: prevStamps, previousCache: prevCache) {
+            applyHistorySnapshot(snap)
+        }
+    }
+
+    /// 异步刷新历史已完成/已删除（供 Tab 切换与界面显示调用，不阻塞主线程与切换动画）
+    func reloadHistoryAsync(limitDays: Int = 90) {
+        historyReloadTask?.cancel()
+        let dir = directory
+        let currentDay = day
+        let sameContext = (historyDirectoryPath == dir.path && historyDay == currentDay)
+        let prevCache = (historyDirectoryPath == dir.path) ? dayDocCache : [:]
+        let prevStamps = sameContext ? historyStamps : nil
+        historyReloadTask = Task.detached(priority: .userInitiated) {
+            let snap = Self.scanHistory(directory: dir, beforeDay: currentDay, limitDays: limitDays,
+                                        previousStamps: prevStamps, previousCache: prevCache)
+            guard !Task.isCancelled, let snap else { return }
+            await MainActor.run { [weak self] in
+                guard let self, self.directory.path == snap.directoryPath, self.day == snap.day else { return }
+                self.applyHistorySnapshot(snap)
+            }
+        }
+    }
+
+    nonisolated private static func scanHistory(
+        directory: URL,
+        beforeDay currentDay: String,
+        limitDays: Int,
+        previousStamps: [HistoryFileStamp]?,
+        previousCache: [String: (stamp: HistoryFileStamp, doc: TodoDoc)]
+    ) -> HistorySnapshot? {
         let fm = FileManager.default
         let names = ((try? fm.contentsOfDirectory(atPath: directory.path)) ?? [])
-            .filter { TodoMarkdown.isDayFile($0) && String($0.dropLast(3)) < day }
+            .filter { TodoMarkdown.isDayFile($0) && String($0.dropLast(3)) < currentDay }
             .sorted(by: >)
             .prefix(limitDays)
 
+        var stamps: [HistoryFileStamp] = []
+        stamps.reserveCapacity(names.count)
+        for name in names {
+            let path = directory.appendingPathComponent(name).path
+            let attrs = try? fm.attributesOfItem(atPath: path)
+            let mtime = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+            let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+            stamps.append(HistoryFileStamp(name: name, mtime: mtime, size: size))
+        }
+
+        if let previousStamps, stamps == previousStamps {
+            return nil
+        }
+
+        var updatedCache: [String: (stamp: HistoryFileStamp, doc: TodoDoc)] = [:]
+        updatedCache.reserveCapacity(stamps.count)
         var doneGroups: [TodoDayGroup] = []
         var deletedGroups: [TodoDayGroup] = []
-        for name in names {
-            let dayStr = String(name.dropLast(3))
-            let doc = read(directory.appendingPathComponent(name))
+
+        for stamp in stamps {
+            let dayStr = String(stamp.name.dropLast(3))
+            let doc: TodoDoc
+            if let cached = previousCache[dayStr], cached.stamp == stamp {
+                doc = cached.doc
+            } else {
+                let url = directory.appendingPathComponent(stamp.name)
+                doc = TodoMarkdown.parse((try? String(contentsOf: url, encoding: .utf8)) ?? "")
+            }
+            updatedCache[dayStr] = (stamp, doc)
+
             let doneItems = doc.items.filter { $0.done }
             if !doneItems.isEmpty {
                 doneGroups.append(TodoDayGroup(day: dayStr, items: doneItems))
@@ -106,8 +199,52 @@ final class TodoStore: ObservableObject {
                 deletedGroups.append(TodoDayGroup(day: dayStr, items: doc.deleted))
             }
         }
-        pastDoneGroups = doneGroups
-        pastDeletedGroups = deletedGroups
+
+        return HistorySnapshot(
+            directoryPath: directory.path,
+            day: currentDay,
+            stamps: stamps,
+            doneGroups: doneGroups,
+            deletedGroups: deletedGroups,
+            updatedCache: updatedCache
+        )
+    }
+
+    private func applyHistorySnapshot(_ snap: HistorySnapshot) {
+        historyDirectoryPath = snap.directoryPath
+        historyDay = snap.day
+        historyStamps = snap.stamps
+        dayDocCache = snap.updatedCache
+
+        let mergedDone = Self.mergeStableGroups(old: pastDoneGroups, new: snap.doneGroups)
+        let mergedDeleted = Self.mergeStableGroups(old: pastDeletedGroups, new: snap.deletedGroups)
+        let doneChanged = mergedDone != pastDoneGroups
+        let deletedChanged = mergedDeleted != pastDeletedGroups
+        if doneChanged { pastDoneGroups = mergedDone }
+        if deletedChanged { pastDeletedGroups = mergedDeleted }
+        if doneChanged || deletedChanged {
+            rebuildDerived()
+        }
+    }
+
+    /// 复用已有历史条目的 UUID，避免重新扫描磁盘时导致 SwiftUI 列表行整体销毁重建
+    private static func mergeStableGroups(old: [TodoDayGroup], new: [TodoDayGroup]) -> [TodoDayGroup] {
+        let oldByDay = Dictionary(uniqueKeysWithValues: old.map { ($0.day, $0.items) })
+        return new.map { group in
+            guard var pool = oldByDay[group.day], !pool.isEmpty else { return group }
+            let mergedItems = group.items.map { item -> TodoItem in
+                if let idx = pool.firstIndex(where: {
+                    $0.text == item.text && $0.source == item.source && $0.done == item.done && $0.createdAt == item.createdAt
+                }) ?? pool.firstIndex(where: { $0.text == item.text && $0.source == item.source }) {
+                    let kept = pool.remove(at: idx)
+                    var updated = item
+                    updated.id = kept.id
+                    return updated
+                }
+                return item
+            }
+            return TodoDayGroup(day: group.day, items: mergedItems)
+        }
     }
 
     private func read(_ url: URL) -> TodoDoc {
@@ -117,7 +254,7 @@ final class TodoStore: ObservableObject {
     private func apply(_ doc: TodoDoc) {
         // 保留已有条目的 id,避免 SwiftUI 列表整体重建丢失编辑状态
         var pool = items
-        items = doc.items.map { new in
+        let nextItems = doc.items.map { new in
             if let i = pool.firstIndex(where: { $0.text == new.text }) {
                 var kept = pool.remove(at: i)
                 kept.done = new.done
@@ -129,7 +266,7 @@ final class TodoStore: ObservableObject {
             return new
         }
         var delPool = deleted
-        deleted = doc.deleted.map { new in
+        let nextDeleted = doc.deleted.map { new in
             if let i = delPool.firstIndex(where: { $0.text == new.text && $0.source == new.source }) {
                 var kept = delPool.remove(at: i)
                 kept.createdAt = new.createdAt
@@ -138,6 +275,9 @@ final class TodoStore: ObservableObject {
             return new
         }
         extras = doc.extras
+        if nextItems != items { items = nextItems }
+        if nextDeleted != deleted { deleted = nextDeleted }
+        rebuildDerived()
     }
 
     private func carryOverIntoToday() {
@@ -169,12 +309,14 @@ final class TodoStore: ObservableObject {
         reload()      // 先对齐磁盘与日期,再倒序插到最前
         let item = TodoItem(text: String(t.prefix(300)), source: source, createdAt: nextCreatedAt())
         items.insert(item, at: 0)
+        rebuildDerived()
         save()
     }
 
     func toggle(_ id: UUID) {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
         items[i].done.toggle()
+        rebuildDerived()
         save()
     }
 
@@ -182,6 +324,7 @@ final class TodoStore: ObservableObject {
         let t = TodoMarkdown.oneLine(text)
         guard let i = items.firstIndex(where: { $0.id == id }), !t.isEmpty else { return }
         items[i].text = t
+        rebuildDerived()
         save()
     }
 
@@ -194,6 +337,7 @@ final class TodoStore: ObservableObject {
         removed.done = false
         removed.rid = nil
         deleted.insert(removed, at: 0)
+        rebuildDerived()
         save()
         return removed
     }
@@ -205,6 +349,7 @@ final class TodoStore: ObservableObject {
         let trashed = finished.map { TodoItem(id: $0.id, text: $0.text, done: false, source: $0.source, rid: nil, createdAt: $0.createdAt) }
         deleted.insert(contentsOf: trashed, at: 0)
         items.removeAll { $0.done }
+        rebuildDerived()
         save()
     }
 
@@ -226,6 +371,7 @@ final class TodoStore: ObservableObject {
         }), let kept = reopenedItem else { return }
         reload()
         TodoOrder.insert(TodoItem(text: kept.text, done: false, source: kept.source, createdAt: kept.createdAt), into: &items)
+        rebuildDerived()
         save()
         reloadHistory()
     }
@@ -254,6 +400,7 @@ final class TodoStore: ObservableObject {
                 ?? deleted.firstIndex(where: { $0.text == item.text && $0.source == item.source }) {
                 let kept = deleted.remove(at: i)
                 TodoOrder.insert(TodoItem(id: kept.id, text: kept.text, done: asDone, source: kept.source, createdAt: kept.createdAt), into: &items)
+                rebuildDerived()
                 save()
             }
             return
@@ -268,6 +415,7 @@ final class TodoStore: ObservableObject {
         }), let kept = restoredItem else { return }
         reload()
         TodoOrder.insert(TodoItem(text: kept.text, done: asDone, source: kept.source, createdAt: kept.createdAt), into: &items)
+        rebuildDerived()
         save()
         reloadHistory()
     }
@@ -278,6 +426,7 @@ final class TodoStore: ObservableObject {
             if let i = deleted.firstIndex(where: { $0.id == item.id })
                 ?? deleted.firstIndex(where: { $0.text == item.text && $0.source == item.source }) {
                 deleted.remove(at: i)
+                rebuildDerived()
                 save()
             }
             return
@@ -296,6 +445,7 @@ final class TodoStore: ObservableObject {
     func emptyTrash() {
         if !deleted.isEmpty {
             deleted.removeAll()
+            rebuildDerived()
             save()
         }
         let pastDays = pastDeletedGroups.map { $0.day }
@@ -318,6 +468,8 @@ final class TodoStore: ObservableObject {
         let text = TodoMarkdown.render(day: targetDay, doc: doc)
         do {
             try text.write(to: url, atomically: true, encoding: .utf8)
+            dayDocCache.removeValue(forKey: targetDay)
+            historyStamps.removeAll()
             return true
         } catch {
             NSLog("PopBar todo past-day save failed (\(targetDay)): \(error)")
@@ -330,12 +482,23 @@ final class TodoStore: ObservableObject {
         var u = undone
         u.move(fromOffsets: from, toOffset: to)
         items = u + done
+        rebuildDerived()
         save()
+    }
+
+    /// 将拖拽中的未完成条目移动到目标条目所在位置
+    func moveUndoneItem(_ draggedID: UUID, to targetID: UUID) {
+        guard draggedID != targetID,
+              let fromIndex = undone.firstIndex(where: { $0.id == draggedID }),
+              let toIndex = undone.firstIndex(where: { $0.id == targetID })
+        else { return }
+        moveUndone(from: IndexSet(integer: fromIndex), to: toIndex > fromIndex ? toIndex + 1 : toIndex)
     }
 
     /// 同步层回写(导入 / 拉取 / 关联 rid):静默落盘,不再触发新一轮同步
     func syncUpdate(_ newItems: [TodoItem]) {
         items = newItems
+        rebuildDerived()
         save(notify: false)
     }
 
@@ -395,9 +558,10 @@ final class Pomodoro: ObservableObject {
         if remaining <= 0 { remaining = total }
         endDate = Date().addingTimeInterval(TimeInterval(remaining))
         running = true
-        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+        let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
+        t.tolerance = 0.05
         RunLoop.main.add(t, forMode: .common)
         timer = t
         post()
@@ -405,6 +569,9 @@ final class Pomodoro: ObservableObject {
 
     func pause() {
         guard running else { return }
+        if let end = endDate {
+            remaining = PomodoroMath.remainingSeconds(until: end)
+        }
         stopTimer()
         post()
     }
@@ -418,17 +585,27 @@ final class Pomodoro: ObservableObject {
         post()
     }
 
-    /// 跳到另一个阶段(专注 ↔ 休息),不计入完成数
+    /// 跳到另一个阶段(专注 ↔ 休息),不计入完成数；进入休息时自动开始倒计时
     func switchPhase() {
         stopTimer()
         phase = phase == .focus ? .rest : .focus
         remaining = total
-        post()
+        if phase == .rest {
+            start()
+        } else {
+            post()
+        }
     }
 
     /// 配置里改了时长:没开始计时就同步显示
     func applyConfig() {
         if !started { remaining = total }
+    }
+
+    /// 跨天时同步当日已完成轮数
+    func refreshTodayCount() {
+        let count = Self.counts()[TodoMarkdown.dayKey()] ?? 0
+        if count != todayCount { todayCount = count }
     }
 
     private func stopTimer() {
@@ -440,7 +617,9 @@ final class Pomodoro: ObservableObject {
 
     private func tick() {
         guard let end = endDate else { return }
-        remaining = max(0, Int(end.timeIntervalSinceNow.rounded(.up)))
+        let next = PomodoroMath.remainingSeconds(until: end)
+        guard next != remaining else { return }
+        remaining = next
         if remaining == 0 { finish() } else { post() }
     }
 
@@ -459,9 +638,14 @@ final class Pomodoro: ObservableObject {
         }
         phase = finishedFocus ? .rest : .focus
         remaining = total
-        post()
         NSSound(named: "Glass")?.play()
         if ConfigStore.shared.config.todo.notify { notifyFinished(focus: finishedFocus) }
+        if finishedFocus {
+            // 专注结束后自动开始休息倒计时
+            start()
+        } else {
+            post()
+        }
     }
 
     private func notifyFinished(focus: Bool) {

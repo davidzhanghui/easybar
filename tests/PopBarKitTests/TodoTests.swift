@@ -189,4 +189,104 @@ final class TodoTests: XCTestCase {
         store.reload()
         XCTAssertEqual(store.undone.map(\.text), ["一", "三", "二"])
     }
+
+    func testMoveUndoneItemByIDReordersAndPersists() {
+        let store = TodoStore.shared
+        store.reload()
+        store.add("A")
+        store.add("B")
+        store.add("C")
+        // 倒序：C, B, A
+        let idA = store.undone[2].id
+        let idC = store.undone[0].id
+
+        store.moveUndoneItem(idA, to: idC)
+        XCTAssertEqual(store.undone.map(\.text), ["A", "C", "B"])
+
+        store.reload()
+        XCTAssertEqual(store.undone.map(\.text), ["A", "C", "B"])
+    }
+
+    func testHistoryReloadPreservesItemIDsAndClearsWhenDirectoryChanges() throws {
+        let dir = try XCTUnwrap(tempDir)
+        let pastFile = dir.appendingPathComponent("2020-03-01.md")
+        try """
+        # 2020-03-01
+
+        - [x] 历史任务一 <!--at:100-->
+        - [-] 已删任务一 <!--at:90-->
+        """.write(to: pastFile, atomically: true, encoding: .utf8)
+
+        let store = TodoStore.shared
+        store.reload()
+        let firstDoneID = try XCTUnwrap(store.pastDoneGroups.first?.items.first?.id)
+        let firstDelID = try XCTUnwrap(store.pastDeletedGroups.first?.items.first?.id)
+
+        // 再次刷新（无磁盘变更）应命中缓存并保留同一 UUID
+        store.reloadHistory()
+        XCTAssertEqual(store.pastDoneGroups.first?.items.first?.id, firstDoneID)
+        XCTAssertEqual(store.pastDeletedGroups.first?.items.first?.id, firstDelID)
+
+        // 切换到空目录后应正确清空旧历史缓存
+        let emptyDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("easybar-todo-empty-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: emptyDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: emptyDir) }
+
+        ConfigStore.shared.config.todo.dir = emptyDir.path
+        store.reload()
+        XCTAssertTrue(store.pastDoneGroups.isEmpty)
+        XCTAssertTrue(store.pastDeletedGroups.isEmpty)
+    }
+
+    func testPomodoroSwitchToRestAutoStartsCountdown() {
+        let pomo = Pomodoro.shared
+        defer {
+            if pomo.phase != .focus { pomo.switchPhase() }
+            pomo.reset()
+        }
+
+        // 确保从专注阶段空闲态出发
+        if pomo.phase != .focus { pomo.switchPhase() }
+        pomo.reset()
+        XCTAssertEqual(pomo.phase, .focus)
+        XCTAssertFalse(pomo.running)
+
+        // 点击「去休息」后应自动进入休息并开始倒计时
+        pomo.switchPhase()
+        XCTAssertEqual(pomo.phase, .rest)
+        XCTAssertTrue(pomo.running)
+        XCTAssertEqual(pomo.remaining, ConfigStore.shared.config.todo.breakMinutes * 60)
+
+        // 点击「去专注」后应回到专注满时长待开始
+        pomo.switchPhase()
+        XCTAssertEqual(pomo.phase, .focus)
+        XCTAssertFalse(pomo.running)
+        XCTAssertEqual(pomo.remaining, ConfigStore.shared.config.todo.focusMinutes * 60)
+    }
+
+    func testPomodoroRemainingSecondsHandlesTimerJitter() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        // 刚刚开始 300s
+        XCTAssertEqual(PomodoroMath.remainingSeconds(until: now.addingTimeInterval(300.0), now: now), 300)
+        // 1 秒定时器提前 2ms 触发（剩余 299.002s），应立即显示 299 而不是卡在 300
+        XCTAssertEqual(PomodoroMath.remainingSeconds(until: now.addingTimeInterval(299.002), now: now), 299)
+        // 剩余 0.5s 仍应显示 1
+        XCTAssertEqual(PomodoroMath.remainingSeconds(until: now.addingTimeInterval(0.5), now: now), 1)
+        // 剩余 <= 50ms 归零
+        XCTAssertEqual(PomodoroMath.remainingSeconds(until: now.addingTimeInterval(0.03), now: now), 0)
+        XCTAssertEqual(PomodoroMath.remainingSeconds(until: now.addingTimeInterval(-1.0), now: now), 0)
+    }
+
+    func testDayFileAndDisplayTitleHelpers() {
+        XCTAssertTrue(TodoMarkdown.isDayFile("2026-12-24.md"))
+        XCTAssertFalse(TodoMarkdown.isDayFile("2026-12-24.txt"))
+        XCTAssertFalse(TodoMarkdown.isDayFile("2026-1-24.md"))
+        XCTAssertFalse(TodoMarkdown.isDayFile("abcd-ef-gh.md"))
+
+        XCTAssertTrue(TodoMarkdown.dayDisplayTitle("2026-12-24", today: "2026-12-24", isEnglish: false).hasPrefix("今天"))
+        XCTAssertTrue(TodoMarkdown.dayDisplayTitle("2026-12-23", today: "2026-12-24", isEnglish: false).hasPrefix("昨天"))
+        XCTAssertTrue(TodoMarkdown.dayDisplayTitle("2026-12-24", today: "2026-12-24", isEnglish: true).hasPrefix("Today"))
+        XCTAssertTrue(TodoMarkdown.dayDisplayTitle("2026-12-23", today: "2026-12-24", isEnglish: true).hasPrefix("Yesterday"))
+    }
 }

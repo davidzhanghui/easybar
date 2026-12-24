@@ -58,6 +58,7 @@ final class TodayModule: PopBarModule {
 
     func pageDidAppear() {
         TodoStore.shared.reload()
+        Pomodoro.shared.refreshTodayCount()
         RemindersSync.shared.syncSoon()
     }
 }
