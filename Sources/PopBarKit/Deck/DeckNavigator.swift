@@ -72,6 +72,12 @@ struct DeckNavigator: View {
                         cursor = (cursor + (key.key == .upArrow ? -1 : 1) + results.count) % results.count
                         return .handled
                     }
+                if !query.isEmpty {
+                    DSIconButton("x", help: L10n.t("清除搜索", "Clear Search"), size: 24) {
+                        query = ""
+                        focused = true
+                    }
+                }
                 Button { dismiss() } label: { DSKbd("Esc") }.buttonStyle(.plain)
                     .keyboardShortcut(.cancelAction)
             }
@@ -101,11 +107,14 @@ struct DeckNavigator: View {
                             .accessibilityAddTraits(cursor == index ? .isSelected : [])
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay {
                     if results.isEmpty {
                         DSEmptyState(icon: "search", title: L10n.t("没有匹配结果", "No matches"),
+                                     message: L10n.t("试试模块或设置名称，例如“剪贴板”或“快捷键”。", "Try a module or setting such as Clipboard or Shortcuts."),
                                      actionTitle: L10n.t("清除搜索", "Clear Search")) { query = ""; focused = true }
                     }
                 }
@@ -117,7 +126,11 @@ struct DeckNavigator: View {
             HStack {
                 Text(L10n.t("\(results.count) 个结果", L10n.plural(results.count, "result")))
                 Spacer()
-                Text(L10n.t("↑ ↓  选择      ↩  打开", "↑ ↓  Select      ↩  Open"))
+                if results.isEmpty {
+                    Text(L10n.t("Esc  关闭", "Esc  Close"))
+                } else {
+                    Text(L10n.t("↑ ↓  选择      ↩  打开", "↑ ↓  Select      ↩  Open"))
+                }
             }
             .font(DS.caption).foregroundStyle(DS.muted).padding(.horizontal, 16).frame(height: 38)
         }

@@ -45,10 +45,29 @@ struct SystemMonitorView: View {
     var onClose: () -> Void = {}
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(spacing: 10) {
+            // 小窗只滚动指标区，给进程搜索、列名和至少三行数据留出空间。
+            ScrollView {
+                metrics.padding(.vertical, 1)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: 372)
+            .layoutPriority(1)
+
+            ProcessSection(groups: s.groups, pinned: vm.pinned, onTogglePin: vm.togglePin,
+                           onOpen: vm.openDetail, onClose: onClose)
+                .frame(minHeight: 154)
+        }
+        .overlay {
+            if vm.detailKey != nil { ProcessDetailOverlay(vm: vm) }
+        }
+    }
+
+    private var metrics: some View {
+        VStack(spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 HealthHero(report: s.health)
-                    .frame(width: 190)
+                    .frame(minWidth: 138, idealWidth: 170, maxWidth: 190)
 
                 VStack(spacing: 10) {
                     HStack(spacing: 10) {
@@ -69,12 +88,6 @@ struct SystemMonitorView: View {
                 TempTile(s: s)
             }
             .frame(height: 124)
-
-            ProcessSection(groups: s.groups, pinned: vm.pinned, onTogglePin: vm.togglePin,
-                           onOpen: vm.openDetail, onClose: onClose)
-        }
-        .overlay {
-            if vm.detailKey != nil { ProcessDetailOverlay(vm: vm) }
         }
     }
 
@@ -273,11 +286,15 @@ private struct BatteryTile: View {
                     Text(pct(s.batteryLevel))
                         .font(.system(size: 24, weight: .bold, design: .rounded))
                         .monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.72).layoutPriority(1)
                     Text(state)
                         .font(.system(size: 11))
                         .foregroundStyle(SysTheme.secondary)
                     Spacer(minLength: 0)
-                    BatteryRing(percent: s.batteryHealth)
+                    ViewThatFits(in: .horizontal) {
+                        BatteryRing(percent: s.batteryHealth).fixedSize()
+                        Color.clear.frame(width: 0, height: 0)
+                    }
                 }
                 Text(L10n.t("健康 \(pct(s.batteryHealth)) · \(s.batteryCycles) 循环",
                             "Health \(pct(s.batteryHealth)) · \(L10n.plural(s.batteryCycles, "cycle"))")
@@ -836,7 +853,7 @@ private struct HUDTile<Content: View>: View {
             content
             Spacer(minLength: 0)
         }
-        .padding(12)
+        .padding(.horizontal, 12).padding(.vertical, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(CardBackground())
         .contentShape(Rectangle())

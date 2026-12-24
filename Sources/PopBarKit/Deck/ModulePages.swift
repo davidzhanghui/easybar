@@ -21,7 +21,7 @@ struct TodayPage: View {
             DSButton(L10n.t("钉在桌面", "Pin to Desktop"), icon: "pin") { TodayPinWindow.shared.pin() }
         } content: {
             TodoView(store: store, pomo: pomo)
-                .frame(maxWidth: 620, maxHeight: .infinity, alignment: .top)
+                .frame(maxWidth: 760, maxHeight: .infinity, alignment: .top)
         }
     }
 }

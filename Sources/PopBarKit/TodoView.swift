@@ -95,38 +95,56 @@ struct TodoView: View {
 
     private var pomodoroCard: some View {
         HStack(spacing: 14) {
-            ZStack {
-                Circle().stroke(SysTheme.track, lineWidth: 5)
-                Circle().trim(from: 0, to: pomo.progress)
-                    .stroke(pomo.phase == .focus ? PanelTheme.brandColor : SysTheme.mem,
-                            style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .animation(.linear(duration: 0.3), value: pomo.progress)
-                Text(PomodoroMath.format(pomo.remaining))
-                    .font(.system(size: 17, weight: .semibold, design: .rounded).monospacedDigit())
-            }
-            .frame(width: 78, height: 78)
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Text(pomo.phase == .focus ? L10n.t("专注", "Focus") : L10n.t("休息", "Break"))
-                        .font(.system(size: 13, weight: .semibold))
-                    Text(L10n.t("今天 \(pomo.todayCount) 轮", "\(pomo.todayCount) today"))
-                        .font(.system(size: 11)).foregroundStyle(SysTheme.secondary)
+            timerDial
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) {
+                    timerStatus.fixedSize()
+                    Spacer(minLength: 8)
+                    timerControls.fixedSize()
                 }
-                HStack(spacing: 8) {
-                    pill(pomo.running ? L10n.t("暂停", "Pause") : (pomo.started ? L10n.t("继续", "Resume") : L10n.t("开始", "Start")),
-                         symbol: pomo.running ? "pause.fill" : "play.fill", prominent: true) { pomo.toggle() }
-                    pill(L10n.t("重置", "Reset"), symbol: "arrow.counterclockwise") { pomo.reset() }
-                        .disabled(!pomo.started)
-                    pill(pomo.phase == .focus ? L10n.t("去休息", "Break") : L10n.t("去专注", "Focus"),
-                         symbol: "forward.end.fill") { pomo.switchPhase() }
+                VStack(alignment: .leading, spacing: 8) {
+                    timerStatus
+                    timerControls
                 }
             }
-            Spacer(minLength: 0)
         }
         .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(CardBackground())
+    }
+
+    private var timerDial: some View {
+        ZStack {
+            Circle().stroke(SysTheme.track, lineWidth: 5)
+            Circle().trim(from: 0, to: pomo.progress)
+                .stroke(pomo.phase == .focus ? PanelTheme.brandColor : SysTheme.mem,
+                        style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(.linear(duration: 0.3), value: pomo.progress)
+            Text(PomodoroMath.format(pomo.remaining))
+                .font(.system(size: 16, weight: .semibold, design: .rounded).monospacedDigit())
+        }
+        .frame(width: 66, height: 66)
+    }
+
+    private var timerStatus: some View {
+        HStack(spacing: 6) {
+            Text(pomo.phase == .focus ? L10n.t("专注", "Focus") : L10n.t("休息", "Break"))
+                .font(.system(size: 13, weight: .semibold))
+            Text(L10n.t("今天 \(pomo.todayCount) 轮", "\(pomo.todayCount) today"))
+                .font(.system(size: 11)).foregroundStyle(SysTheme.secondary)
+        }
+    }
+
+    private var timerControls: some View {
+        HStack(spacing: 8) {
+            pill(pomo.running ? L10n.t("暂停", "Pause") : (pomo.started ? L10n.t("继续", "Resume") : L10n.t("开始", "Start")),
+                 symbol: pomo.running ? "pause.fill" : "play.fill", prominent: true) { pomo.toggle() }
+            pill(L10n.t("重置", "Reset"), symbol: "arrow.counterclockwise") { pomo.reset() }
+                .disabled(!pomo.started)
+            pill(pomo.phase == .focus ? L10n.t("去休息", "Break") : L10n.t("去专注", "Focus"),
+                 symbol: "forward.end.fill") { pomo.switchPhase() }
+        }
     }
 
     private func pill(_ title: String, symbol: String, prominent: Bool = false,
@@ -137,8 +155,8 @@ struct TodoView: View {
                 Text(title).font(.system(size: 11, weight: .medium))
             }
             .padding(.horizontal, 9).padding(.vertical, 5)
-            .foregroundStyle(prominent ? Color.white : Color.primary)
-            .background(Capsule().fill(prominent ? PanelTheme.brandColor : SysTheme.track))
+            .foregroundStyle(prominent ? DS.onAccent : DS.text)
+            .background(Capsule().fill(prominent ? DS.accent : SysTheme.track))
         }
         .buttonStyle(.plain)
     }
@@ -192,6 +210,7 @@ struct TodoView: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
         .background(CardBackground())
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(addFocused ? DS.accent : .clear, lineWidth: 1.5))
     }
 
     // MARK: - 「待办」列表 + 底部可折叠「今日已完成」

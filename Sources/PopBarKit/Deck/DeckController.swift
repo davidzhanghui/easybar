@@ -580,6 +580,7 @@ struct SidebarBackButton: View {
         }
         .buttonStyle(DSPressStyle())
         .onHover { hovering = $0 }
+        .accessibilityLabel(L10n.t("返回", "Back"))
         .help(L10n.t("返回（⌘,）", "Back (⌘,)"))
     }
 }
@@ -589,7 +590,7 @@ struct SidebarRow: View {
     @Environment(\.controlSize) private var controlSize
     let icon: String
     let title: String
-    /// 有语义色时画成实色图标块，否则是单色线性图标
+    /// 展开时用线性图标，折叠时保留彩色图标块
     var tint: Color? = nil
     var badge: Int? = nil
     /// 角标是否是「需要处理」的提醒（缺权限）：用强调色
@@ -603,23 +604,23 @@ struct SidebarRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 9) {
-                if let tint {
-                    DSIconTile(icon, color: tint, size: 22, filled: selected || collapsed)
+                if collapsed, !selected, let tint {
+                    DSIconTile(icon, color: tint, size: 22, filled: true)
                 } else {
-                    Icon(icon, size: 15, color: selected ? DS.accent : DS.muted).frame(width: 22, height: 22)
+                    Icon(icon, size: 16, color: selected ? DS.onAccent : (tint ?? DS.muted)).frame(width: 22, height: 22)
                 }
                 if !collapsed {
                     Text(title).font(DS.font(13, selected ? .semibold : .regular))
-                        .foregroundStyle(selected ? DS.text : DS.text2).lineLimit(1)
+                        .foregroundStyle(selected ? DS.onAccent : DS.text2).lineLimit(1)
                     Spacer(minLength: 4)
                     if hovering, let hint {
-                        Text(hint).font(DS.font(11, .medium)).foregroundStyle(DS.faint)
+                        Text(hint).font(DS.font(11, .medium)).foregroundStyle(selected ? DS.onAccent : DS.muted)
                             .transition(.opacity)
                     } else if let badge {
                         Text("\(badge)").font(DS.font(11, .medium)).monospacedDigit()
-                            .foregroundStyle(badgeAlert ? DS.onAccent : DS.muted)
+                            .foregroundStyle(selected ? DS.onAccent : (badgeAlert ? DS.danger : DS.muted))
                             .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 18)
-                            .background(Capsule().fill(badgeAlert ? DS.accent : DS.hover))
+                            .background(Capsule().fill(selected ? DS.onAccent.opacity(0.17) : (badgeAlert ? DS.dangerSoft : DS.hover)))
                     }
                 }
             }
@@ -632,17 +633,15 @@ struct SidebarRow: View {
             }
             .padding(.horizontal, 8)
             .frame(height: collapsed ? 36 : (controlSize == .small ? 28 : 34))
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(selected ? DS.accentSoft : (hovering ? DS.hover : .clear))
-                .shadow(color: selected ? DS.shadow.opacity(0.55) : .clear, radius: 2, y: 1))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(selected ? DS.accent.opacity(0.23) : .clear, lineWidth: 1))
+            .background(selected ? DS.accent : (hovering ? DS.hover : .clear),
+                        in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             .contentShape(Rectangle())
             .animation(.easeOut(duration: 0.1), value: hovering)
         }
         .buttonStyle(DSPressStyle(scale: 0.98))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityLabel(title)
+        .accessibilityValue(badge.map { String($0) } ?? "")
         .help([title, hint].compactMap { $0 }.joined(separator: "  "))
         .onHover { hovering = $0 }
     }

@@ -162,13 +162,20 @@ struct ClipboardPickerView: View {
             .padding(.horizontal, 14).frame(height: 40)
             DSDivider(inset: 0)
             if !model.enabled {
-                DSEmptyState(icon: "clipboard", title: L10n.t("剪贴板记录已关闭", "Clipboard history is off"),
-                             message: L10n.t("开启后最近复制的内容会出现在这里。", "Turn it on to see recently copied items here."),
-                             actionTitle: L10n.t("开启记录", "Turn On"), action: onEnable)
-                    .frame(maxHeight: .infinity)
+                VStack(spacing: 8) {
+                    Text(L10n.t("剪贴板记录已关闭", "Clipboard history is off"))
+                        .font(DS.heading).foregroundStyle(DS.text)
+                    Text(L10n.t("开启后最近复制的内容会出现在这里。", "Turn it on to see recently copied items here."))
+                        .font(DS.caption).foregroundStyle(DS.muted)
+                    DSButton(L10n.t("开启记录", "Turn On"), kind: .primary, action: onEnable)
+                        .padding(.top, 6)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if results.isEmpty {
-                DSEmptyState(icon: "clipboard", title: model.items.isEmpty ? L10n.t("还没有记录", "Nothing yet") : L10n.t("没有匹配的内容", "No matches"))
-                    .frame(maxHeight: .infinity)
+                // 只有一条历史时列表区仅余 54 pt。
+                Text(model.items.isEmpty ? L10n.t("还没有记录", "Nothing yet") : L10n.t("没有匹配的内容", "No matches"))
+                    .font(DS.body).foregroundStyle(DS.muted)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -186,9 +193,13 @@ struct ClipboardPickerView: View {
             if model.enabled && !model.items.isEmpty {
                 DSDivider(inset: 0)
                 HStack(spacing: 12) {
-                    hint("↩", L10n.t("粘贴", "Paste"))
-                    hint("⇧↩", L10n.t("只复制", "Copy only"))
-                    hint("⌘1–9", L10n.t("快速选择", "Quick pick"))
+                    if results.isEmpty {
+                        hint("⌘⌫", L10n.t("清空搜索", "Clear Search"))
+                    } else {
+                        hint("↩", L10n.t("粘贴", "Paste"))
+                        hint("⇧↩", L10n.t("只复制", "Copy only"))
+                        hint("⌘1–9", L10n.t("快速选择", "Quick pick"))
+                    }
                     Spacer()
                     hint("Esc", L10n.t("关闭", "Close"))
                 }

@@ -35,51 +35,6 @@ struct AISettings: View {
     private var index: Int? { e.c.providers.firstIndex { $0.id == selected } }
 
     var body: some View {
-        DSGroup(L10n.t("语言", "Languages")) {
-            DSSettingRow(L10n.t("源语言", "From")) { DSMenuPicker(selection: e.bind(\.sourceLanguage), options: langs) }
-            DSDivider()
-            DSSettingRow(L10n.t("目标语言", "To"), subtitle: L10n.t("自动：原文是首选语言时译成第二语言，其余译成首选语言", "Auto: translates your primary language to your second language, and everything else to your primary language")) {
-                DSMenuPicker(selection: e.bind(\.targetLanguage), options: langs)
-            }
-            DSDivider()
-            DSSettingRow(L10n.t("首选语言", "Primary Language"),
-                         subtitle: L10n.t("当前：\(TranslateLanguage.title(prefs.primary))", "Current: \(TranslateLanguage.title(prefs.primary))")) {
-                DSMenuPicker(selection: e.bind(\.primaryLanguage), options: primaryLangs)
-            }
-            DSDivider()
-            DSSettingRow(L10n.t("第二语言", "Second Language"),
-                         subtitle: L10n.t("当前：\(TranslateLanguage.title(prefs.secondary))", "Current: \(TranslateLanguage.title(prefs.secondary))")) {
-                DSMenuPicker(selection: e.bind(\.secondaryLanguage), options: secondaryLangs)
-            }
-        }
-        DSGroup(L10n.t("请求", "Requests")) {
-            DSSettingRow(L10n.t("超时", "Timeout")) {
-                DSNumberField(value: Binding(get: { Int(e.c.timeout) }, set: { v in e.update { $0.timeout = Double(v) } }),
-                              range: 5...300, suffix: L10n.t("秒", "s"))
-            }
-            DSDivider()
-            DSSettingRow(L10n.t("最大字符", "Max Characters"), subtitle: L10n.t("超过的部分不发送", "Text beyond this limit is truncated")) {
-                DSNumberField(value: e.bind(\.maxCharacters), range: 100...50_000)
-            }
-            DSDivider()
-            DSSettingRow(L10n.t("温度", "Temperature"), subtitle: L10n.t("越低越稳定", "Lower is more literal")) {
-                DSSlider(value: e.bind(\.temperature), range: 0...2)
-            }
-        }
-        DSGroup(L10n.t("显示", "Display")) {
-            DSSettingRow(L10n.t("截图 OCR 之后", "After Screenshot OCR")) {
-                DSSegmented(selection: e.bind(\.ocr.after), options: [
-                    (.panel, L10n.t("翻译面板", "Translation Panel")), (.bar, L10n.t("浮动条", "Floating Bar")),
-                ])
-            }
-            DSDivider()
-            DSSettingRow(L10n.t("面板位置", "Panel Position")) {
-                DSSegmented(selection: e.bind(\.panelPosition), options: [
-                    (.top, L10n.t("选区下方", "Below Selection")), (.cursor, L10n.t("鼠标旁", "Near Cursor")),
-                ])
-            }
-        }
-
         VStack(alignment: .leading, spacing: 8) {
         DSSectionHeader(L10n.t("翻译服务", "Services")) {
             Menu {
@@ -129,6 +84,51 @@ struct AISettings: View {
             }
             .dsCardBackground()
         }
+        }
+
+        DSGroup(L10n.t("语言", "Languages")) {
+            DSSettingRow(L10n.t("源语言", "From")) { DSMenuPicker(selection: e.bind(\.sourceLanguage), options: langs) }
+            DSDivider()
+            DSSettingRow(L10n.t("目标语言", "To"), subtitle: L10n.t("自动：原文是首选语言时译成第二语言，其余译成首选语言", "Auto: translates your primary language to your second language, and everything else to your primary language")) {
+                DSMenuPicker(selection: e.bind(\.targetLanguage), options: langs)
+            }
+            DSDivider()
+            DSSettingRow(L10n.t("首选语言", "Primary Language"),
+                         subtitle: L10n.t("当前：\(TranslateLanguage.title(prefs.primary))", "Current: \(TranslateLanguage.title(prefs.primary))")) {
+                DSMenuPicker(selection: e.bind(\.primaryLanguage), options: primaryLangs)
+            }
+            DSDivider()
+            DSSettingRow(L10n.t("第二语言", "Second Language"),
+                         subtitle: L10n.t("当前：\(TranslateLanguage.title(prefs.secondary))", "Current: \(TranslateLanguage.title(prefs.secondary))")) {
+                DSMenuPicker(selection: e.bind(\.secondaryLanguage), options: secondaryLangs)
+            }
+        }
+        DSGroup(L10n.t("请求", "Requests")) {
+            DSSettingRow(L10n.t("超时", "Timeout")) {
+                DSNumberField(value: Binding(get: { Int(e.c.timeout) }, set: { v in e.update { $0.timeout = Double(v) } }),
+                              range: 5...300, suffix: L10n.t("秒", "s"))
+            }
+            DSDivider()
+            DSSettingRow(L10n.t("最大字符", "Max Characters"), subtitle: L10n.t("超过的部分不发送", "Text beyond this limit is truncated")) {
+                DSNumberField(value: e.bind(\.maxCharacters), range: 100...50_000)
+            }
+            DSDivider()
+            DSSettingRow(L10n.t("温度", "Temperature"), subtitle: L10n.t("越低越稳定", "Lower is more literal")) {
+                DSSlider(value: e.bind(\.temperature), range: 0...2)
+            }
+        }
+        DSGroup(L10n.t("显示", "Display")) {
+            DSSettingRow(L10n.t("截图 OCR 之后", "After Screenshot OCR")) {
+                DSSegmented(selection: e.bind(\.ocr.after), options: [
+                    (.panel, L10n.t("翻译面板", "Translation Panel")), (.bar, L10n.t("浮动条", "Floating Bar")),
+                ])
+            }
+            DSDivider()
+            DSSettingRow(L10n.t("面板位置", "Panel Position")) {
+                DSSegmented(selection: e.bind(\.panelPosition), options: [
+                    (.top, L10n.t("选区下方", "Below Selection")), (.cursor, L10n.t("鼠标旁", "Near Cursor")),
+                ])
+            }
         }
     }
 
@@ -347,6 +347,11 @@ struct AppRuleSettings: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if e.c.appRules.isEmpty {
+                DSEmptyState(icon: "app-window", title: L10n.t("所有 App 沿用全局设置", "All apps use global settings"),
+                             message: L10n.t("添加 App 后，默认在该应用中关闭划词。你也可以改为仅用快捷键，或自定义按钮。",
+                                             "Adding an app turns off the bar there by default. You can also choose shortcuts only or customize its buttons."))
+            }
             ForEach(Array(e.c.appRules.enumerated()), id: \.element.bundleID) { i, rule in
                 if i > 0 { DSDivider() }
                 HStack(spacing: 12) {
@@ -390,7 +395,7 @@ struct AppRuleSettings: View {
                     .background(DS.surface2)
                 }
             }
-            if !e.c.appRules.isEmpty { DSDivider() }
+            DSDivider()
             HStack {
                 DSButton(L10n.t("添加 App…", "Add App…"), icon: "plus") {
                     guard let app = FilePick.app() else { return }
@@ -424,6 +429,11 @@ struct ExtensionSettings: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if e.c.extensions.isEmpty {
+                DSEmptyState(icon: "puzzle", title: L10n.t("还没有扩展", "No Extensions Yet"),
+                             message: L10n.t("新建一个动作，或恢复示例来查看如何把选中文字传给搜索引擎。",
+                                             "Create an action or restore samples to see how to send selected text to a search engine."))
+            }
             ForEach(Array(e.c.extensions.enumerated()), id: \.element.id) { i, ext in
                 if i > 0 { DSDivider() }
                 HStack(spacing: 12) {
@@ -445,7 +455,7 @@ struct ExtensionSettings: View {
                 .padding(.horizontal, 16).frame(height: 52)
                 if editing == ext.id { editor(i) }
             }
-            if !e.c.extensions.isEmpty { DSDivider() }
+            DSDivider()
             HStack(spacing: 8) {
                 DSButton(L10n.t("新建扩展", "New Extension"), icon: "plus") {
                     let x = ExtensionConfig(id: "ext.\(UUID().uuidString.prefix(8))", name: L10n.t("新扩展", "New Extension"),

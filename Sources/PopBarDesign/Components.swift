@@ -469,7 +469,7 @@ public struct DSSectionHeader<Trailing: View>: View {
     }
     public var body: some View {
         HStack(alignment: .lastTextBaseline) {
-            Text(title).font(DS.font(12, .semibold)).foregroundStyle(DS.muted).kerning(0.2)
+            Text(title).font(DS.heading).foregroundStyle(DS.text2)
             Spacer(minLength: 8)
             trailing
         }
@@ -542,8 +542,8 @@ public struct DSSettingRow<Control: View>: View {
             control.fixedSize()
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 11)
-        .frame(minHeight: 50)
+        .padding(.vertical, 9)
+        .frame(minHeight: 44)
     }
 }
 
@@ -862,7 +862,7 @@ public struct DSPageShell<Actions: View, Pinned: View, Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 16) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(title).font(DS.font(Theme.FontSize.title + 3, .semibold)).foregroundStyle(DS.text).kerning(-0.2)
+                    Text(title).font(DS.font(Theme.FontSize.title, .semibold)).foregroundStyle(DS.text).accessibilityAddTraits(.isHeader)
                     if let subtitle {
                         Text(subtitle).font(DS.caption).foregroundStyle(DS.muted)
                             .lineLimit(2).fixedSize(horizontal: false, vertical: true)
@@ -872,13 +872,13 @@ public struct DSPageShell<Actions: View, Pinned: View, Content: View>: View {
                 HStack(spacing: 8) { actions }.fixedSize()
             }
             .padding(.horizontal, inset)
-            .padding(.top, 32)
-            .padding(.bottom, hasPinned ? 14 : 16)
+            .padding(.top, 26)
+            .padding(.bottom, 12)
 
             if hasPinned {
-                VStack(alignment: .leading, spacing: 12) { pinned }
+                VStack(alignment: .leading, spacing: 9) { pinned }
                     .padding(.horizontal, inset)
-                    .padding(.bottom, 14)
+                    .padding(.bottom, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
@@ -890,7 +890,7 @@ public struct DSPageShell<Actions: View, Pinned: View, Content: View>: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) { content }
                         .padding(.horizontal, inset)
-                        .padding(.top, hasPinned ? 10 : 4)
+                        .padding(.top, hasPinned ? 4 : 6)
                         .padding(.bottom, 28)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
