@@ -1,7 +1,7 @@
 # EasyBar 架构体检快照
 
 > 本文件由 `python3 scripts/arch_report.py --write docs/architecture-snapshot.md` 自动生成（禁止手工修改）。  
-> 版本：`v3.10.1` · 基线提交：`b82e9d0`
+> 版本：`v3.10.2` · 基线提交：`1639722`
 
 ## 1. SwiftPM 分层依赖图
 
@@ -34,14 +34,14 @@ flowchart TD
 | `PopBarCore` | 库 | 11 | 4,987 |
 | `PopBarPlatform` | 库 | 4 | 440 |
 | `PopBarDesign` | 库 | 5 | 1,479 |
-| `PopBarKit` | 库 | 119 | 54,190 |
+| `PopBarKit` | 库 | 119 | 54,221 |
 | `PopBarApp` | 可执行 | 1 | 4 |
 | `PopBarShot` | 可执行 | 1 | 25 |
 | `PopBarCoreTests` | 测试 | 6 | 1,471 |
 | `PopBarPlatformTests` | 测试 | 1 | 139 |
-| `PopBarKitTests` | 测试 | 20 | 6,741 |
-| **源码合计** | - | **146** | **62,951** |
-| **测试合计** | - | **27** | **8,351**（测试/源码 ≈ 13.3%） |
+| `PopBarKitTests` | 测试 | 20 | 6,768 |
+| **源码合计** | - | **146** | **62,982** |
+| **测试合计** | - | **27** | **8,378**（测试/源码 ≈ 13.3%） |
 
 ## 3. Deck 注册模块清单（来自 ModuleRegistry / Modules.swift）
 
@@ -71,18 +71,18 @@ flowchart TD
 | 截屏 (Snap) | 13 | 4,375 | `SnapAnnotationEditingTests.swift`, `ScreenshotRecordingHardeningTests.swift` | 735 | ✅ 有测试 |
 | Deck 壳层与设置 | 8 | 3,890 | `DeckNavigationTests.swift` | 20 | 🟡 测试占比偏低 |
 | Agent 管理 | 3 | 3,501 | `AgentManagerTests.swift` | 512 | ✅ 有测试 |
-| 系统监控 (Monitor) | 5 | 3,182 | `SystemMonitorTests.swift` | 222 | 🟡 测试占比偏低 |
+| 系统监控 (Monitor) | 5 | 3,192 | `SystemMonitorTests.swift` | 231 | 🟡 测试占比偏低 |
 | 划词与翻译 (Translate/Selection) | 8 | 3,127 | `TranslateLanguageTests.swift`, `LegacyMain.swift` | 1,475 | ✅ 有测试 |
 | VPS 监控 | 4 | 2,888 | `VPSMonitorTests.swift` | 305 | ✅ 有测试 |
 | 电视 (TV) | 4 | 2,771 | `Legacy_tv.swift` | 284 | ✅ 有测试 |
 | 备份与配置 | 9 | 2,634 | `AppBackupManagerTests.swift`, `BackupCoreTests.swift`, `ConfigAndHotkeyTests.swift`, `UpdateCoreTests.swift`, `Legacy_export.swift` | 999 | ✅ 有测试 |
 | 浮动条与热键 (Bar/App) | 14 | 2,587 | `LegacyMain.swift`, `LegacyChecksTests.swift` | 1,395 | ✅ 有测试 |
-| 今日待办与提醒 (Todo) | 4 | 2,374 | `TodoTests.swift`, `RecordEntryTests.swift` | 315 | ✅ 有测试 |
+| 今日待办与提醒 (Todo) | 4 | 2,383 | `TodoTests.swift`, `RecordEntryTests.swift` | 324 | ✅ 有测试 |
 | 启动项 (Startup) | 2 | 2,250 | `StartupItemsTests.swift` | 780 | ✅ 有测试 |
 | Skill 管理 (Skills) | 3 | 1,812 | `SkillManagerCoreTests.swift`, `SkillManagerKitTests.swift` | 788 | ✅ 有测试 |
 | 其他辅助 | 7 | 1,121 | — | 0 | ⚠️ 缺独立测试 |
 | 剪贴板 (Clipboard) | 3 | 941 | `ClipboardScopeTests.swift` | 22 | ✅ 有测试 |
-| 系统维护 (Maintenance) | 2 | 733 | `MaintenanceTests.swift` | 422 | ✅ 有测试 |
+| 系统维护 (Maintenance) | 2 | 745 | `MaintenanceTests.swift` | 431 | ✅ 有测试 |
 
 ## 5. Top 15 最大源码文件（>1,000 行标记为重构候选热点）
 
@@ -98,10 +98,10 @@ flowchart TD
 | 8 | `Sources/PopBarKit/VPSMonitorView.swift` | 1,192 | 🔥 重构候选热点 |
 | 9 | `Sources/PopBarCore/SkillRuleRegistry.swift` | 1,185 | 🔥 重构候选热点 |
 | 10 | `Sources/PopBarKit/TVCore.swift` | 1,100 | 🔥 重构候选热点 |
-| 11 | `Sources/PopBarKit/SkillManagerView.swift` | 1,041 | 🔥 重构候选热点 |
-| 12 | `Sources/PopBarKit/TodoView.swift` | 1,039 | 🔥 重构候选热点 |
-| 13 | `Sources/CMetrics/metrics.c` | 1,017 | 🔥 重构候选热点 |
-| 14 | `Sources/PopBarKit/SystemMonitorView.swift` | 1,007 | 🔥 重构候选热点 |
+| 11 | `Sources/PopBarKit/TodoView.swift` | 1,048 | 🔥 重构候选热点 |
+| 12 | `Sources/PopBarKit/SkillManagerView.swift` | 1,041 | 🔥 重构候选热点 |
+| 13 | `Sources/PopBarKit/SystemMonitorView.swift` | 1,017 | 🔥 重构候选热点 |
+| 14 | `Sources/CMetrics/metrics.c` | 1,017 | 🔥 重构候选热点 |
 | 15 | `Sources/PopBarKit/MacCheck/MacCheckView.swift` | 999 | 可接受 |
 
 ## 6. 高风险边界统计（Sources/）

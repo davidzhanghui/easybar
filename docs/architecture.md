@@ -9,7 +9,7 @@
 
 - **定位**：EasyBar（轻吧）是 macOS 15+ 原生 `LSUIElement` 常驻应用（无 Dock 图标），提供「划词即弹浮动工具条」与「十三合一 Deck 工作台」。
 - **技术栈**：纯 Swift（AppKit + SwiftUI）+ 少量 C 采集层（`CMetrics`），零第三方包依赖，通过 SwiftPM（`Package.swift`）管理构建与测试，通过 `./build.sh` 组装签名 `.app` 与 `.dmg`。
-- **当前基线**：v3.10.1（实时文件数、代码行数与热点文件见自动生成的 [architecture-snapshot.md](architecture-snapshot.md)）。
+- **当前基线**：v3.10.2（实时文件数、代码行数与热点文件见自动生成的 [architecture-snapshot.md](architecture-snapshot.md)）。
 
 ---
 
