@@ -131,7 +131,7 @@ final class SkillManagerModel: ObservableObject {
             case .sharedPool: guard rec.isSharedPool else { return false }
             case .privateOnly: guard !rec.isSharedPool && !rec.isReadOnly else { return false }
             case .davidOnly: guard rec.skillID.hasPrefix("david-") else { return false }
-            case .issues: guard rec.hasBrokenSymlink || rec.isDuplicatePhysicalCopy || rec.hasShadowConflict else { return false }
+            case .issues: guard rec.hasAnyIssue else { return false }
             }
             guard !q.isEmpty else { return true }
             return rec.skillID.lowercased().contains(q)
@@ -332,14 +332,14 @@ final class SkillManagerModel: ObservableObject {
         }
         guard confirmAction(
             title: L10n.t("全局卸载「\(record.skillID)」？", "Globally uninstall \"\(record.skillID)\"?"),
-            message: L10n.t("将把实体目录移入废纸篓，并自动清理全机指向它的软链接：\n\(record.canonicalPath)",
-                            "This will move the skill directory to Trash and clean up all symlinks pointing to it:\n\(record.canonicalPath)"),
+            message: L10n.t("将把实体目录移入废纸篓，自动清理全机指向它的软链接，并同步移除 .skill-lock.json 中对应记录（如有）：\n\(record.canonicalPath)",
+                            "This will move the skill directory to Trash, clean up all symlinks pointing to it, and remove its .skill-lock.json entry if present:\n\(record.canonicalPath)"),
             confirmTitle: L10n.t("全局卸载", "Uninstall Globally"),
             destructive: true
         ) else { return }
 
         runMutation { mutator in
-            try mutator.uninstallGlobally(canonicalPath: record.canonicalPath, isReadOnly: record.isReadOnly)
+            try mutator.uninstallGlobally(canonicalPath: record.canonicalPath, skillID: record.skillID, isReadOnly: record.isReadOnly)
         }
     }
 

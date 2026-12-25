@@ -96,7 +96,7 @@
 - **S-22 Skill 管理与跨 Agent 规则校验**：
   - Given：本机或临时目录包含 8 个 AI Agent 的 Skill 目录、软链接、断链、重复物理副本与各家配置文件
   - When：调用 `SkillScanner.scan`、`SkillMutator` 执行单条屏蔽/恢复、跨 Agent 导入开关、软链分发、迁移至私有、断链清理或全局卸载
-  - Then：严格遵循各 Agent 加载优先级与跨 Agent 隔离规则（Claude Code 不读公共池）；改写配置文件前生成 `.bak` 备份；损坏 JSON 配置拒绝静默清空覆盖；拦截非法 `skillID` 路径穿越与软链绕过保护路径；实体卸载移入废纸篓并自动清理关联软链接；系统内置/插件只读目录与 skills 根目录拒绝删除 `[自动化单测]`（`SkillManagerCoreTests.swift`, `SkillManagerKitTests.swift`） + `[真机抽检]`
+  - Then：严格遵循各 Agent 加载优先级与跨 Agent 隔离规则（Claude Code 不读公共池）；改写配置文件前生成 `.bak` 备份；损坏 JSON 配置拒绝静默清空覆盖；拦截非法 `skillID` 路径穿越与软链绕过保护路径；实体卸载移入废纸篓、自动清理关联软链接，并在公共池内无同名实体时同步移除 `~/.agents/.skill-lock.json` 中对应记录（跳过损坏 JSON 与越界软链）；系统内置/插件只读目录与 skills 根目录拒绝删除 `[自动化单测]`（`SkillManagerCoreTests.swift`, `SkillManagerKitTests.swift`） + `[真机抽检]`
 
 ---
 

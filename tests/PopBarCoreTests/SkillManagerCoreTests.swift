@@ -518,4 +518,181 @@ final class SkillManagerCoreTests: XCTestCase {
         let afterEnable = try String(contentsOf: tomlURL, encoding: .utf8)
         XCTAssertFalse(afterEnable.contains("[[skills.config]]"))
     }
+
+    func testGlobalUninstallCleansSkillLockEntryAndPreservesOtherFields() throws {
+        let shared = tmpHome.appendingPathComponent(".agents/skills")
+        let claude = tmpHome.appendingPathComponent(".claude/skills")
+        let entity = try createSkill(in: shared, id: "dashi-ppt")
+        try FileManager.default.createDirectory(at: claude, withIntermediateDirectories: true)
+        let claudeLink = claude.appendingPathComponent("dashi-ppt")
+        try FileManager.default.createSymbolicLink(atPath: claudeLink.path, withDestinationPath: entity.path)
+
+        let lockURL = tmpHome.appendingPathComponent(".agents/.skill-lock.json")
+        let lockObj: [String: Any] = [
+            "version": 3,
+            "skills": [
+                "dashi-ppt": ["source": "chuspeeism/dashi-ppt-skill", "sourceType": "github"],
+                "keep-me": ["source": "vercel-labs/skills", "sourceType": "github"],
+            ],
+            "dismissed": ["findSkillsPrompt": true],
+            "lastSelectedAgents": ["codex", "claude-code"],
+        ]
+        let lockData = try JSONSerialization.data(withJSONObject: lockObj, options: [.prettyPrinted, .sortedKeys])
+        try lockData.write(to: lockURL, options: .atomic)
+
+        let mutator = makeMutator()
+        let report = try mutator.uninstallGlobally(canonicalPath: entity.path, skillID: "dashi-ppt", isReadOnly: false)
+
+        XCTAssertEqual(trashedURLs.count, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: claudeLink.path))
+        XCTAssertTrue(report.affectedPaths.contains(lockURL.path))
+        let backupURL = tmpHome.appendingPathComponent(".agents/.skill-lock.json.bak")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: backupURL.path))
+
+        let updatedData = try Data(contentsOf: lockURL)
+        let updated = try XCTUnwrap(JSONSerialization.jsonObject(with: updatedData) as? [String: Any])
+        XCTAssertEqual(updated["version"] as? Int, 3)
+        let skills = try XCTUnwrap(updated["skills"] as? [String: Any])
+        XCTAssertNil(skills["dashi-ppt"])
+        XCTAssertNotNil(skills["keep-me"])
+        let dismissed = try XCTUnwrap(updated["dismissed"] as? [String: Any])
+        XCTAssertEqual(dismissed["findSkillsPrompt"] as? Bool, true)
+        XCTAssertEqual(updated["lastSelectedAgents"] as? [String], ["codex", "claude-code"])
+    }
+
+    func testGlobalUninstallDoesNotTouchSkillLockWhenSharedEntityStillExistsOrProjectScoped() throws {
+        let shared = tmpHome.appendingPathComponent(".agents/skills")
+        let claude = tmpHome.appendingPathComponent(".claude/skills")
+        let projectShared = tmpHome.appendingPathComponent("proj/.agents/skills")
+        _ = try createSkill(in: shared, id: "keep-me")
+        let claudeCopy = try createSkill(in: claude, id: "keep-me")
+        let projectCopy = try createSkill(in: projectShared, id: "keep-me")
+
+        let lockURL = tmpHome.appendingPathComponent(".agents/.skill-lock.json")
+        let lockObj: [String: Any] = [
+            "version": 3,
+            "skills": ["keep-me": ["source": "example/keep-me"]],
+        ]
+        try JSONSerialization.data(withJSONObject: lockObj, options: [.prettyPrinted]).write(to: lockURL, options: .atomic)
+
+        let mutator = makeMutator()
+        _ = try mutator.uninstallGlobally(canonicalPath: claudeCopy.path, skillID: "keep-me", isReadOnly: false)
+        _ = try mutator.uninstallGlobally(canonicalPath: projectCopy.path, skillID: "keep-me", isReadOnly: false)
+
+        let updated = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: lockURL)) as? [String: Any])
+        let skills = try XCTUnwrap(updated["skills"] as? [String: Any])
+        XCTAssertNotNil(skills["keep-me"])
+    }
+
+    func testGlobalUninstallSkipsCorruptSkillLockWithoutOverwriting() throws {
+        let shared = tmpHome.appendingPathComponent(".agents/skills")
+        let entity = try createSkill(in: shared, id: "broken-lock-skill")
+        let lockURL = tmpHome.appendingPathComponent(".agents/.skill-lock.json")
+        let corrupt = "{invalid json"
+        try corrupt.write(to: lockURL, atomically: true, encoding: .utf8)
+
+        let mutator = makeMutator()
+        let report = try mutator.uninstallGlobally(canonicalPath: entity.path, skillID: "broken-lock-skill", isReadOnly: false)
+
+        XCTAssertEqual(trashedURLs.count, 1)
+        XCTAssertEqual(try String(contentsOf: lockURL, encoding: .utf8), corrupt)
+        XCTAssertTrue(report.summary.contains("skill-lock"))
+    }
+
+    func testGlobalUninstallRefusesSymlinkEscapingSkillLock() throws {
+        let shared = tmpHome.appendingPathComponent(".agents/skills")
+        let entity = try createSkill(in: shared, id: "escape-skill")
+        let outsideURL = tmpHome.appendingPathComponent("outside.json")
+        let outsideJSON = #"{"skills":{"escape-skill":{}}}"#
+        try outsideJSON.write(to: outsideURL, atomically: true, encoding: .utf8)
+        let lockURL = tmpHome.appendingPathComponent(".agents/.skill-lock.json")
+        try FileManager.default.createSymbolicLink(atPath: lockURL.path, withDestinationPath: outsideURL.path)
+
+        let mutator = makeMutator()
+        let report = try mutator.uninstallGlobally(canonicalPath: entity.path, skillID: "escape-skill", isReadOnly: false)
+
+        let content = try String(contentsOf: outsideURL, encoding: .utf8)
+        XCTAssertTrue(content.contains("escape-skill"))
+        XCTAssertTrue(report.summary.contains("软链") || report.summary.contains("unsafe"))
+    }
+
+    func testGlobalUninstallRefusesDanglingBackupSymlinkAndRespectsDisabledSharedEntry() throws {
+        let shared = tmpHome.appendingPathComponent(".agents/skills")
+        let claude = tmpHome.appendingPathComponent(".claude/skills")
+        let agentsDir = tmpHome.appendingPathComponent(".agents")
+        try FileManager.default.createDirectory(at: agentsDir, withIntermediateDirectories: true)
+
+        // 1) 公共池存在 foo.disabled 时，卸载 ~/.claude/skills/foo 不得删除 foo 的锁记录
+        let disabledShared = try createSkill(in: shared, id: "foo.disabled")
+        let claudeFoo = try createSkill(in: claude, id: "foo")
+        let lockURL = agentsDir.appendingPathComponent(".skill-lock.json")
+        let initialJSON = #"{"version":3,"skills":{"foo":{"source":"a/b"},"dangling-bak":{"source":"c/d"}}}"#
+        try initialJSON.write(to: lockURL, atomically: true, encoding: .utf8)
+
+        let mutator = makeMutator()
+        _ = try mutator.uninstallGlobally(canonicalPath: claudeFoo.path, skillID: "foo", isReadOnly: false)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: disabledShared.path))
+        let afterFoo = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: lockURL)) as? [String: Any])
+        XCTAssertNotNil((afterFoo["skills"] as? [String: Any])?["foo"])
+
+        // 2) .skill-lock.json.bak 为悬空越界软链时拒绝改写锁文件
+        let bakURL = agentsDir.appendingPathComponent(".skill-lock.json.bak")
+        try FileManager.default.createSymbolicLink(atPath: bakURL.path, withDestinationPath: "/nonexistent/outside.json")
+        let entity2 = try createSkill(in: shared, id: "dangling-bak")
+        let report2 = try mutator.uninstallGlobally(canonicalPath: entity2.path, skillID: "dangling-bak", isReadOnly: false)
+        XCTAssertTrue(report2.summary.contains("软链") || report2.summary.contains("unsafe"))
+        let afterDangling = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: lockURL)) as? [String: Any])
+        XCTAssertNotNil((afterDangling["skills"] as? [String: Any])?["dangling-bak"])
+    }
+
+    func testSameCanonicalSymlinkDoesNotFlagShadowConflict() throws {
+        let shared = tmpHome.appendingPathComponent(".agents/skills")
+        let claude = tmpHome.appendingPathComponent(".claude/skills")
+        let entity = try createSkill(in: shared, id: "qiaomu-download")
+        try FileManager.default.createDirectory(at: claude, withIntermediateDirectories: true)
+        let claudeLink = claude.appendingPathComponent("qiaomu-download")
+        try FileManager.default.createSymbolicLink(atPath: claudeLink.path, withDestinationPath: entity.path)
+
+        let snap = SkillScanner.scan(homeDir: tmpHome)
+        let record = try XCTUnwrap(snap.records.first { $0.skillID == "qiaomu-download" })
+        XCTAssertFalse(record.hasShadowConflict)
+        XCTAssertFalse(record.hasAnyIssue)
+        XCTAssertTrue(record.issueDetails.isEmpty)
+    }
+
+    func testRealIssuesPopulateIssueDetails() throws {
+        let globalAgents = tmpHome.appendingPathComponent(".agents/skills")
+        let projectAgents = tmpProject.appendingPathComponent(".agents/skills")
+        let gemini = tmpHome.appendingPathComponent(".gemini/config/skills")
+        let cmd = tmpHome.appendingPathComponent(".commandcode/skills")
+
+        let globalDeploy = try createSkill(in: globalAgents, id: "deploy")
+        _ = try createSkill(in: projectAgents, id: "deploy")
+        _ = try createSkill(in: globalAgents, id: "dup-skill")
+        _ = try createSkill(in: gemini, id: "dup-skill")
+        try FileManager.default.createDirectory(at: cmd, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            atPath: cmd.appendingPathComponent("ghost-skill").path,
+            withDestinationPath: globalAgents.appendingPathComponent("missing-skill").path
+        )
+
+        let snap = SkillScanner.scan(homeDir: tmpHome, projectDir: tmpProject)
+
+        let deployGlobal = try XCTUnwrap(snap.records.first {
+            $0.skillID == "deploy" && $0.canonicalPath == globalDeploy.resolvingSymlinksInPath().standardizedFileURL.path
+        })
+        XCTAssertTrue(deployGlobal.hasShadowConflict)
+        XCTAssertTrue(deployGlobal.hasAnyIssue)
+        XCTAssertFalse(deployGlobal.issueDetails.isEmpty)
+
+        let ghost = try XCTUnwrap(snap.records.first { $0.skillID == "ghost-skill" })
+        XCTAssertTrue(ghost.hasBrokenSymlink)
+        XCTAssertTrue(ghost.hasAnyIssue)
+        XCTAssertFalse(ghost.issueDetails.isEmpty)
+
+        let dup = try XCTUnwrap(snap.records.first { $0.skillID == "dup-skill" })
+        XCTAssertTrue(dup.isDuplicatePhysicalCopy)
+        XCTAssertTrue(dup.hasAnyIssue)
+        XCTAssertFalse(dup.issueDetails.isEmpty)
+    }
 }

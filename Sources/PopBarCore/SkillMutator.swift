@@ -118,13 +118,19 @@ public struct SkillMutator {
         )
     }
 
-    /// 全局卸载：将实体移入废纸篓，并自动清理全机 8 个 Agent 可写目录中指向它的软链接
-    public func uninstallGlobally(canonicalPath: String, isReadOnly: Bool) throws -> SkillMutationReport {
+    /// 全局卸载：将实体移入废纸篓，自动清理全机 8 个 Agent 可写目录中指向它的软链接，
+    /// 并在确认公共池内已无同名实体时同步移除 `~/.agents/.skill-lock.json` 中的对应记录
+    public func uninstallGlobally(
+        canonicalPath: String,
+        skillID: String? = nil,
+        isReadOnly: Bool
+    ) throws -> SkillMutationReport {
         if isReadOnly || isPathInsideProtectedDirectory(canonicalPath, followSymlink: true) {
             throw SkillMutationError.readOnlyTarget(canonicalPath)
         }
         let targetResolved = URL(fileURLWithPath: canonicalPath).resolvingSymlinksInPath().standardizedFileURL.path
         let pointingLinks = findSymlinksPointing(to: targetResolved)
+        let isGlobal = isInsideUserGlobalSkillsRoot(targetResolved)
 
         guard fileManager.fileExists(atPath: canonicalPath) else {
             throw SkillMutationError.sourceNotFound(canonicalPath)
@@ -140,9 +146,45 @@ public struct SkillMutator {
                 cleaned += 1
             }
         }
-        let summary = cleaned > 0
-            ? L10n.t("已移入废纸篓，并清理 \(cleaned) 条关联软链接", "Moved to Trash and cleaned \(cleaned) symlink(s)")
-            : L10n.t("已移入废纸篓", "Moved to Trash")
+
+        var lockResult: SkillLockCleanupResult = .notApplicable
+        if isGlobal {
+            let candidates = skillLockCandidateKeys(canonicalPath: canonicalPath, targetResolved: targetResolved, skillID: skillID)
+            let sharedDir = homeDir.appendingPathComponent(".agents/skills")
+            let resolvedSharedDir = sharedDir.resolvingSymlinksInPath().standardizedFileURL
+            let removableKeys = candidates.filter { key in
+                !sharedPoolEntryExists(key: key, in: sharedDir)
+                    && !sharedPoolEntryExists(key: key, in: resolvedSharedDir)
+            }
+            if !removableKeys.isEmpty {
+                lockResult = removeSkillLockEntriesIfPresent(keys: removableKeys)
+            }
+        }
+
+        var partsZH = ["已移入废纸篓"]
+        var partsEN = ["Moved to Trash"]
+        if cleaned > 0 {
+            partsZH.append("清理 \(cleaned) 条关联软链接")
+            partsEN.append("cleaned \(cleaned) symlink(s)")
+        }
+        switch lockResult {
+        case .removed(let lockPath):
+            affected.append(lockPath)
+            partsZH.append("同步清理 .skill-lock.json 记录")
+            partsEN.append("removed .skill-lock.json entry")
+        case .skippedCorrupt:
+            partsZH.append(".skill-lock.json 解析失败已跳过")
+            partsEN.append("skipped corrupt .skill-lock.json")
+        case .skippedUnsafeSymlink:
+            partsZH.append(".skill-lock.json 软链越界已跳过")
+            partsEN.append("skipped unsafe .skill-lock.json symlink")
+        case .skippedWriteFailed:
+            partsZH.append(".skill-lock.json 写入失败已跳过")
+            partsEN.append("failed to update .skill-lock.json")
+        case .notApplicable:
+            break
+        }
+        let summary = L10n.t(partsZH.joined(separator: "，"), partsEN.joined(separator: ", "))
         return SkillMutationReport(summary: summary, affectedPaths: affected)
     }
 
@@ -632,6 +674,111 @@ public struct SkillMutator {
         )
         try data.write(to: url, options: .atomic)
         return backup
+    }
+
+    private enum SkillLockCleanupResult {
+        case notApplicable
+        case removed(path: String)
+        case skippedCorrupt
+        case skippedUnsafeSymlink
+        case skippedWriteFailed
+    }
+
+    private func sharedPoolEntryExists(key: String, in dir: URL) -> Bool {
+        for name in [key, "\(key).disabled", "\(key).md"] {
+            let path = dir.appendingPathComponent(name).path
+            if fileManager.fileExists(atPath: path)
+                || (try? fileManager.destinationOfSymbolicLink(atPath: path)) != nil
+            {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func isInsideUserGlobalSkillsRoot(_ resolvedPath: String) -> Bool {
+        let relRoots = Set(SkillAgent.allCases.map(\.nativeGlobalSkillsRelativePath) + [".agents/skills"])
+        for rel in relRoots {
+            let rootURL = homeDir.appendingPathComponent(rel)
+            let stdRoot = rootURL.standardizedFileURL.path
+            let resRoot = rootURL.resolvingSymlinksInPath().standardizedFileURL.path
+            if resolvedPath.hasPrefix(stdRoot + "/") || resolvedPath.hasPrefix(resRoot + "/") {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func skillLockCandidateKeys(canonicalPath: String, targetResolved: String, skillID: String?) -> [String] {
+        var keys: [String] = []
+        for raw in [skillID, URL(fileURLWithPath: targetResolved).lastPathComponent, URL(fileURLWithPath: canonicalPath).lastPathComponent] {
+            if let k = raw, !k.isEmpty, !keys.contains(k), (try? validateSkillID(k)) != nil {
+                keys.append(k)
+            }
+        }
+        return keys
+    }
+
+    /// 校验候选文件若为软链接，其目标（含悬空软链）是否严格位于 `dirResolvedPrefix` 内
+    private func isSafeInsideDir(_ url: URL, dirResolvedPrefix: String) -> Bool {
+        guard let dest = try? fileManager.destinationOfSymbolicLink(atPath: url.path) else {
+            return true
+        }
+        let targetURL = URL(fileURLWithPath: dest, relativeTo: url.deletingLastPathComponent()).standardizedFileURL
+        // 若目标不存在（悬空软链），直接视作不安全
+        guard fileManager.fileExists(atPath: targetURL.path) else {
+            return false
+        }
+        let resolved = targetURL.resolvingSymlinksInPath().standardizedFileURL.path
+        return resolved.hasPrefix(dirResolvedPrefix)
+    }
+
+    private func removeSkillLockEntriesIfPresent(keys: [String]) -> SkillLockCleanupResult {
+        let agentsDir = homeDir.appendingPathComponent(".agents")
+        let agentsResolvedPrefix = agentsDir.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+        let lockURL = agentsDir.appendingPathComponent(".skill-lock.json")
+        guard fileManager.fileExists(atPath: lockURL.path)
+            || (try? fileManager.destinationOfSymbolicLink(atPath: lockURL.path)) != nil
+        else {
+            return .notApplicable
+        }
+        if !isSafeInsideDir(lockURL, dirResolvedPrefix: agentsResolvedPrefix) {
+            return .skippedUnsafeSymlink
+        }
+        // 目录内合法软链时写回真实目标，避免原子替换破坏软链本身
+        let targetLockURL = ((try? fileManager.destinationOfSymbolicLink(atPath: lockURL.path)) != nil)
+            ? lockURL.resolvingSymlinksInPath().standardizedFileURL
+            : lockURL
+        guard fileManager.fileExists(atPath: targetLockURL.path) else {
+            return .notApplicable
+        }
+        var json: [String: Any]
+        do {
+            json = try loadJSONDictSafely(at: targetLockURL)
+        } catch {
+            return .skippedCorrupt
+        }
+        guard var skills = json["skills"] as? [String: Any] else {
+            return .notApplicable
+        }
+        var changed = false
+        for key in keys where skills.removeValue(forKey: key) != nil {
+            changed = true
+        }
+        guard changed else {
+            return .notApplicable
+        }
+        let backupURL = targetLockURL.deletingLastPathComponent().appendingPathComponent(targetLockURL.lastPathComponent + ".bak")
+        if !isSafeInsideDir(backupURL, dirResolvedPrefix: agentsResolvedPrefix) {
+            return .skippedUnsafeSymlink
+        }
+        json["skills"] = skills
+        do {
+            _ = try writeJSONWithBackup(json, to: targetLockURL)
+            return .removed(path: targetLockURL.path)
+        } catch {
+            return .skippedWriteFailed
+        }
     }
 
     private func backupIfExists(_ url: URL) throws -> String? {

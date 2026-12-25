@@ -148,7 +148,46 @@ public struct GlobalSkillRecord: Identifiable, Equatable, Sendable {
     public let isDuplicatePhysicalCopy: Bool
     public let hasBrokenSymlink: Bool
     public let hasShadowConflict: Bool
+    public let issueDetails: [String]
     public let skillMDPath: String?
+
+    public init(
+        id: String,
+        canonicalPath: String,
+        skillID: String,
+        name: String,
+        description: String,
+        isSharedPool: Bool,
+        isReadOnly: Bool,
+        disableModelInvocation: Bool,
+        occurrencesByAgent: [SkillAgent: [AgentSkillOccurrence]],
+        relationsByAgent: [SkillAgent: SkillAgentRelation],
+        isDuplicatePhysicalCopy: Bool,
+        hasBrokenSymlink: Bool,
+        hasShadowConflict: Bool,
+        issueDetails: [String] = [],
+        skillMDPath: String?
+    ) {
+        self.id = id
+        self.canonicalPath = canonicalPath
+        self.skillID = skillID
+        self.name = name
+        self.description = description
+        self.isSharedPool = isSharedPool
+        self.isReadOnly = isReadOnly
+        self.disableModelInvocation = disableModelInvocation
+        self.occurrencesByAgent = occurrencesByAgent
+        self.relationsByAgent = relationsByAgent
+        self.isDuplicatePhysicalCopy = isDuplicatePhysicalCopy
+        self.hasBrokenSymlink = hasBrokenSymlink
+        self.hasShadowConflict = hasShadowConflict
+        self.issueDetails = issueDetails
+        self.skillMDPath = skillMDPath
+    }
+
+    public var hasAnyIssue: Bool {
+        hasBrokenSymlink || isDuplicatePhysicalCopy || hasShadowConflict
+    }
 
     /// 返回该 Skill 在指定 Agent 下的精确关联关系
     public func relation(for agent: SkillAgent) -> SkillAgentRelation {
@@ -345,6 +384,14 @@ public enum SkillScanner {
             physicalPathsBySkillID[occ.skillID, default: []].insert(occ.canonicalPath)
         }
 
+        let homeStd = homeDir.standardizedFileURL.path
+        let homeRes = homeDir.resolvingSymlinksInPath().standardizedFileURL.path
+        let shortenPath: (String) -> String = { p in
+            if p.hasPrefix(homeStd + "/") { return "~" + String(p.dropFirst(homeStd.count)) }
+            if p.hasPrefix(homeRes + "/") { return "~" + String(p.dropFirst(homeRes.count)) }
+            return p
+        }
+
         let records: [GlobalSkillRecord] = grouped.compactMap { key, occs in
             guard let rep = occs.first(where: { $0.status == .active }) ?? occs.first else { return nil }
             var byAgent: [SkillAgent: [AgentSkillOccurrence]] = [:]
@@ -355,10 +402,46 @@ public enum SkillScanner {
             for agent in SkillAgent.allCases {
                 relationsByAgent[agent] = Self.computeRelation(for: byAgent[agent] ?? [])
             }
-            let hasBroken = occs.contains(where: { $0.status == .brokenSymlink })
-            let hasShadow = occs.contains(where: { $0.status == .shadowed })
-            let dupCount = physicalPathsBySkillID[rep.skillID]?.count ?? 0
+            let brokenOccs = occs.filter { $0.status == .brokenSymlink }
+            let hasBroken = !brokenOccs.isEmpty
+            let realShadowOccs = occs.filter(Self.isRealShadowConflict)
+            let hasShadow = !realShadowOccs.isEmpty
+            let dupPaths = physicalPathsBySkillID[rep.skillID] ?? []
+            let dupCount = dupPaths.count
             let isDup = !hasBroken && !rep.isReadOnly && !rep.category.isProjectScoped && dupCount > 1
+
+            var issueDetails: [String] = []
+            if hasBroken {
+                let agentList = Array(Set(brokenOccs.map(\.agent))).sorted { $0.rawValue < $1.rawValue }
+                let agentsZH = agentList.map(\.shortName).joined(separator: "、")
+                let agentsEN = agentList.map(\.shortName).joined(separator: ", ")
+                let targets = Array(Set(brokenOccs.compactMap(\.symlinkTarget).map(shortenPath))).sorted().joined(separator: "、")
+                issueDetails.append(L10n.t(
+                    "悬空软链：\(agentsZH) 中的软链接指向不存在的目标（\(targets)）",
+                    "Broken symlink in \(agentsEN): missing target (\(targets))"
+                ))
+            }
+            if isDup {
+                let others = dupPaths.filter { $0 != rep.canonicalPath }.sorted().map(shortenPath)
+                let othersZH = others.joined(separator: "、")
+                let othersEN = others.joined(separator: ", ")
+                issueDetails.append(L10n.t(
+                    "重复物理副本：存在 \(dupCount) 份独立目录，另见 \(othersZH)",
+                    "Duplicate physical copies (\(dupCount)): also at \(othersEN)"
+                ))
+            }
+            if hasShadow {
+                let agentList = Array(Set(realShadowOccs.map(\.agent))).sorted { $0.rawValue < $1.rawValue }
+                let agentsZH = agentList.map(\.shortName).joined(separator: "、")
+                let agentsEN = agentList.map(\.shortName).joined(separator: ", ")
+                let winners = Array(Set(realShadowOccs.compactMap(\.shadowedByPath).map(shortenPath))).sorted()
+                let winnersZH = winners.joined(separator: "、")
+                let winnersEN = winners.joined(separator: ", ")
+                issueDetails.append(L10n.t(
+                    "重名覆盖：在 \(agentsZH) 中被更高优先级同名 Skill 覆盖（\(winnersZH)）",
+                    "Name shadowing in \(agentsEN): overridden by \(winnersEN)"
+                ))
+            }
 
             return GlobalSkillRecord(
                 id: key,
@@ -374,6 +457,7 @@ public enum SkillScanner {
                 isDuplicatePhysicalCopy: isDup,
                 hasBrokenSymlink: hasBroken,
                 hasShadowConflict: hasShadow,
+                issueDetails: issueDetails,
                 skillMDPath: hasBroken ? nil : rep.skillMDPath
             )
         }
@@ -637,6 +721,12 @@ public enum SkillScanner {
             ?? L10n.t("已被配置文件屏蔽", "Disabled by config")
     }
 
+    private static func isRealShadowConflict(_ occ: AgentSkillOccurrence) -> Bool {
+        guard occ.status == .shadowed, let winnerPath = occ.shadowedByPath else { return false }
+        let winnerResolved = URL(fileURLWithPath: winnerPath).resolvingSymlinksInPath().standardizedFileURL.path
+        return winnerResolved != occ.canonicalPath
+    }
+
     // MARK: - 体检问题聚合
 
     private static func buildHealthIssues(
@@ -681,11 +771,7 @@ public enum SkillScanner {
         }
 
         // 3. 重名覆盖冲突（排除同一 canonical 路径的重复挂载）
-        let realShadows = allOccurrences.filter { occ in
-            guard occ.status == .shadowed, let winnerPath = occ.shadowedByPath else { return false }
-            let winnerResolved = URL(fileURLWithPath: winnerPath).resolvingSymlinksInPath().standardizedFileURL.path
-            return winnerResolved != occ.canonicalPath
-        }
+        let realShadows = allOccurrences.filter(Self.isRealShadowConflict)
         var shadowByID: [String: [AgentSkillOccurrence]] = [:]
         for occ in realShadows {
             shadowByID[occ.skillID, default: []].append(occ)

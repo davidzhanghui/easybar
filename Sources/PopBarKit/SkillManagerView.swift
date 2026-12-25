@@ -560,6 +560,9 @@ private struct GlobalSkillRow: View {
                             if record.isDuplicatePhysicalCopy {
                                 DSChip(L10n.t("重复副本", "Duplicate"), tone: .warning)
                             }
+                            if record.hasShadowConflict {
+                                DSChip(L10n.t("重名覆盖", "Shadowed"), tone: .warning)
+                            }
                             if record.disableModelInvocation {
                                 DSChip(L10n.t("仅手动", "Manual only"), tone: .neutral)
                             }
@@ -599,6 +602,37 @@ private struct GlobalSkillRow: View {
 
     private var expandedDetailView: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if !record.issueDetails.isEmpty {
+                let tint = record.hasBrokenSymlink ? DS.danger : DS.warning
+                let fill = record.hasBrokenSymlink ? DS.dangerSoft : DS.warningSoft
+                HStack(alignment: .top, spacing: 8) {
+                    Icon("alert-triangle", size: 14, color: tint)
+                        .padding(.top, 1)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(L10n.t("异常原因", "Issue Details"))
+                            .font(DS.font(12, .semibold))
+                            .foregroundStyle(tint)
+                        ForEach(Array(record.issueDetails.enumerated()), id: \.offset) { _, reason in
+                            Text(reason)
+                                .font(DS.small)
+                                .foregroundStyle(DS.text)
+                                .textSelection(.enabled)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(fill)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(tint.opacity(0.28), lineWidth: 1)
+                        )
+                )
+            }
+
             // 第一层：正文路径 + 快捷工具栏
             HStack(spacing: 8) {
                 HStack(spacing: 6) {
