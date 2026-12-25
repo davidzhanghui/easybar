@@ -279,6 +279,7 @@ struct TodoView: View {
         return TodoRow(
             item: item,
             editing: $editing,
+            isEditing: editing == item.id,
             isExpanded: expanded.contains(item.id),
             isTruncated: truncated,
             onToggleExpand: { toggleExpand(item.id) },
@@ -286,6 +287,7 @@ struct TodoView: View {
             onRename: { store.rename(item.id, to: $0) },
             onDelete: { handleDelete(item) }
         )
+        .equatable()
     }
 
     // MARK: - 「已完成」跨天历史视图
@@ -337,6 +339,7 @@ struct TodoView: View {
                                         }
                                     }
                                 )
+                                .equatable()
                             }
                         } header: {
                             daySectionHeader(group.day, count: group.items.count)
@@ -423,6 +426,7 @@ struct TodoView: View {
                                         store.purgeDeleted(item, day: group.day)
                                     }
                                 )
+                                .equatable()
                             }
                         } header: {
                             daySectionHeader(group.day, count: group.items.count)
@@ -772,9 +776,10 @@ private struct ExpandableTodoText: View, Equatable {
     }
 }
 
-private struct TodoRow: View {
+private struct TodoRow: View, Equatable {
     let item: TodoItem
     @Binding var editing: UUID?
+    let isEditing: Bool
     let isExpanded: Bool
     let isTruncated: Bool
     let onToggleExpand: () -> Void
@@ -784,6 +789,13 @@ private struct TodoRow: View {
     @State private var text = ""
     @State private var hover = false
     @FocusState private var editFocused: Bool
+
+    static func == (lhs: TodoRow, rhs: TodoRow) -> Bool {
+        lhs.item == rhs.item
+            && lhs.isEditing == rhs.isEditing
+            && lhs.isExpanded == rhs.isExpanded
+            && lhs.isTruncated == rhs.isTruncated
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 9) {
@@ -795,7 +807,7 @@ private struct TodoRow: View {
             }
             .buttonStyle(.plain)
 
-            if editing == item.id {
+            if isEditing {
                 TextField("", text: $text)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
@@ -864,7 +876,7 @@ private struct TodoRow: View {
     }
 }
 
-private struct DoneHistoryRow: View {
+private struct DoneHistoryRow: View, Equatable {
     let item: TodoItem
     let isExpanded: Bool
     let isTruncated: Bool
@@ -872,6 +884,12 @@ private struct DoneHistoryRow: View {
     let onReopen: () -> Void
     let onDelete: () -> Void
     @State private var hover = false
+
+    static func == (lhs: DoneHistoryRow, rhs: DoneHistoryRow) -> Bool {
+        lhs.item == rhs.item
+            && lhs.isExpanded == rhs.isExpanded
+            && lhs.isTruncated == rhs.isTruncated
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 9) {
@@ -942,7 +960,7 @@ private struct DoneHistoryRow: View {
     }
 }
 
-private struct DeletedHistoryRow: View {
+private struct DeletedHistoryRow: View, Equatable {
     let item: TodoItem
     let isExpanded: Bool
     let isTruncated: Bool
@@ -950,6 +968,12 @@ private struct DeletedHistoryRow: View {
     let onRestore: () -> Void
     let onPurge: () -> Void
     @State private var hover = false
+
+    static func == (lhs: DeletedHistoryRow, rhs: DeletedHistoryRow) -> Bool {
+        lhs.item == rhs.item
+            && lhs.isExpanded == rhs.isExpanded
+            && lhs.isTruncated == rhs.isTruncated
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 9) {
