@@ -59,11 +59,22 @@ show_status() {
     fi
 
     echo ""
-    echo "=== 外部增量缓存 ==="
+    echo "=== 临时构建缓存与残留产物 ==="
     if [ -d "$CACHE_DIR" ]; then
         du -sh "$CACHE_DIR"
     else
-        echo "未创建（$CACHE_DIR）"
+        echo "无缓存残留（发版结束后自动清理：${CACHE_DIR}）"
+    fi
+    local work_repo="$RUNNER_DIR/_work/easybar/easybar"
+    local has_leftover=0
+    for d in build build.noindex .build; do
+        if [ -e "$work_repo/$d" ]; then
+            du -sh "$work_repo/$d"
+            has_leftover=1
+        fi
+    done
+    if [ "$has_leftover" -eq 0 ]; then
+        echo "工作区无构建产物残留"
     fi
 
     echo ""
@@ -116,8 +127,8 @@ EasyBar 本机按需发版 Runner 管理脚本
   $(basename "$0") start        前台持续运行（按 Ctrl+C 停止）
   $(basename "$0") bg           后台启动（日志：${LOG_FILE}）
   $(basename "$0") stop         停止正在运行的本机 Runner 进程
-  $(basename "$0") status       查看本机进程、缓存占用与 GitHub 远端在线状态
-  $(basename "$0") clean-cache  清理外部 SwiftPM 增量缓存（${CACHE_DIR}）
+  $(basename "$0") status       查看本机进程、残留产物与 GitHub 远端在线状态
+  $(basename "$0") clean-cache  手工清理外部缓存与 Runner 工作区构建产物（兜底用）
   $(basename "$0") help         显示本帮助
 
 可选环境变量：
@@ -177,11 +188,22 @@ case "$cmd" in
         show_status
         ;;
     clean-cache)
+        cleaned=0
         if [ -d "$CACHE_DIR" ]; then
             rm -rf "$CACHE_DIR"
-            echo "已清理缓存：$CACHE_DIR"
-        else
-            echo "缓存目录不存在，无需清理：$CACHE_DIR"
+            echo "已清理缓存：${CACHE_DIR}"
+            cleaned=1
+        fi
+        work_repo="$RUNNER_DIR/_work/easybar/easybar"
+        for d in build build.noindex .build; do
+            if [ -e "$work_repo/$d" ]; then
+                rm -rf "$work_repo/$d"
+                echo "已清理构建产物：${work_repo}/${d}"
+                cleaned=1
+            fi
+        done
+        if [ "$cleaned" -eq 0 ]; then
+            echo "没有需要清理的缓存或构建产物。"
         fi
         ;;
     help|-h|--help)

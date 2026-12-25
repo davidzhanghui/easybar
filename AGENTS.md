@@ -44,8 +44,9 @@
 
 ## 发版规范
 
-1. **按需私有 Runner 与云端兜底**：[.github/workflows/release.yml](.github/workflows/release.yml) 默认路由到本机按需启动的私有 Runner（标签 `easybar-release`），通过单机 Apple Silicon 交叉编译 `arm64` + `x86_64` 并复用外部增量缓存，仅创建 Draft Release（`RELEASE_SIGNING_KEY` 仍保留在 `ubuntu-latest`）。
+1. **按需私有 Runner 与云端兜底**：[.github/workflows/release.yml](.github/workflows/release.yml) 默认路由到本机按需启动的私有 Runner（标签 `easybar-release`），通过单机 Apple Silicon 交叉编译 `arm64` + `x86_64` 并仅创建 Draft Release（`RELEASE_SIGNING_KEY` 仍保留在 `ubuntu-latest`）。
    - 发版前在本机执行 `make release-runner`（执行完 1 个 Job 自动退出，不常驻后台），再推送 `v*` tag；可通过 `make release-runner-status` 查看状态、`make release-runner-stop` 手动停止。
+   - 每次发版上传完产物后（无论成功或失败），自动删除本机工作区内的 `build/`、`build.noindex/`、`.build` 与全部临时编译缓存（`$RUNNER_TEMP/easybar-swift-build` 与 `$HOME/.cache/easybar-release-build`），发版后不残留额外构建产物。
    - 外出不在本机前时，可在 GitHub Actions 手动触发 `workflow_dispatch`，将 `runner` 选为 `github-hosted` 切回云端 `macos-15` 兜底。
    - `ci.yml` 保持纯云端 `macos-15`，禁止将普通 PR 或分支推送路由到私有 Runner。
 2. **发版说明由 Agent 总结撰写（无固定模板）**：

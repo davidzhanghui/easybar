@@ -15,7 +15,7 @@
 ## 决策（Decision）
 
 1. **本机按需启动私有 Runner**：在维护者 Apple Silicon Mac 的 `~/.github-runners/easybar` 安装官方 `actions-runner`，注册为仓库级 Runner（标签 `self-hosted`, `macOS`, `ARM64`, `easybar-release`），**不安装常驻系统服务**，通过 `./scripts/release-runner.sh`（或 `make release-runner`）按需启动，执行完 1 个 Job 自动退出。
-2. **单机双架构交叉编译 + 外部持久化增量缓存**：只在 1 台 ARM64 Runner 上执行 1 次 `swift test` 与静态检查，随后顺序构建并签名 `arm64` 与 `x86_64` 两个架构的 `.dmg` 与 `.app.zip`；通过 `SWIFT_SCRATCH_PATH`（`--scratch-path`）将编译缓存持久化在仓库外的 `$HOME/.cache/easybar-release-build/<swift-version-hash>`，避免 checkout 清理导致全量重编。
+2. **单机双架构交叉编译 + 发版后全量清理**：只在 1 台 ARM64 Runner 上执行 1 次 `swift test` 与静态检查，随后顺序构建并签名 `arm64` 与 `x86_64` 两个架构的 `.dmg` 与 `.app.zip`；构建期通过 `SWIFT_SCRATCH_PATH` 指向 `$RUNNER_TEMP/easybar-swift-build` 在单次 Job 内复用中间产物，上传 artifact 后在 `if: always()` 清理步骤中自动删除 `build/`、`build.noindex/`、`.build`、`$SWIFT_SCRATCH_PATH` 以及旧版 `$HOME/.cache/easybar-release-build`，确保发版后本机项目外零额外构建产物残留。
 3. **安全隔离边界**：
    - `.github/workflows/ci.yml` 继续仅使用 GitHub 托管的 `macos-15`，严禁公开仓库的 PR 或普通分支推送接触私有 Runner。
    - `release.yml` 仅允许 `push: tags: ['v*']` 和 `workflow_dispatch`，并限定 `github.repository == 'davidzhanghui/easybar'`。
@@ -31,12 +31,11 @@
 
 ## 后果与风险（Consequences）
 
-- **收益**：消除 macOS 公共池排队与慢速 Intel Runner；复用本机增量编译缓存，预计单次发版从 22 ~ 32 分钟大幅缩短至约 1 ~ 3 分钟。
-- **代价 / 权衡**：发版推送 tag 前需在本机运行一次 `make release-runner`（或使用 `workflow_dispatch` 选择 `github-hosted`）。
+- **收益**：消除 macOS 公共池排队与慢速 Intel Runner；单次发版冷编译约 4 分钟（相比原 22 ~ 32 分钟提速 5 ~ 7 倍），且发版后自动清空所有构建产物与编译缓存，不长期占用磁盘空间。
+- **代价 / 权衡**：发版推送 tag 前需在本机运行一次 `make release-runner`（或使用 `workflow_dispatch` 选择 `github-hosted`）；因每次发版后清空缓存，下次发版均为干净冷编译（约 4 分钟）。
 - **需要持续关注的风险**：
   - 公开仓库需始终保证只有受信任的发版触发器能路由到 `easybar-release` 标签；
-  - Swift/Xcode 大版本升级后，旧的 `$HOME/.cache/easybar-release-build/<hash>` 目录不会自动删除，可按需运行 `./scripts/release-runner.sh clean-cache`；
-  - 若某次构建中途被强杀，临时钥匙串可能未执行清理，需确认本机 `security list-keychains -d user` 正常。
+  - 若某次构建中途被强杀，临时钥匙串或构建产物可能未执行清理，可用 `./scripts/release-runner.sh clean-cache` 兜底清理并确认 `security list-keychains -d user` 正常。
 
 ## 验证方式（Verification）
 

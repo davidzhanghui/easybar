@@ -34,10 +34,12 @@ jobs:
           echo "swift_key=$SWIFT_KEY" >> "$GITHUB_OUTPUT"
           echo "Detected Swift cache key: $SWIFT_KEY"
           if [ "${RUNNER_ENVIRONMENT:-}" = "self-hosted" ]; then
-            SCRATCH="$HOME/.cache/easybar-release-build/$SWIFT_KEY"
+            # 仅在本次 Job 内复用 SwiftPM 缓存（Test -> arm64/x86_64），结束后由清理步骤全部删除
+            SCRATCH="$RUNNER_TEMP/easybar-swift-build"
+            rm -rf "$SCRATCH"
             mkdir -p "$SCRATCH"
             echo "SWIFT_SCRATCH_PATH=$SCRATCH" >> "$GITHUB_ENV"
-            echo "Using persistent local scratch path: $SCRATCH"
+            echo "Using ephemeral local scratch path: $SCRATCH"
           fi
 
       - name: Restore SwiftPM cache (github-hosted)
@@ -151,6 +153,16 @@ jobs:
           path: |
             build/*.dmg
             build/*.app.zip
+
+      - name: Clean up local build artifacts (self-hosted)
+        if: always() && runner.environment == 'self-hosted'
+        run: |
+          rm -rf build build.noindex .build
+          if [ -n "${SWIFT_SCRATCH_PATH:-}" ]; then
+            rm -rf "$SWIFT_SCRATCH_PATH"
+          fi
+          rm -rf "$HOME/.cache/easybar-release-build"
+          echo "Cleaned all local build artifacts and scratch cache."
 
   # 签名私钥 RELEASE_SIGNING_KEY 始终留在 ubuntu-latest，永不落本机磁盘
   release:
