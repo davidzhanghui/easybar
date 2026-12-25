@@ -219,4 +219,13 @@ final class SystemMonitorTests: XCTestCase {
         XCTAssertEqual(snap.diskBytesWritten, UInt64(9e18))
         XCTAssertEqual(snap.diskBytesRead, 0)
     }
+
+    func testBatteryTileLayoutHealthRingThreshold() {
+        XCTAssertEqual(BatteryTileLayout.healthRingMinWidth, 180)
+        XCTAssertFalse(BatteryTileLayout.showsHealthRing(tileWidth: 0))
+        XCTAssertFalse(BatteryTileLayout.showsHealthRing(tileWidth: 150))
+        XCTAssertFalse(BatteryTileLayout.showsHealthRing(tileWidth: 179))
+        XCTAssertTrue(BatteryTileLayout.showsHealthRing(tileWidth: 180))
+        XCTAssertTrue(BatteryTileLayout.showsHealthRing(tileWidth: 245))
+    }
 }

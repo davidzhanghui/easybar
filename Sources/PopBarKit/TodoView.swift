@@ -37,7 +37,7 @@ struct TodoView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
-            PomodoroCardView(pomo: pomo)
+            PomodoroCardView(pomo: pomo, isCompact: PomodoroCardLayout.isCompact(width: listWidth))
             tabBar
             tabBody
         }
@@ -562,21 +562,30 @@ struct TodoView: View {
 
 // MARK: - 独立番茄钟卡片（隔离每秒 tick，不触发下方待办列表重绘）
 
+enum PomodoroCardLayout {
+    static let compactBreakpoint: CGFloat = 460
+    static func isCompact(width: CGFloat) -> Bool {
+        width < compactBreakpoint
+    }
+}
+
 private struct PomodoroCardView: View {
     @ObservedObject var pomo: Pomodoro
+    let isCompact: Bool
 
     var body: some View {
         HStack(spacing: 14) {
             timerDial
-            ViewThatFits(in: .horizontal) {
+            if isCompact {
+                VStack(alignment: .leading, spacing: 8) {
+                    timerStatus
+                    timerControls
+                }
+            } else {
                 HStack(spacing: 16) {
                     timerStatus.fixedSize()
                     Spacer(minLength: 8)
                     timerControls.fixedSize()
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    timerStatus
-                    timerControls
                 }
             }
         }

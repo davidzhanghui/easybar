@@ -93,9 +93,17 @@ final class MaintenanceViewModel: ObservableObject {
     }
 }
 
+enum MaintenanceCardLayout {
+    static let stackHeaderBreakpoint: CGFloat = 560
+    static func shouldStackHeader(containerWidth: CGFloat) -> Bool {
+        containerWidth > 0 && containerWidth < stackHeaderBreakpoint
+    }
+}
+
 /// Deck「维护」页内容：只提供确有效果的维护操作；需要管理员权限的任务会弹出系统密码框。
 struct MaintenanceView: View {
     @ObservedObject var vm: MaintenanceViewModel
+    @State private var stackHeader = false
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -104,6 +112,9 @@ struct MaintenanceView: View {
                 rationaleCard
             }
         }
+        .onGeometryChange(for: Bool.self) {
+            MaintenanceCardLayout.shouldStackHeader(containerWidth: floor($0.size.width))
+        } action: { stackHeader = $0 }
         .confirmationDialog(vm.confirming?.title ?? "",
                             isPresented: Binding(get: { vm.confirming != nil }, set: { if !$0 { vm.confirming = nil } }),
                             titleVisibility: .visible, presenting: vm.confirming) { task in
@@ -140,12 +151,13 @@ struct MaintenanceView: View {
                 .padding(.top, 1)
 
             VStack(alignment: .leading, spacing: 4) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) {
+                if stackHeader {
+                    VStack(alignment: .leading, spacing: 4) {
                         titleRow(task)
                         statusBadge(for: task)
                     }
-                    VStack(alignment: .leading, spacing: 4) {
+                } else {
+                    HStack(spacing: 6) {
                         titleRow(task)
                         statusBadge(for: task)
                     }

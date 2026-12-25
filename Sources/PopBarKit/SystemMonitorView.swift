@@ -276,8 +276,16 @@ private struct MemoryTile: View {
     }
 }
 
+enum BatteryTileLayout {
+    static let healthRingMinWidth: CGFloat = 180
+    static func showsHealthRing(tileWidth: CGFloat) -> Bool {
+        tileWidth >= healthRingMinWidth
+    }
+}
+
 private struct BatteryTile: View {
     let s: StatusSnapshot
+    @State private var showHealthRing = false
 
     var body: some View {
         HUDTile(title: L10n.t("电池", "Battery"), accent: SysTheme.battery, help: s.hasBattery ? tip : nil) {
@@ -291,9 +299,8 @@ private struct BatteryTile: View {
                         .font(.system(size: 11))
                         .foregroundStyle(SysTheme.secondary)
                     Spacer(minLength: 0)
-                    ViewThatFits(in: .horizontal) {
+                    if showHealthRing {
                         BatteryRing(percent: s.batteryHealth).fixedSize()
-                        Color.clear.frame(width: 0, height: 0)
                     }
                 }
                 Text(L10n.t("健康 \(pct(s.batteryHealth)) · \(s.batteryCycles) 循环",
@@ -324,6 +331,9 @@ private struct BatteryTile: View {
                 }
             }
         }
+        .onGeometryChange(for: Bool.self) {
+            BatteryTileLayout.showsHealthRing(tileWidth: floor($0.size.width))
+        } action: { showHealthRing = $0 }
     }
 
     /// 第三行:充放电功率与剩余时间;拿不到时退回 CPU 最高进程

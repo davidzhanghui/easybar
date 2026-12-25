@@ -289,4 +289,13 @@ final class TodoTests: XCTestCase {
         XCTAssertTrue(TodoMarkdown.dayDisplayTitle("2026-12-24", today: "2026-12-24", isEnglish: true).hasPrefix("Today"))
         XCTAssertTrue(TodoMarkdown.dayDisplayTitle("2026-12-23", today: "2026-12-24", isEnglish: true).hasPrefix("Yesterday"))
     }
+
+    func testPomodoroCardLayoutBreakpoint() {
+        XCTAssertEqual(PomodoroCardLayout.compactBreakpoint, 460)
+        XCTAssertTrue(PomodoroCardLayout.isCompact(width: 0))
+        XCTAssertTrue(PomodoroCardLayout.isCompact(width: 332))
+        XCTAssertTrue(PomodoroCardLayout.isCompact(width: 459))
+        XCTAssertFalse(PomodoroCardLayout.isCompact(width: 460))
+        XCTAssertFalse(PomodoroCardLayout.isCompact(width: 700))
+    }
 }

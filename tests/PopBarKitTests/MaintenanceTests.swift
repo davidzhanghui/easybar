@@ -419,4 +419,13 @@ final class MaintenanceTests: XCTestCase {
             XCTFail("ViewModel 超时应记录 .unknown 状态")
         }
     }
+
+    func testMaintenanceCardLayoutBreakpoint() {
+        XCTAssertEqual(MaintenanceCardLayout.stackHeaderBreakpoint, 560)
+        XCTAssertFalse(MaintenanceCardLayout.shouldStackHeader(containerWidth: 0))
+        XCTAssertTrue(MaintenanceCardLayout.shouldStackHeader(containerWidth: 460))
+        XCTAssertTrue(MaintenanceCardLayout.shouldStackHeader(containerWidth: 559))
+        XCTAssertFalse(MaintenanceCardLayout.shouldStackHeader(containerWidth: 560))
+        XCTAssertFalse(MaintenanceCardLayout.shouldStackHeader(containerWidth: 700))
+    }
 }
