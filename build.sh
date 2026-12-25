@@ -6,6 +6,11 @@
 #   ./build.sh --debug    # debug 构建（不打 dmg），供 restart.sh 开发用
 #   ARCH=x86_64 ./build.sh     # 为 Intel Mac 交叉编译（默认取本机架构）
 #   ARCH=universal ./build.sh  # arm64 + x86_64 通用包
+#
+# 可选环境变量（用于 CI / 私有 Runner 增量构建与连续多架构打包）：
+#   SWIFT_SCRATCH_PATH=... # 指定 SwiftPM 缓存目录（--scratch-path），启用后自动保留缓存
+#   KEEP_BUILD_CACHE=1     # release 构建完成后保留 .build 缓存
+#   CLEAN_BUILD_DIR=0      # 打包前不清空 build/ 目录（避免覆盖上一架构产物）
 set -e
 cd "$(dirname "$0")"
 
@@ -23,6 +28,9 @@ done
 # debug 构建是 restart.sh 的开发循环，保留缓存才能增量编译。
 clean_build_cache() {
     [ "$CONFIG" = release ] || return 0
+    if [ "${KEEP_BUILD_CACHE:-0}" = "1" ] || [ -n "${SWIFT_SCRATCH_PATH:-}" ]; then
+        return 0
+    fi
     rm -rf .build
     echo "Cleaned .build"
 }
@@ -35,9 +43,15 @@ case "$arch" in
     *) echo "不支持的 ARCH:$arch(可用:arm64 / x86_64 / universal)" >&2; exit 2 ;;
 esac
 
+SCRATCH_ARGS=()
+if [ -n "${SWIFT_SCRATCH_PATH:-}" ]; then
+    mkdir -p "$SWIFT_SCRATCH_PATH"
+    SCRATCH_ARGS=(--scratch-path "$SWIFT_SCRATCH_PATH")
+fi
+
 mkdir -p build build.noindex
-swift build -c "$CONFIG" "${ARCH_FLAGS[@]}" --product PopBar
-BIN=$(swift build -c "$CONFIG" "${ARCH_FLAGS[@]}" --show-bin-path)/PopBar
+swift build -c "$CONFIG" "${ARCH_FLAGS[@]}" "${SCRATCH_ARGS[@]}" --product PopBar
+BIN=$(swift build -c "$CONFIG" "${ARCH_FLAGS[@]}" "${SCRATCH_ARGS[@]}" --show-bin-path)/PopBar
 
 # 先删后增:避免改名/删除的资源在包里留下幽灵文件
 rm -rf "$APP"
@@ -79,10 +93,14 @@ if [ "$DMG" = 0 ]; then
     exit 0
 fi
 
-# 每次打包前清空产物目录,build/ 里只留下本次 dmg
-rm -rf build && mkdir -p build
+# 默认每次打包前清空产物目录；连续打多架构包时可传 CLEAN_BUILD_DIR=0 保留上一架构产物
+if [ "${CLEAN_BUILD_DIR:-1}" = "1" ]; then
+    rm -rf build
+fi
+mkdir -p build
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")
 dmg="build/EasyBar-${version}-${arch}.dmg"
+rm -f "$dmg"
 stage=$(mktemp -d "$PWD/build.noindex/dmg-stage.XXXXXX")
 trap 'rm -rf "$stage"' EXIT   # 成功/失败都清理暂存目录
 ditto "$APP" "$stage/EasyBar.app"

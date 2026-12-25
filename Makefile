@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help static warnings test build-debug verify verify-full arch arch-update coverage install-hooks
+.PHONY: help static warnings test build-debug verify verify-full arch arch-update coverage install-hooks release-runner release-runner-start release-runner-status release-runner-stop
 
 help: ## 显示可用命令列表
 	@echo "EasyBar 统一验证与架构体检命令："
@@ -37,3 +37,15 @@ coverage: ## 运行带覆盖率的测试并生成覆盖率摘要报告
 
 install-hooks: ## 安装本地 pre-commit 轻量静态检查钩子
 	./scripts/install-hooks.sh
+
+release-runner: ## 按需启动本机发版 Runner（执行完 1 个 Job 后自动退出）
+	./scripts/release-runner.sh once
+
+release-runner-start: ## 前台持续启动本机发版 Runner（Ctrl+C 退出）
+	./scripts/release-runner.sh start
+
+release-runner-status: ## 查看本机 Runner 进程、缓存与 GitHub 在线状态
+	./scripts/release-runner.sh status
+
+release-runner-stop: ## 停止正在运行的本机发版 Runner
+	./scripts/release-runner.sh stop

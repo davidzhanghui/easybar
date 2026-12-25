@@ -44,7 +44,10 @@
 
 ## 发版规范
 
-1. **CI 只创建 Draft Release**：[.github/workflows/release.yml](.github/workflows/release.yml) 负责双架构测试、代码签名、打包并创建带 `--draft` 标记的 Release，不自动拼装固定说明或原始英文 commit 列表。
+1. **按需私有 Runner 与云端兜底**：[.github/workflows/release.yml](.github/workflows/release.yml) 默认路由到本机按需启动的私有 Runner（标签 `easybar-release`），通过单机 Apple Silicon 交叉编译 `arm64` + `x86_64` 并复用外部增量缓存，仅创建 Draft Release（`RELEASE_SIGNING_KEY` 仍保留在 `ubuntu-latest`）。
+   - 发版前在本机执行 `make release-runner`（执行完 1 个 Job 自动退出，不常驻后台），再推送 `v*` tag；可通过 `make release-runner-status` 查看状态、`make release-runner-stop` 手动停止。
+   - 外出不在本机前时，可在 GitHub Actions 手动触发 `workflow_dispatch`，将 `runner` 选为 `github-hosted` 切回云端 `macos-15` 兜底。
+   - `ci.yml` 保持纯云端 `macos-15`，禁止将普通 PR 或分支推送路由到私有 Runner。
 2. **发版说明由 Agent 总结撰写（无固定模板）**：
    - 禁止添加「下载 / 安装」等固定模板段落，禁止直接粘贴 GitHub 自动生成的原始 commit 列表。
    - 必须由 Agent 根据上一个 tag 至当前 tag 之间的所有 commit 信息，提炼并撰写**中英双语**变更说明（包含 `## 中文`、`## English` 以及 `**Full Changelog**` 对比链接）。

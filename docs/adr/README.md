@@ -18,6 +18,7 @@
 | [0001](0001-layered-targets-and-module-protocol.md) | 分层 SwiftPM Target 与 PopBarModule 协议隔离 | 已采纳 | `Package.swift`, `ModuleRegistry.swift`, `Modules.swift` |
 | [0002](0002-shell-isolation-and-window-activation.md) | Shell 唯一子进程入口与 LSUIElement 弹窗激活守卫 | 已采纳 | `Shell.swift`, `tests/run.sh`, `AppActivation.swift` |
 | [0003](0003-vibe-coding-verification-gates.md) | EasyBar 可验证门禁与活文档同步体系（试点） | 已采纳 | `Makefile`, `scripts/`, `AGENTS.md`, `.github/workflows/ci.yml` |
+| [0004](0004-self-hosted-release-runner-and-cross-compile.md) | 本机按需私有 Runner 与单机双架构交叉编译发版 | 已采纳 | `.github/workflows/release.yml`, `build.sh`, `scripts/release-runner.sh`, `Makefile` |
 
 ## 新建 ADR
 

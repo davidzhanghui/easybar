@@ -8,22 +8,55 @@ on:
       tag:
         description: 'Release tag (e.g. v1.0.1)'
         required: true
+      runner:
+        description: 'Build runner (use github-hosted when local Mac is offline)'
+        type: choice
+        default: 'self-hosted'
+        options:
+          - self-hosted
+          - github-hosted
+        required: false
 
 jobs:
-  # 分别在 Apple Silicon 与 Intel runner 上构建,各出一个架构的 dmg
+  # 单机 Apple Silicon 上跑 1 次测试与静态检查，再顺序交叉编译 arm64 + x86_64 两个架构
   build:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, macos-15-intel]
+    if: github.repository == 'davidzhanghui/easybar'
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner == 'github-hosted') && fromJSON('["macos-15"]') || fromJSON('["self-hosted", "macOS", "ARM64", "easybar-release"]') }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
 
-      # 打包前先跑一遍测试:逻辑测试 + 静态检查,任何一项失败都不出包
+      - name: Prepare build cache
+        id: cache_env
+        run: |
+          SWIFT_KEY=$(swift --version | shasum -a 256 | cut -c1-12)
+          echo "swift_key=$SWIFT_KEY" >> "$GITHUB_OUTPUT"
+          echo "Detected Swift cache key: $SWIFT_KEY"
+          if [ "${RUNNER_ENVIRONMENT:-}" = "self-hosted" ]; then
+            SCRATCH="$HOME/.cache/easybar-release-build/$SWIFT_KEY"
+            mkdir -p "$SCRATCH"
+            echo "SWIFT_SCRATCH_PATH=$SCRATCH" >> "$GITHUB_ENV"
+            echo "Using persistent local scratch path: $SCRATCH"
+          fi
+
+      - name: Restore SwiftPM cache (github-hosted)
+        if: runner.environment != 'self-hosted'
+        uses: actions/cache@v4
+        with:
+          path: .build
+          key: swiftpm-${{ runner.os }}-${{ steps.cache_env.outputs.swift_key }}-${{ hashFiles('Package.swift') }}-${{ github.sha }}
+          restore-keys: |
+            swiftpm-${{ runner.os }}-${{ steps.cache_env.outputs.swift_key }}-
+
+      # 打包前先跑一遍测试：逻辑测试 + 静态检查，任何一项失败都不出包
       - name: Test
         run: |
-          swift test
+          if [ -n "${SWIFT_SCRATCH_PATH:-}" ]; then
+            swift test --scratch-path "$SWIFT_SCRATCH_PATH"
+          else
+            swift test
+          fi
           tests/run.sh --static-only
 
       - name: Import code signing certificate
@@ -39,6 +72,9 @@ jobs:
           KEYCHAIN_PATH="$RUNNER_TEMP/easybar-signing.keychain-db"
           KEYCHAIN_PASS=$(openssl rand -hex 24)
 
+          # 先备份原用户钥匙串搜索列表，避免清理时污染本机日常开发钥匙串
+          security list-keychains -d user | awk -F'"' '/"/{print $2}' > "$RUNNER_TEMP/orig-keychains.txt"
+
           printf '%s' "$CODESIGN_CERT_P12_BASE64" | tr -d '[:space:]' | base64 -D > "$CERT_PATH"
           chmod 600 "$CERT_PATH"
 
@@ -48,11 +84,11 @@ jobs:
           security import "$CERT_PATH" -P "$CODESIGN_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH" >/dev/null
 
-          # 将临时钥匙串加入搜索列表，确保 codesign 能定位自签名证书
+          # 将临时钥匙串加入搜索列表首位，确保 codesign 能定位自签名证书
           KEYCHAINS=("$KEYCHAIN_PATH")
           while IFS= read -r kc; do
-            [ -n "$kc" ] && KEYCHAINS+=("$kc")
-          done < <(security list-keychains -d user | awk -F'"' '/"/{print $2}')
+            [ -n "$kc" ] && [ "$kc" != "$KEYCHAIN_PATH" ] && KEYCHAINS+=("$kc")
+          done < "$RUNNER_TEMP/orig-keychains.txt"
           security list-keychains -d user -s "${KEYCHAINS[@]}"
 
           # 自动提取证书 SHA-1 指纹（同时兼容固定自签名证书与未来的 Developer ID 证书）
@@ -67,33 +103,56 @@ jobs:
           echo "Imported signing identity: $IDENTITY_HASH"
           rm -f "$CERT_PATH"
 
-      - name: Build & package
+      - name: Build & package (arm64 + x86_64)
         env:
           REQUIRE_CODESIGN: "1"
         run: |
-          ./build.sh   # dmg 文件名自动带 uname -m 架构后缀
-          codesign -dv --verbose=2 build.noindex/EasyBar.app 2>&1
-          codesign -d -r - build.noindex/EasyBar.app 2>&1
-          VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build.noindex/EasyBar.app/Contents/Info.plist)
-          ARCH=$(uname -m)
-          ditto -c -k --keepParent build.noindex/EasyBar.app "build/EasyBar-${VERSION}-${ARCH}.app.zip"
+          rm -rf build && mkdir -p build
+          for TARGET_ARCH in arm64 x86_64; do
+            echo "::group::Build & package $TARGET_ARCH"
+            ARCH="$TARGET_ARCH" KEEP_BUILD_CACHE=1 CLEAN_BUILD_DIR=0 REQUIRE_CODESIGN=1 ./build.sh
+            file build.noindex/EasyBar.app/Contents/MacOS/PopBar | grep -q "$TARGET_ARCH"
+            codesign -dv --verbose=2 build.noindex/EasyBar.app 2>&1
+            codesign -d -r - build.noindex/EasyBar.app 2>&1
+            VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build.noindex/EasyBar.app/Contents/Info.plist)
+            ditto -c -k --keepParent build.noindex/EasyBar.app "build/EasyBar-${VERSION}-${TARGET_ARCH}.app.zip"
+            echo "::endgroup::"
+          done
+          DMG_COUNT=$(find build -maxdepth 1 -name '*.dmg' | wc -l | tr -d ' ')
+          ZIP_COUNT=$(find build -maxdepth 1 -name '*.app.zip' | wc -l | tr -d ' ')
+          if [ "$DMG_COUNT" -ne 2 ] || [ "$ZIP_COUNT" -ne 2 ]; then
+            echo "::error::Expected 2 .dmg and 2 .app.zip artifacts, got dmg=$DMG_COUNT zip=$ZIP_COUNT"
+            ls -lh build/
+            exit 1
+          fi
+          ls -lh build/
 
       - name: Clean up signing keychain
         if: always()
         run: |
-          rm -f "$RUNNER_TEMP/easybar-codesign.p12"
+          if [ -f "$RUNNER_TEMP/orig-keychains.txt" ]; then
+            ORIG_KEYCHAINS=()
+            while IFS= read -r kc; do
+              [ -n "$kc" ] && [ "$kc" != "${CODESIGN_KEYCHAIN:-}" ] && ORIG_KEYCHAINS+=("$kc")
+            done < "$RUNNER_TEMP/orig-keychains.txt"
+            if [ "${#ORIG_KEYCHAINS[@]}" -gt 0 ]; then
+              security list-keychains -d user -s "${ORIG_KEYCHAINS[@]}" || true
+            fi
+          fi
+          rm -f "$RUNNER_TEMP/easybar-codesign.p12" "$RUNNER_TEMP/orig-keychains.txt"
           if [ -n "${CODESIGN_KEYCHAIN:-}" ] && [ -f "$CODESIGN_KEYCHAIN" ]; then
             security delete-keychain "$CODESIGN_KEYCHAIN" || true
           fi
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
         with:
-          name: release-${{ matrix.os }}
+          name: release-artifacts
           path: |
             build/*.dmg
             build/*.app.zip
 
-  # 两个架构都成功后,把产物上传到 Draft Release，由发版者总结中英双语变更说明后再正式发布
+  # 签名私钥 RELEASE_SIGNING_KEY 始终留在 ubuntu-latest，永不落本机磁盘
   release:
     needs: build
     runs-on: ubuntu-latest
@@ -102,8 +161,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          name: release-artifacts
           path: dist
-          merge-multiple: true
 
       - name: Create draft release & upload signed artifacts
         env:
@@ -115,6 +174,10 @@ jobs:
             echo "::error::Missing RELEASE_SIGNING_KEY secret"
             exit 1
           fi
+          for ARCH in arm64 x86_64; do
+            ls dist/*-"${ARCH}".dmg >/dev/null
+            ls dist/*-"${ARCH}".app.zip >/dev/null
+          done
           (cd dist && sha256sum *.dmg *.app.zip > SHA256SUMS.txt)
           cat dist/SHA256SUMS.txt
           printf '%s\n' "$RELEASE_SIGNING_KEY" > /tmp/release-signing.pem
@@ -123,7 +186,7 @@ jobs:
           openssl pkey -in /tmp/release-signing.pem -pubout -out /tmp/release-signing.pub.pem
           openssl pkeyutl -verify -pubin -inkey /tmp/release-signing.pub.pem -rawin -in dist/SHA256SUMS.txt -sigfile dist/SHA256SUMS.txt.sig
           rm -f /tmp/release-signing.pem /tmp/release-signing.pub.pem
-          ls -l dist/
+          ls -lh dist/
           gh release create "$RELEASE_TAG" dist/*.dmg dist/*.app.zip dist/SHA256SUMS.txt dist/SHA256SUMS.txt.sig \
             -R "$GITHUB_REPOSITORY" \
             --draft \
