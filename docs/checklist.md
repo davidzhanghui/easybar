@@ -1,5 +1,8 @@
 # PopBar 3.0 验收清单
 
+> [!NOTE]
+> 本文档为 v3.0 历史重构验收存档。当前持续维护的行为验收契约（Given / When / Then）请见 [verification-scenarios.md](verification-scenarios.md)，架构全景与自动快照请见 [architecture.md](architecture.md) 与 [architecture-snapshot.md](architecture-snapshot.md)。
+
 > 对照 decklet/docs/popbar-refactor.md 的 P0–P4。
 > 「自动」= `./tests/run.sh`（swift test + 静态检查）覆盖；「手动」= 需要在真机上点一遍。
 > 截图统一放在 `docs/screenshots/`，命名 `<模块>-<状态>[-dark].png`，用 `swift run PopBarShot docs/screenshots` 重新生成。

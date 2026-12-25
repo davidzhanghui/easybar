@@ -294,10 +294,10 @@ enum SnapAnnotation {
 
     func resized(handle: SnapAnnotationHandle, to p: CGPoint, in bounds: CGRect, shift: Bool) -> SnapAnnotation {
         switch (self, handle) {
-        case let (.arrow(a, b, s), .arrowStart):
+        case let (.arrow(_, b, s), .arrowStart):
             let raw = shift ? SnapGeometry.snapAngle(from: b, to: p) : p
             return .arrow(Self.clampPoint(raw, to: bounds), b, s)
-        case let (.arrow(a, b, s), .arrowEnd):
+        case let (.arrow(a, _, s), .arrowEnd):
             let raw = shift ? SnapGeometry.snapAngle(from: a, to: p) : p
             return .arrow(a, Self.clampPoint(raw, to: bounds), s)
         case let (.rect(r, s), .rect(h)):

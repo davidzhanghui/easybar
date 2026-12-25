@@ -5,6 +5,41 @@
 1. 用中文回复。
 2. 不熟悉的功能别从零写，先去 GitHub 或互联网上搜开源项目，对比思路再动手。
 
+## 项目全景与活文档导航
+
+- **架构指南（面向 Java 背景维护者）**：[docs/architecture.md](docs/architecture.md)
+- **自动架构体检快照**：[docs/architecture-snapshot.md](docs/architecture-snapshot.md)（运行 `make arch-update` 自动刷新，禁止手工修改）
+- **核心行为验收场景（Given / When / Then）**：[docs/verification-scenarios.md](docs/verification-scenarios.md)
+- **架构决策记录（ADR）**：[docs/adr/README.md](docs/adr/README.md)
+
+## 架构红线与自动化门禁
+
+所有检查收口于 `Makefile`（零第三方依赖），提交前与 CI 自动执行：
+
+- **分层单向依赖**（`scripts/static_guard.py`）：
+  - `PopBarCore` 仅允许基础框架（严禁 `AppKit` / `Cocoa` / `SwiftUI` / `Carbon` / 上层 Target）。
+  - `PopBarDesign` 禁止依赖 `PopBarKit` / `PopBarPlatform` / `CMetrics` / `Carbon`。
+  - `PopBarPlatform` 禁止依赖 `SwiftUI` / `PopBarKit` / `PopBarDesign` / `CMetrics`。
+  - `PopBarApp` 禁止直接依赖 `CMetrics` / `PopBarPlatform` / `PopBarDesign`。
+- **子进程唯一入口**：`Sources/` 中除 `PopBarCore/Shell.swift` 外禁止直接创建 `Process()`。
+- **弹窗可见性**：`runModal()` / `makeKeyAndOrderFront(` 调用前 30 行内必须调用 `activateForUI()`（非激活面板须显式写 `// popbar:no-activate`）。
+- **文案与代码安全**：通过 `tests/check_punct.py`（中文全角标点）、禁止生产代码 `try!`、禁止硬编码 `/Users/<name>/` 路径、禁止提交任何密钥或私钥。
+- **零外部依赖**：未经维护者明确批准，禁止在 `Package.swift` 引入任何第三方包依赖。
+
+## Vibe Coding 可验证开发协议（强制）
+
+1. **行为先行与测试先行（TDD）**：新增功能或修复 Bug 前，先用中文 Given / When / Then 说明预期行为与边界条件；先编写对应测试并确认先失败，再编写实现使其通过。
+2. **测试保护红线**：严禁为了通过测试而删除、跳过或弱化已有测试断言；如确因需求变更需要修改测试文件，必须在回复与 PR 说明中**单独列出改动清单与理由**。
+3. **统一门禁验证**：每次代码改动交付前，必须运行 `make verify`（包含 `static`、`warnings`、`test`、`build-debug`），并在回复中如实报告真实执行结果与测试通过数。
+4. **活文档同步**：新增或调整模块、`config.json` Schema、核心数据流或关键架构决策时，同步更新 `docs/architecture.md`、`docs/verification-scenarios.md` 及 `docs/adr/`；较大改动后运行 `make arch-update` 刷新架构快照。
+5. **面向维护者的交付摘要**：每次改动完成时，用简明中文提供以下 4 项摘要（避免直接倾倒大段 Swift 源码）：
+   - **改了什么**（业务与行为视角）
+   - **为什么这么改**
+   - **影响模块与潜在风险点**
+   - **验证证据**（自动验证结果 + 仍需真机手动点检的项）
+   涉及 Swift/macOS 特有机制时，优先用 Java 概念做简洁类比。
+6. **高敏模块独立 Review**：改动以下高风险文件/范围时，交付前须进行独立安全与缺陷审查：`Shell.swift`、`SensitiveGuard.swift`、`PasteboardGuard.swift`、`ConfigStore.swift`、`UpdateCore.swift`、`Sources/CMetrics/`，以及权限、代码签名、SSH、隐私脱敏相关逻辑。
+
 ## 发版规范
 
 1. **CI 只创建 Draft Release**：[.github/workflows/release.yml](.github/workflows/release.yml) 负责双架构测试、代码签名、打包并创建带 `--draft` 标记的 Release，不自动拼装固定说明或原始英文 commit 列表。

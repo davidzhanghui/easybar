@@ -10,9 +10,38 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Unit tests (swift test)
-        run: swift test
-      - name: Static checks (tests/run.sh)
-        run: tests/run.sh --static-only
+
+      - name: Check test file modifications (PR guard)
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags --depth=50 origin "${{ github.base_ref }}" || true
+          CHANGED_TESTS=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- tests/ 2>/dev/null || true)
+          if [ -n "$CHANGED_TESTS" ]; then
+            {
+              echo "### ⚠️ 本次 PR 修改了测试文件"
+              echo "请人工核对是否存在删除、跳过或弱化已有断言的情况，并确认 PR 描述中已说明理由："
+              echo '```text'
+              echo "$CHANGED_TESTS"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "检测到以下测试文件有变更："
+            echo "$CHANGED_TESTS"
+          else
+            echo "本次 PR 未修改 tests/ 目录。"
+          fi
+
+      - name: Static & architecture guards
+        run: make static
+
+      - name: Zero-warning build check
+        run: make warnings
+
+      - name: Unit tests
+        run: make test
+
       - name: Build app (debug)
-        run: ./build.sh --debug
+        run: make build-debug
+
+      - name: Architecture health summary
+        run: |
+          make arch >> "$GITHUB_STEP_SUMMARY"

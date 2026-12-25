@@ -12,6 +12,7 @@
 #       写 `// popbar:no-activate` 豁免。
 #    b. 子进程：Sources 里除 PopBarCore/Shell.swift 外不允许出现 `Process()`。
 #    c. 文案：L10n.t("…" 的中文参数里不允许出现「中文字符 + 半角标点」（，。：；！？）。
+#    d. 架构与安全守卫：scripts/static_guard.py（分层依赖、禁止 try!、硬编码路径、密钥泄露）。
 set -e
 cd "$(dirname "$0")/.."
 
@@ -19,9 +20,14 @@ STATIC_ONLY=0
 [ "$1" = "--static-only" ] && STATIC_ONLY=1
 
 if [ "$STATIC_ONLY" = 0 ]; then
-    swift test 2>&1 | tee build.noindex/swift-test.log | grep -E "✗|error:|failed|合计|Executed .* tests" || true
-    if grep -qE "with [1-9][0-9]* failures|error:" build.noindex/swift-test.log; then
-        echo "swift test 失败,详见 build.noindex/swift-test.log"
+    mkdir -p build.noindex
+    set +e
+    swift test > build.noindex/swift-test.log 2>&1
+    test_status=$?
+    set -e
+    grep -E "✗|error:|failed|合计|Executed .* tests|Test run with" build.noindex/swift-test.log || true
+    if [ "$test_status" -ne 0 ] || grep -qE "with [1-9][0-9]* failures|error:" build.noindex/swift-test.log; then
+        echo "swift test 失败 (exit=$test_status),详见 build.noindex/swift-test.log"
         exit 1
     fi
 fi
@@ -64,6 +70,8 @@ fi
 echo ""
 echo "[中文全角标点]"
 if ! python3 tests/check_punct.py Sources; then fail=1; fi
+
+if ! python3 scripts/static_guard.py; then fail=1; fi
 
 echo ""
 if [ "$fail" = 0 ]; then
