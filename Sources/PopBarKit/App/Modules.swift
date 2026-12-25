@@ -106,6 +106,21 @@ final class AgentModule: PopBarModule {
     func pageDidDisappear() { model.pageDidDisappear() }
 }
 
+@MainActor
+final class SkillsModule: PopBarModule {
+    let id = "skills"
+    var title: String { L10n.t("Skill 管理", "Skills") }
+    var summary: String { L10n.t("可视化管理各 AI Agent 的 Skill 分布、冲突体检、软链分发与安全卸载",
+                                 "Inspect and manage AI Agent skills across tools, detect issues, link, disable, or uninstall safely") }
+    let icon = "puzzle"
+    let group = DeckGroup.work
+    let model = SkillManagerModel()
+    var badge: Int? { model.sidebarBadge }
+
+    func page() -> AnyView { AnyView(SkillManagerPage(model: model)) }
+    func pageDidAppear() { model.pageDidAppear() }
+}
+
 // MARK: - 媒体
 
 @MainActor

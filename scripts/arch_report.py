@@ -37,6 +37,7 @@ CODE_EXTS = {".swift", ".c", ".h"}
 # PopBarKit 功能域归类规则（前缀或路径关键字）
 DOMAIN_RULES: list[tuple[str, list[str]]] = [
     ("Agent 管理", ["AgentManager"]),
+    ("Skill 管理 (Skills)", ["Skill"]),
     ("MacCheck 硬件验机", ["MacCheck/"]),
     ("截屏 (Snap)", ["Snap"]),
     ("录屏 (Record)", ["Record"]),
@@ -68,6 +69,7 @@ KNOWN_PERMISSIONS = {
 
 DOMAIN_TEST_HINTS: dict[str, list[str]] = {
     "Agent 管理": ["AgentManagerTests.swift"],
+    "Skill 管理 (Skills)": ["SkillManagerCoreTests.swift", "SkillManagerKitTests.swift"],
     "MacCheck 硬件验机": ["MacCheckTests.swift"],
     "截屏 (Snap)": ["SnapAnnotationEditingTests.swift", "ScreenshotRecordingHardeningTests.swift"],
     "录屏 (Record)": ["ScreenshotRecordingHardeningTests.swift"],
@@ -294,12 +296,16 @@ def build_report() -> str:
     # PopBarKit 功能域与测试映射
     kit_dir = SOURCES / "PopBarKit"
     domain_stats: dict[str, list[int]] = defaultdict(lambda: [0, 0])  # files, loc
+    other_files: list[tuple[int, str]] = []
     if kit_dir.exists():
         for p in kit_dir.rglob("*.swift"):
             rel_kit = str(p.relative_to(kit_dir))
             dom = classify_domain(rel_kit)
+            loc = count_lines(p)
             domain_stats[dom][0] += 1
-            domain_stats[dom][1] += count_lines(p)
+            domain_stats[dom][1] += loc
+            if dom == "其他辅助":
+                other_files.append((loc, f"Sources/PopBarKit/{rel_kit}"))
 
     lines_out.extend(
         [
@@ -325,6 +331,15 @@ def build_report() -> str:
             note = "🟡 测试占比偏低"
         lines_out.append(
             f"| {dom} | {fcount} | {loc:,} | {', '.join(existing_tests) if existing_tests else '—'} | {test_loc:,} | {note} |"
+        )
+    if domain_stats["其他辅助"][1] > 1500 and other_files:
+        other_files.sort(reverse=True)
+        top_other = ", ".join(f"`{p}`（{n:,} 行）" for n, p in other_files[:3])
+        lines_out.extend(
+            [
+                "",
+                f"> 提示：「其他辅助」超过 1,500 行，建议在 `scripts/arch_report.py` 的 `DOMAIN_RULES` 补充归类。最大文件：{top_other}。",
+            ]
         )
     lines_out.append("")
 

@@ -258,12 +258,53 @@ def check_secrets() -> list[str]:
     return errors
 
 
+def check_verification_scenario_ids() -> list[str]:
+    """规则 5：检查 docs/verification-scenarios.md 中 S-XX 验收场景编号是否唯一。"""
+    doc = ROOT / "docs" / "verification-scenarios.md"
+    if not doc.is_file():
+        return []
+    pattern = re.compile(r"^\s*-\s+\*\*(S-\d+)\b")
+    seen: dict[str, int] = {}
+    errors: list[str] = []
+    for idx, line in enumerate(doc.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+        m = pattern.match(line)
+        if not m:
+            continue
+        sid = m.group(1)
+        if sid in seen:
+            errors.append(
+                f"docs/verification-scenarios.md:{idx} [场景编号重复] {sid} 与第 {seen[sid]} 行重复，请重新顺延编号"
+            )
+        else:
+            seen[sid] = idx
+    return errors
+
+
+def report_large_files() -> None:
+    """非阻断软提醒：提示当前超过 1,000 行的源码热点文件。"""
+    hot: list[tuple[int, str]] = []
+    for ext in ("*.swift", "*.c"):
+        for path in SOURCES.rglob(ext):
+            try:
+                loc = sum(1 for _ in path.open("r", encoding="utf-8", errors="ignore"))
+            except OSError:
+                continue
+            if loc > 1000:
+                hot.append((loc, rel(path)))
+    hot.sort(reverse=True)
+    if hot:
+        top3 = ", ".join(f"{Path(p).name}({n})" for n, p in hot[:3])
+        print(f"\n[大文件热点提醒（非阻断）]")
+        print(f"  ℹ 当前有 {len(hot)} 个超过 1,000 行的源码文件（Top 3：{top3}），新增逻辑建议优先拆分或下沉 PopBarCore")
+
+
 def main() -> int:
     checks = [
         ("分层依赖守卫", check_layer_imports),
         ("禁止生产代码 try!", check_force_try),
         ("禁止硬编码 /Users/ 路径", check_user_paths),
         ("密钥与私钥泄露扫描", check_secrets),
+        ("验收场景编号唯一性", check_verification_scenario_ids),
     ]
     failed = False
     for title, fn in checks:
@@ -275,6 +316,7 @@ def main() -> int:
                 print(f"  ✗ {err}")
         else:
             print("  ✓ 通过")
+    report_large_files()
     return 1 if failed else 0
 
 

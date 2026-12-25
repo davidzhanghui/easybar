@@ -38,7 +38,9 @@
    - **影响模块与潜在风险点**
    - **验证证据**（自动验证结果 + 仍需真机手动点检的项）
    涉及 Swift/macOS 特有机制时，优先用 Java 概念做简洁类比。
-6. **高敏模块独立 Review**：改动以下高风险文件/范围时，交付前须进行独立安全与缺陷审查：`Shell.swift`、`SensitiveGuard.swift`、`PasteboardGuard.swift`、`ConfigStore.swift`、`UpdateCore.swift`、`Sources/CMetrics/`，以及权限、代码签名、SSH、隐私脱敏相关逻辑。
+6. **高敏模块独立 Review（固定名单 + 高危能力触发）**：交付前须进行独立安全与缺陷审查（重点核查路径穿越、软链绕过保护路径、损坏配置静默清空与失败回滚）：
+   - **固定高敏文件**：`Shell.swift`、`SensitiveGuard.swift`、`PasteboardGuard.swift`、`ConfigStore.swift`、`UpdateCore.swift`、`SkillMutator.swift`、`Sources/CMetrics/`。
+   - **高危能力触发（无论新旧文件）**：凡涉及文件删除或移入废纸篓（`removeItem` / `trashItem`）、软链接创建与清理、改写用户宿主机配置目录（`~/.ssh`、`~/.claude`、`~/.codex`、`~/.agents`、`~/.config`、`~/.gemini`、Cursor 配置等）、系统权限、代码签名或外部密钥处理。
 
 ## 发版规范
 

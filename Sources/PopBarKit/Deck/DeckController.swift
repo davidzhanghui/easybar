@@ -215,7 +215,7 @@ final class DeckController: NSObject, NSWindowDelegate {
         clampWindowToVisibleFrame(w, persist: true)
         // 侧栏角标（待办数、剪贴板条数、新版本提醒）随数据变化刷新
         let nc = NotificationCenter.default
-        for name in [TodoStore.changed, Notification.Name("PopBarClipboardHistoryChanged"), UpdateManager.stateChanged, AgentManagerModel.stateChanged] {
+        for name in [TodoStore.changed, Notification.Name("PopBarClipboardHistoryChanged"), UpdateManager.stateChanged, AgentManagerModel.stateChanged, SkillManagerModel.stateChanged] {
             observers.append(nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.badges.refresh() }
             })
@@ -251,7 +251,7 @@ final class DeckController: NSObject, NSWindowDelegate {
 @MainActor
 enum DeckTint {
     private static let modules: [String: NSColor] = [
-        "today": IconPalette.green, "clipboard": IconPalette.blue, "agent": IconPalette.indigo,
+        "today": IconPalette.green, "clipboard": IconPalette.blue, "agent": IconPalette.indigo, "skills": IconPalette.teal,
         "snap": IconPalette.purple, "record": IconPalette.red,
         "monitor": IconPalette.teal, "vps": IconPalette.blue,
         "startup": IconPalette.orange, "maintenance": IconPalette.slate, "maccheck": IconPalette.amber,

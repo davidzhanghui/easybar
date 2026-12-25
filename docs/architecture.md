@@ -7,9 +7,9 @@
 
 ## 1. 系统定位与技术栈
 
-- **定位**：EasyBar（轻吧）是 macOS 15+ 原生 `LSUIElement` 常驻应用（无 Dock 图标），提供「划词即弹浮动工具条」与「十二合一 Deck 工作台」。
+- **定位**：EasyBar（轻吧）是 macOS 15+ 原生 `LSUIElement` 常驻应用（无 Dock 图标），提供「划词即弹浮动工具条」与「十三合一 Deck 工作台」。
 - **技术栈**：纯 Swift（AppKit + SwiftUI）+ 少量 C 采集层（`CMetrics`），零第三方包依赖，通过 SwiftPM（`Package.swift`）管理构建与测试，通过 `./build.sh` 组装签名 `.app` 与 `.dmg`。
-- **当前基线**：v3.9.9（140 个源码文件 ≈ 5.8 万行，25 个测试文件 ≈ 7.6 千行）。
+- **当前基线**：v3.9.9（实时文件数、代码行数与热点文件见自动生成的 [architecture-snapshot.md](architecture-snapshot.md)）。
 
 ---
 
@@ -64,7 +64,7 @@ flowchart TD
 
 ---
 
-## 4. Deck 12 个功能模块地图
+## 4. Deck 13 个功能模块地图
 
 所有模块都在 `Sources/PopBarKit/App/Modules.swift` 实现 `PopBarModule` 协议，并在 `ModuleRegistry.swift` 统一注册；**模块之间互不直接引用**。
 
@@ -73,6 +73,7 @@ flowchart TD
 | 工作 | `today` | 今日 | 开启 | 每日 Markdown 待办、番茄钟、桌面钉窗、提醒/日历同步 | `Todo*`, `Pomodoro*`, `RemindersSync*` | `TodoTests.swift`, `RecordEntryTests.swift` | 提醒事项/日历（可选） |
 | 工作 | `clipboard` | 剪贴板 | 开启 | 纯内存剪贴板历史（默认不落盘）、跳过密码标记、速选面板 | `Clipboard*`, `PasteboardGuard.swift` | `ClipboardScopeTests.swift` | 无 |
 | 工作 | `agent` | Agent 管理 | 开启 | 管理多种 AI Coding Agent 的版本、更新、重启与运行进程 | `AgentManager*` | `AgentManagerTests.swift` | 无 |
+| 工作 | `skills` | Skill 管理 | 开启 | 可视化管理 8 个 AI Agent 的 Skill 分布、冲突体检、软链分发与安全卸载 | `SkillRuleRegistry.swift`, `SkillScanner.swift`, `SkillMutator.swift`, `SkillManager*` | `SkillManagerCoreTests.swift`, `SkillManagerKitTests.swift` | 无 |
 | 媒体 | `snap` | 截屏 | 开启 | 区域截屏、标注、Emoji 贴纸、贴图、长截图、离线 OCR | `Snap*` | `SnapAnnotationEditingTests.swift`, `ScreenshotRecordingHardeningTests.swift` | 屏幕录制 |
 | 媒体 | `record` | 录屏 | 开启 | 选区/窗口/整屏录制、暂停拼接、涟漪、摄像头画中画、导出 | `Record*` | `ScreenshotRecordingHardeningTests.swift` | 屏幕录制、麦/摄（可选） |
 | 系统 | `monitor` | 监控 | 开启 | CPU/GPU/内存/温度/电池/NVMe SMART/进程表（仅打开时采样） | `SystemMonitor*`, `CMetrics/` | `SystemMonitorTests.swift` | 无 |
@@ -136,7 +137,8 @@ flowchart LR
 5. **底层 C 与代码签名**：
    - `Sources/CMetrics/`：检查内存分配与系统调用返回值，防越界与泄漏。
    - 发版构建启用 `REQUIRE_CODESIGN=1`，强制绑定固定证书 `ShuLan App Signing`，拒绝 ad-hoc 回退。
-6. **零密钥与零硬编码路径**：由 `scripts/static_guard.py` 每次提交/CI 自动拦截。
+6. **宿主机文件与配置改写安全（`SkillMutator.swift`）**：强制校验 `skillID` 防止路径穿越，禁止删除/移动根目录、`HOME`、各 Agent `skills` 根目录及软链指向的内置只读目录；实体删除一律进系统废纸篓，重复副本去重绝不自删保留项；改写任何 Agent JSON/JSONC/TOML 配置前先写 `.bak` 备份，遇损坏 JSON 拒绝静默清空覆盖。
+7. **零密钥与零硬编码路径**：由 `scripts/static_guard.py` 每次提交/CI 自动拦截。
 
 ---
 

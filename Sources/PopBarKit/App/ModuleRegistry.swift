@@ -82,7 +82,7 @@ final class ModuleRegistry: ObservableObject {
 
     /// 侧栏顺序即此顺序
     let all: [PopBarModule] = [
-        TodayModule(), ClipboardModule(), AgentModule(),
+        TodayModule(), ClipboardModule(), AgentModule(), SkillsModule(),
         SnapModule(), RecordModule(),
         MonitorModule(), VPSModule(), StartupModule(), MaintenanceModule(), MacCheckModule(),
         PrintModule(), TVModule(),

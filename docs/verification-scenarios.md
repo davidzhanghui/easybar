@@ -93,13 +93,18 @@
 - **S-19 打印与电视遥控**：打印任务/设备状态解析、本地化电视品牌匹配与投送 URL 校验 `[自动化单测]`（`Legacy_print.swift`, `Legacy_tv.swift`）
 - **S-20 Agent 管理**：多 Agent 版本/状态解析、进程识别与操作命令构造安全 `[自动化单测]`（`AgentManagerTests.swift`）
 - **S-21 翻译语言检测与切换**：中英等常用语言方向判定正确 `[自动化单测]`（`TranslateLanguageTests.swift`）
+- **S-22 Skill 管理与跨 Agent 规则校验**：
+  - Given：本机或临时目录包含 8 个 AI Agent 的 Skill 目录、软链接、断链、重复物理副本与各家配置文件
+  - When：调用 `SkillScanner.scan`、`SkillMutator` 执行单条屏蔽/恢复、跨 Agent 导入开关、软链分发、迁移至私有、断链清理或全局卸载
+  - Then：严格遵循各 Agent 加载优先级与跨 Agent 隔离规则（Claude Code 不读公共池）；改写配置文件前生成 `.bak` 备份；损坏 JSON 配置拒绝静默清空覆盖；拦截非法 `skillID` 路径穿越与软链绕过保护路径；实体卸载移入废纸篓并自动清理关联软链接；系统内置/插件只读目录与 skills 根目录拒绝删除 `[自动化单测]`（`SkillManagerCoreTests.swift`, `SkillManagerKitTests.swift`） + `[真机抽检]`
 
 ---
 
 ## 6. 架构与安全静态不变量
 
-- **S-22 分层依赖单向性** `[静态守卫]`：运行 `make static`，`PopBarCore`/`PopBarDesign`/`PopBarPlatform`/`PopBarApp` 无反向或越级 `import`
-- **S-23 子进程唯一入口** `[静态守卫]`：`Sources/` 下除 `PopBarCore/Shell.swift` 外无 `Process()`
-- **S-24 弹窗必激活** `[静态守卫]`：所有 `runModal()` / `makeKeyAndOrderFront(` 调用前 30 行内含 `activateForUI()`（或明确 `// popbar:no-activate`）
-- **S-25 中文文案全角标点与拼写规范** `[静态守卫]`：`tests/check_punct.py` 通过
-- **S-26 零 `try!`、零硬编码用户路径、零密钥泄露** `[静态守卫]`：`scripts/static_guard.py` 通过
+- **S-23 分层依赖单向性** `[静态守卫]`：运行 `make static`，`PopBarCore`/`PopBarDesign`/`PopBarPlatform`/`PopBarApp` 无反向或越级 `import`
+- **S-24 子进程唯一入口** `[静态守卫]`：`Sources/` 下除 `PopBarCore/Shell.swift` 外无 `Process()`
+- **S-25 弹窗必激活** `[静态守卫]`：所有 `runModal()` / `makeKeyAndOrderFront(` 调用前 30 行内含 `activateForUI()`（或明确 `// popbar:no-activate`）
+- **S-26 中文文案全角标点与拼写规范** `[静态守卫]`：`tests/check_punct.py` 通过
+- **S-27 零 `try!`、零硬编码用户路径、零密钥泄露** `[静态守卫]`：`scripts/static_guard.py` 通过
+- **S-28 验收场景编号唯一性** `[静态守卫]`：`docs/verification-scenarios.md` 中所有 `S-XX` 编号全局唯一不重复
