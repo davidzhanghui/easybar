@@ -1,7 +1,7 @@
 # EasyBar 架构体检快照
 
 > 本文件由 `python3 scripts/arch_report.py --write docs/architecture-snapshot.md` 自动生成（禁止手工修改）。  
-> 版本：`v3.9.9` · 基线提交：`0c61a04`
+> 版本：`v3.10.0` · 基线提交：`194918e`
 
 ## 1. SwiftPM 分层依赖图
 
@@ -34,13 +34,13 @@ flowchart TD
 | `PopBarCore` | 库 | 11 | 4,754 |
 | `PopBarPlatform` | 库 | 4 | 440 |
 | `PopBarDesign` | 库 | 5 | 1,479 |
-| `PopBarKit` | 库 | 119 | 54,132 |
+| `PopBarKit` | 库 | 119 | 54,156 |
 | `PopBarApp` | 可执行 | 1 | 4 |
 | `PopBarShot` | 可执行 | 1 | 25 |
 | `PopBarCoreTests` | 测试 | 6 | 1,294 |
 | `PopBarPlatformTests` | 测试 | 1 | 139 |
 | `PopBarKitTests` | 测试 | 20 | 6,741 |
-| **源码合计** | - | **146** | **62,660** |
+| **源码合计** | - | **146** | **62,684** |
 | **测试合计** | - | **27** | **8,174**（测试/源码 ≈ 13.0%） |
 
 ## 3. Deck 注册模块清单（来自 ModuleRegistry / Modules.swift）
@@ -77,7 +77,7 @@ flowchart TD
 | 电视 (TV) | 4 | 2,771 | `Legacy_tv.swift` | 284 | ✅ 有测试 |
 | 备份与配置 | 9 | 2,634 | `AppBackupManagerTests.swift`, `BackupCoreTests.swift`, `ConfigAndHotkeyTests.swift`, `UpdateCoreTests.swift`, `Legacy_export.swift` | 999 | ✅ 有测试 |
 | 浮动条与热键 (Bar/App) | 14 | 2,587 | `LegacyMain.swift`, `LegacyChecksTests.swift` | 1,395 | ✅ 有测试 |
-| 今日待办与提醒 (Todo) | 4 | 2,350 | `TodoTests.swift`, `RecordEntryTests.swift` | 315 | ✅ 有测试 |
+| 今日待办与提醒 (Todo) | 4 | 2,374 | `TodoTests.swift`, `RecordEntryTests.swift` | 315 | ✅ 有测试 |
 | 启动项 (Startup) | 2 | 2,250 | `StartupItemsTests.swift` | 780 | ✅ 有测试 |
 | Skill 管理 (Skills) | 3 | 1,778 | `SkillManagerCoreTests.swift`, `SkillManagerKitTests.swift` | 611 | ✅ 有测试 |
 | 其他辅助 | 7 | 1,121 | — | 0 | ⚠️ 缺独立测试 |
@@ -98,8 +98,8 @@ flowchart TD
 | 8 | `Sources/PopBarKit/VPSMonitorView.swift` | 1,192 | 🔥 重构候选热点 |
 | 9 | `Sources/PopBarCore/SkillRuleRegistry.swift` | 1,185 | 🔥 重构候选热点 |
 | 10 | `Sources/PopBarKit/TVCore.swift` | 1,100 | 🔥 重构候选热点 |
-| 11 | `Sources/CMetrics/metrics.c` | 1,017 | 🔥 重构候选热点 |
-| 12 | `Sources/PopBarKit/TodoView.swift` | 1,015 | 🔥 重构候选热点 |
+| 11 | `Sources/PopBarKit/TodoView.swift` | 1,039 | 🔥 重构候选热点 |
+| 12 | `Sources/CMetrics/metrics.c` | 1,017 | 🔥 重构候选热点 |
 | 13 | `Sources/PopBarKit/SystemMonitorView.swift` | 1,007 | 🔥 重构候选热点 |
 | 14 | `Sources/PopBarKit/SkillManagerView.swift` | 1,007 | 🔥 重构候选热点 |
 | 15 | `Sources/PopBarKit/MacCheck/MacCheckView.swift` | 999 | 可接受 |
