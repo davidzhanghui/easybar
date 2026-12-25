@@ -77,6 +77,36 @@ show_status() {
     fi
 }
 
+configure_proxy() {
+    if [ -n "${HTTP_PROXY:-}${HTTPS_PROXY:-}${http_proxy:-}${https_proxy:-}" ]; then
+        echo "沿用已有代理环境变量：${HTTPS_PROXY:-${HTTP_PROXY:-${https_proxy:-${http_proxy:-}}}}"
+        return 0
+    fi
+    if [ "${EASYBAR_RUNNER_NO_PROXY:-0}" = "1" ]; then
+        echo "已设置 EASYBAR_RUNNER_NO_PROXY=1，直连 GitHub。"
+        return 0
+    fi
+    local proxy="${EASYBAR_RUNNER_PROXY:-http://127.0.0.1:1087}"
+    local hostport="${proxy#*://}"
+    hostport="${hostport%%/*}"
+    local host="${hostport%%:*}"
+    local port="${hostport##*:}"
+    if [ "$host" = "$port" ] || [ -z "$port" ]; then
+        port="80"
+    fi
+    if command -v nc >/dev/null 2>&1 && nc -z -w 1 "$host" "$port" >/dev/null 2>&1; then
+        export HTTP_PROXY="$proxy"
+        export HTTPS_PROXY="$proxy"
+        export http_proxy="$proxy"
+        export https_proxy="$proxy"
+        export NO_PROXY="${NO_PROXY:-localhost,127.0.0.1,::1}"
+        export no_proxy="$NO_PROXY"
+        echo "检测到本机 HTTP 代理可用，已自动启用：${proxy}"
+    else
+        echo "未检测到本机代理（${host}:${port}），将直连 GitHub。"
+    fi
+}
+
 print_help() {
     cat <<EOF
 EasyBar 本机按需发版 Runner 管理脚本
@@ -89,6 +119,10 @@ EasyBar 本机按需发版 Runner 管理脚本
   $(basename "$0") status       查看本机进程、缓存占用与 GitHub 远端在线状态
   $(basename "$0") clean-cache  清理外部 SwiftPM 增量缓存（${CACHE_DIR}）
   $(basename "$0") help         显示本帮助
+
+可选环境变量：
+  EASYBAR_RUNNER_PROXY=...    自定义 HTTP 代理（默认自动探测 http://127.0.0.1:1087）
+  EASYBAR_RUNNER_NO_PROXY=1   禁用自动代理探测，强制直连
 EOF
 }
 
@@ -100,6 +134,7 @@ case "$cmd" in
             echo "检测到已有 Runner 正在运行，先执行停止..."
             stop_runner
         fi
+        configure_proxy
         cd "$RUNNER_DIR"
         echo "启动按需 Runner（执行完 1 个 Job 后自动退出）..."
         exec ./run.sh --once
@@ -110,6 +145,7 @@ case "$cmd" in
             echo "检测到已有 Runner 正在运行，先执行停止..."
             stop_runner
         fi
+        configure_proxy
         cd "$RUNNER_DIR"
         echo "前台持续启动 Runner（按 Ctrl+C 停止）..."
         exec ./run.sh
@@ -120,6 +156,7 @@ case "$cmd" in
             echo "检测到已有 Runner 正在运行，先执行停止..."
             stop_runner
         fi
+        configure_proxy
         cd "$RUNNER_DIR"
         mkdir -p "$(dirname "$LOG_FILE")"
         nohup ./run.sh > "$LOG_FILE" 2>&1 < /dev/null &
