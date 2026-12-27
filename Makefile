@@ -35,7 +35,7 @@ arch-update: ## 更新 docs/architecture-snapshot.md 自动架构快照
 coverage: ## 运行带覆盖率的测试并生成覆盖率摘要报告
 	python3 scripts/coverage_report.py
 
-install-hooks: ## 安装本地 pre-commit 轻量静态检查钩子
+install-hooks: ## 启用本地 pre-commit 与 pre-push 质量门禁钩子
 	./scripts/install-hooks.sh
 
 release-runner: ## 按需启动本机发版 Runner（执行完 1 个 Job 后自动退出）

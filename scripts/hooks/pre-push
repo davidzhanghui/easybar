@@ -1,0 +1,110 @@
+#!/bin/bash
+# EasyBar pre-push 钩子：推送前分级执行静态守卫、发版 tag 版本校验与编译单测。
+# 支持环境变量 PRE_PUSH_TAG / PRE_PUSH_FILES 用于本地自测。
+# 紧急情况如需跳过，可使用：git push --no-verify
+set -euo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "$REPO_ROOT"
+
+echo "==> [pre-push] 1/2 全量静态与架构守卫"
+if ! ./tests/run.sh --static-only; then
+  echo "" >&2
+  echo "✗ [pre-push] 静态守卫未通过（紧急跳过: git push --no-verify）" >&2
+  exit 1
+fi
+
+check_tag_matches_plist() {
+  local tag="$1"
+  local plist_ver
+  plist_ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Info.plist)"
+  local expected="v${plist_ver}"
+  if [[ "$tag" != "$expected" ]]; then
+    echo "✗ [pre-push] 发版 tag 与 Info.plist 不一致：推送 ${tag}，但 Info.plist 版本为 ${expected}" >&2
+    return 1
+  fi
+  echo "  ✓ 发版 tag 校验通过：$tag == Info.plist ($plist_ver)"
+}
+
+ZERO_SHA="0000000000000000000000000000000000000000"
+HAS_BRANCH_PUSH=0
+HAS_TAG_PUSH=0
+TAG_REFS=()
+CHANGED_RAW=""
+
+if [[ "${PRE_PUSH_TAG+x}" == "x" ]]; then
+  HAS_TAG_PUSH=1
+  TAG_REFS+=("$PRE_PUSH_TAG")
+fi
+
+if [[ "${PRE_PUSH_FILES+x}" == "x" ]]; then
+  HAS_BRANCH_PUSH=1
+  CHANGED_RAW="$PRE_PUSH_FILES"
+fi
+
+if [[ "${PRE_PUSH_TAG+x}" != "x" && "${PRE_PUSH_FILES+x}" != "x" ]]; then
+  while read -r local_ref local_sha remote_ref remote_sha; do
+    [[ -z "${local_sha:-}" ]] && continue
+    # 跳过删除远程分支或 tag
+    [[ "$local_sha" == "$ZERO_SHA" ]] && continue
+
+    if [[ "$local_ref" == refs/tags/v* || "$remote_ref" == refs/tags/v* ]]; then
+      HAS_TAG_PUSH=1
+      ref_name="${remote_ref#refs/tags/}"
+      [[ "$remote_ref" != refs/tags/* ]] && ref_name="${local_ref#refs/tags/}"
+      TAG_REFS+=("$ref_name")
+      continue
+    fi
+
+    if [[ "$local_ref" == refs/tags/* ]]; then
+      continue
+    fi
+
+    HAS_BRANCH_PUSH=1
+    if [[ "${remote_sha:-$ZERO_SHA}" == "$ZERO_SHA" ]]; then
+      if git rev-parse --verify origin/main >/dev/null 2>&1; then
+        base="$(git merge-base origin/main "$local_sha" 2>/dev/null || true)"
+        if [[ -n "$base" ]]; then
+          CHANGED_RAW+=$'\n'"$(git diff --name-only "$base" "$local_sha")"
+          continue
+        fi
+      fi
+      CHANGED_RAW+=$'\n'"$(git show --pretty="" --name-only "$local_sha")"
+    else
+      CHANGED_RAW+=$'\n'"$(git diff --name-only "$remote_sha" "$local_sha")"
+    fi
+  done
+fi
+
+if [[ "$HAS_TAG_PUSH" == "1" ]]; then
+  echo "==> [pre-push] 校验发版 tag 版本号"
+  for tag in "${TAG_REFS[@]}"; do
+    check_tag_matches_plist "$tag"
+  done
+fi
+
+if [[ "$HAS_BRANCH_PUSH" == "0" ]]; then
+  echo "==> [pre-push] 2/2 仅推送 tag，跳过编译与单元测试"
+  exit 0
+fi
+
+CHANGED="$(printf '%s\n' "$CHANGED_RAW" | tr ' ' '\n' | sed '/^$/d' | sort -u)"
+
+if [[ -z "$CHANGED" ]]; then
+  echo "==> [pre-push] 2/2 未检测到变更文件，跳过编译与单元测试"
+  exit 0
+fi
+
+if ! printf '%s\n' "$CHANGED" | grep -Eq '^(Sources/|tests/|Package\.swift$|Info\.plist$|Makefile$|build\.sh$)'; then
+  echo "==> [pre-push] 2/2 仅文档/脚本/配置变更，跳过编译与单元测试"
+  exit 0
+fi
+
+echo "==> [pre-push] 2/2 检测到源码/测试/构建变更，执行 make warnings && make test"
+if ! make warnings || ! make test; then
+  echo "" >&2
+  echo "✗ [pre-push] 零警告编译或单元测试未通过，请修复后重试（紧急跳过: git push --no-verify）" >&2
+  exit 1
+fi
+
+echo "✓ [pre-push] 全部检查已通过"

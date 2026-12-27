@@ -71,7 +71,7 @@ echo ""
 echo "[中文全角标点]"
 if ! python3 tests/check_punct.py Sources; then fail=1; fi
 
-if ! python3 scripts/static_guard.py; then fail=1; fi
+if ! python3 scripts/static_guard.py ${STATIC_GUARD_MODE:-}; then fail=1; fi
 
 echo ""
 if [ "$fail" = 0 ]; then

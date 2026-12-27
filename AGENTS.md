@@ -14,7 +14,15 @@
 
 ## 架构红线与自动化门禁
 
-所有检查收口于 `Makefile`（零第三方依赖），提交前与 CI 自动执行：
+所有检查收口于 `Makefile`（零第三方依赖），克隆仓库后运行一次 `make install-hooks` 即可启用本地三层门禁：
+
+| 层级 | 入口 | 职责 |
+|---|---|---|
+| `pre-commit` | `scripts/hooks/pre-commit` | 秒级：跑 `STATIC_GUARD_MODE="--staged" ./tests/run.sh --static-only`（架构守卫全跑；冲突标记、卫生/大文件、脚本与配置语法聚焦暂存区 + `Info.plist`） |
+| `pre-push` | `scripts/hooks/pre-push` | 先跑全量 `make static`；推送 `v*` tag 时校验与 `Info.plist` 的 `CFBundleShortVersionString` 一致；分支仅改文档/脚本/配置时跳过编译单测，改 `Sources/`、`tests/`、`Package.swift`、`Info.plist`、`Makefile`、`build.sh` 时执行 `make warnings` + `make test` |
+| GitHub Actions CI | `.github/workflows/ci.yml` | 纯云端 `macos-15`（含 `concurrency` 自动取消旧任务、`timeout-minutes: 20` 与 `workflow_dispatch`），全量跑 `make static`、`make warnings`、`make test`、`make build-debug` 与 `make arch` |
+
+静态守卫核心红线：
 
 - **分层单向依赖**（`scripts/static_guard.py`）：
   - `PopBarCore` 仅允许基础框架（严禁 `AppKit` / `Cocoa` / `SwiftUI` / `Carbon` / 上层 Target）。
@@ -24,6 +32,7 @@
 - **子进程唯一入口**：`Sources/` 中除 `PopBarCore/Shell.swift` 外禁止直接创建 `Process()`。
 - **弹窗可见性**：`runModal()` / `makeKeyAndOrderFront(` 调用前 30 行内必须调用 `activateForUI()`（非激活面板须显式写 `// popbar:no-activate`）。
 - **文案与代码安全**：通过 `tests/check_punct.py`（中文全角标点）、禁止生产代码 `try!`、禁止硬编码 `/Users/<name>/` 路径、禁止提交任何密钥或私钥。
+- **仓库卫生与语法**：禁止提交冲突标记、禁提交路径/后缀（`.DS_Store`、`.commandcode`、`.build`、`build/`、`build.noindex`、`.wrangler`、`.dev.vars`、`*.dmg`、`*.p12`、`*.mobileprovision`）及超限大文件；校验 `Info.plist`、`*.py`、`*.sh`、`scripts/hooks/*`、`*.json` 语法。
 - **零外部依赖**：未经维护者明确批准，禁止在 `Package.swift` 引入任何第三方包依赖。
 
 ## Vibe Coding 可验证开发协议（强制）
@@ -31,14 +40,15 @@
 1. **行为先行与测试先行（TDD）**：新增功能或修复 Bug 前，先用中文 Given / When / Then 说明预期行为与边界条件；先编写对应测试并确认先失败，再编写实现使其通过。
 2. **测试保护红线**：严禁为了通过测试而删除、跳过或弱化已有测试断言；如确因需求变更需要修改测试文件，必须在回复与 PR 说明中**单独列出改动清单与理由**。
 3. **统一门禁验证**：每次代码改动交付前，必须运行 `make verify`（包含 `static`、`warnings`、`test`、`build-debug`），并在回复中如实报告真实执行结果与测试通过数。
-4. **活文档同步**：新增或调整模块、`config.json` Schema、核心数据流或关键架构决策时，同步更新 `docs/architecture.md`、`docs/verification-scenarios.md` 及 `docs/adr/`；较大改动后运行 `make arch-update` 刷新架构快照。
-5. **面向维护者的交付摘要**：每次改动完成时，用简明中文提供以下 4 项摘要（避免直接倾倒大段 Swift 源码）：
+4. **定向实机 E2E 验证**：涉及 UI、窗口焦点、热键、系统权限或截屏/录屏等真实交互改动，且当前 Agent 具备 Computer Use 能力时，按受影响模块对照 [docs/verification-scenarios.md](docs/verification-scenarios.md) 中对应的 `[真机抽检]` 条目做定向实机 E2E 验证，并在回复中明确哪些项已实测、哪些因系统权限弹窗/多显示器/密码管理器等物理环境限制需人工抽检。
+5. **活文档同步**：新增或调整模块、`config.json` Schema、核心数据流或关键架构决策时，同步更新 `docs/architecture.md`、`docs/verification-scenarios.md` 及 `docs/adr/`；较大改动后运行 `make arch-update` 刷新架构快照。
+6. **面向维护者的交付摘要**：每次改动完成时，用简明中文提供以下 4 项摘要（避免直接倾倒大段 Swift 源码）：
    - **改了什么**（业务与行为视角）
    - **为什么这么改**
    - **影响模块与潜在风险点**
    - **验证证据**（自动验证结果 + 仍需真机手动点检的项）
    涉及 Swift/macOS 特有机制时，优先用 Java 概念做简洁类比。
-6. **高敏模块独立 Review（固定名单 + 高危能力触发）**：交付前须进行独立安全与缺陷审查（重点核查路径穿越、软链绕过保护路径、损坏配置静默清空与失败回滚）：
+7. **高敏模块独立 Review（固定名单 + 高危能力触发）**：交付前须进行独立安全与缺陷审查（重点核查路径穿越、软链绕过保护路径、损坏配置静默清空与失败回滚）：
    - **固定高敏文件**：`Shell.swift`、`SensitiveGuard.swift`、`PasteboardGuard.swift`、`ConfigStore.swift`、`UpdateCore.swift`、`SkillMutator.swift`、`Sources/CMetrics/`。
    - **高危能力触发（无论新旧文件）**：凡涉及文件删除或移入废纸篓（`removeItem` / `trashItem`）、软链接创建与清理、改写用户宿主机配置目录（`~/.ssh`、`~/.claude`、`~/.codex`、`~/.agents`、`~/.config`、`~/.gemini`、Cursor 配置等）、系统权限、代码签名或外部密钥处理。
 
